@@ -298,10 +298,13 @@ fun SourceDetailScreen(
  *
  * Scope: device user slots are GLOBAL — Room rows are keyed by monitor
  * user and `deleteForUser` wipes the slot's rows of every source — so the
- * section lists the same distinct picked slots the old Settings block
- * listed. But it renders ONLY on sources whose type attributes readings
- * by device user slots ([UserAttribution.SLOTS]): un-attributed sources
- * (Health Connect, standard BLE) have no per-user rows to manage.
+ * per-user rows list the same distinct picked slots the old Settings block
+ * listed, and ONLY on sources whose type attributes readings by device
+ * user slots ([UserAttribution.SLOTS]). The card itself (with the
+ * wipe-everything row) renders on EVERY source detail: the global
+ * delete-all must stay reachable for users with no slot-based source at
+ * all (Health Connect / standard BLE only) — it lived top-level in
+ * Settings before this epic.
  */
 @Composable
 private fun StoredReadingsSection(
@@ -311,7 +314,6 @@ private fun StoredReadingsSection(
     onDeleteForUser: (Int) -> Unit,
     onDeleteAll: () -> Unit,
 ) {
-    if (type?.capabilities?.userAttribution != UserAttribution.SLOTS) return
     Spacer(modifier = Modifier.height(24.dp))
     SectionCard(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -319,11 +321,13 @@ private fun StoredReadingsSection(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        userSlotsOf(sources).forEach { slot ->
-            DestructiveRow(
-                text = stringResource(R.string.settings_delete_for_user, slot),
-                onClick = { onDeleteForUser(slot) },
-            )
+        if (type?.capabilities?.userAttribution == UserAttribution.SLOTS) {
+            userSlotsOf(sources).forEach { slot ->
+                DestructiveRow(
+                    text = stringResource(R.string.settings_delete_for_user, slot),
+                    onClick = { onDeleteForUser(slot) },
+                )
+            }
         }
         DestructiveRow(
             text = stringResource(R.string.settings_delete_all),
