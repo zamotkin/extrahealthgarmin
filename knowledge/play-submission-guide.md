@@ -99,10 +99,11 @@ and this guide.
 Order matters — verification takes days, so start here before any content work.
 
 1. **Identity verification** (Settings → Account details / the verification banner). Use the
-   truthful country set on the account (Kazakhstan — supported for developer registration) and a
-   government ID + address that match it. Do not "optimize" the country.
+   truthful country set on the account (the owner knows it; it is supported for developer
+   registration) and a government ID + address that match it. Do not "optimize" the country.
 2. **One-time $25 registration payment** with a card that works in the account's country
-   (a Kazakhstan-issued or internationally-enabled card).
+   (a locally-issued or internationally-enabled card). For a pre-2014 account the fee was
+   already paid at registration — confirm zero balance due on the payment screen.
 3. **Capture the account creation date** (Settings → Account details shows it). This single date
    decides the release track in §6 — record it here when known:
    `[PLACEHOLDER: account creation date YYYY-MM-DD]`.
