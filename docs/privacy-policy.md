@@ -69,9 +69,9 @@ All data is stored **on your device only**:
 
 Blood-pressure records and their upload journal are additionally **excluded from Android's cloud
 backup and device-to-device transfer** (`res/xml/backup_rules.xml`, `res/xml/data_extraction_rules.xml`).
-Other local files contain no credentials and no measurement values (identifiers and timestamps
-only) and may be included in Android's standard device backup as ciphertext or non-sensitive
-bookkeeping.
+Other local files contain no credentials and no readings — record identifiers, sync timestamps
+and the most recent height value (used to compute BMI) — and may be included in Android's
+standard device backup as ciphertext or non-sensitive bookkeeping.
 
 Everything the app transmits goes to Garmin over HTTPS (TLS): the sign-in exchange with Garmin's
 single sign-on and token services, and the measurement uploads to Garmin Connect — always into
@@ -106,7 +106,9 @@ and no tracking SDKs of any kind** — the dependency list of the build contains
 - **Blood-pressure readings:** Settings → Connections → open a source → "Stored readings" →
   delete (per user slot or all stored readings); removing the source deletes its settings.
 - **Everything:** uninstalling the app removes every file, database and key the app keeps on the
-  device. Nothing remains on any server of the developer, because there is no such server.
+  device. Clearing the app's data via Android Settings (Settings → Apps → Extra Health Garmin →
+  Clear data) has the same effect. Nothing remains on any server of the developer, because
+  there is no such server.
 - **Health Connect access:** you can revoke the app's Health Connect permissions at any time in
   the Health Connect settings; from that moment the app can no longer read that data.
 
@@ -197,8 +199,9 @@ Omron) и приборы со стандартным Bluetooth-сервисом 
 Записи давления и их журнал загрузок дополнительно **исключены из облачного резервного
 копирования Android и переноса между устройствами** (`res/xml/backup_rules.xml`,
 `res/xml/data_extraction_rules.xml`). Остальные локальные файлы не содержат ни учётных данных, ни
-значений измерений (только идентификаторы и метки времени) и могут попадать в стандартный бэкап
-Android как шифротекст или незначащая бухгалтерия.
+показаний — только идентификаторы записей, метки синхронизации и последнее значение роста
+(для расчёта ИМТ) — и могут попадать в стандартный бэкап Android как шифротекст или незначащая
+бухгалтерия.
 
 Всё, что приложение передаёт, уходит в Garmin по HTTPS (TLS): обмен входа с сервисами единого
 входа и токенов Garmin и загрузка измерений в Garmin Connect — всегда в ваш собственный аккаунт.
@@ -233,7 +236,9 @@ Android как шифротекст или незначащая бухгалте
 - **Показания давления:** Настройки → Подключения → открыть источник → «Сохранённые показания» →
   удалить (по слоту пользователя или все сохранённые); удаление источника удаляет его настройки.
 - **Всё:** удаление приложения стирает все файлы, базы данных и ключи, которые приложение хранит
-  на устройстве. На серверах разработчика ничего не остаётся, потому что такого сервера нет.
+  на устройстве. Очистка данных приложения в настройках Android (Настройки → Приложения →
+  Extra Health Garmin → Очистить данные) даёт тот же результат. На серверах разработчика ничего
+  не остаётся, потому что такого сервера нет.
 - **Доступ к Health Connect:** вы можете отозвать разрешения приложения в настройках Health
   Connect в любой момент; после этого приложение больше не может читать эти данные.
 

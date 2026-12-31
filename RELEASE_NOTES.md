@@ -24,9 +24,9 @@ green).
   published at https://zamotkin.github.io/extrahealthgarmin/privacy-policy,
   and the in-app privacy dialog now carries the same current text instead of
   the stale summary
-- **Distribution via Google Play**: starting with this version the app is
-  released on Google Play as well as GitHub Releases, signed with the same
-  key — existing installs migrate to the Play build without data loss
+- **Distribution via Google Play**: Google Play distribution is added with
+  this version alongside GitHub Releases, signed with the same key —
+  existing installs migrate to the Play build without data loss
 
 ### Upgrade notes
 

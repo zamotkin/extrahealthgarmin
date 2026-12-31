@@ -445,6 +445,15 @@ Recording tips:
    development default `android` — the real release keystore uses the owner's private values,
    which never enter the repo).
 
+   Verify the artifact before uploading (an on-disk bundle can be stale from an earlier build —
+   a v3.1.0-era bundle was caught this way):
+
+   ```bash
+   java -jar bundletool.jar dump manifest --bundle=app/build/outputs/bundle/release/app-release.aab \
+     | grep -E 'versionCode|versionName'
+   # expect versionCode="9" versionName="3.2.0" (bump the expectations on future releases)
+   ```
+
 2. Upload the AAB to the first track (§6a: internal testing; §6b: the closed test you create
    first). On this first upload the console enrolls the app in **Play App Signing** — choose
    **"Export and upload existing key (using Java keystore)"** so the Play build keeps the SAME

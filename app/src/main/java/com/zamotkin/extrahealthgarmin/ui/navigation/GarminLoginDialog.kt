@@ -5,7 +5,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +54,15 @@ fun GarminLoginDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.login_title)) },
         text = {
-            Column {
+            // Defensive under enforced edge-to-edge (targetSdk 35+): with the MFA
+            // field and the error line the content can exceed the dialog's usable
+            // height once the IME is up — same scroll/cap pattern as
+            // PrivacyPolicyDialog, so nothing clips (final-gate review F2).
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },

@@ -142,29 +142,33 @@ Every Play Console graphics/text field mapped to its repo artifact or an explici
 | Full description | ru-RU | `docs/play/listing.md` → RU Полное | READY — 2554/4000 |
 | App icon — 512×512, 32-bit PNG, ≤1 MB | — | `docs/images/play-icon-512.png` | READY — rasterized from the launcher vector drawables (`ic_launcher_background` + `ic_launcher_foreground`) at native 512, no upscaling; generator `docs/images/play-icon-512.py` |
 | Feature graphic — 1024×500, 24-bit PNG without alpha, ≤1 MB | — | `docs/images/play-feature-graphic.png` | READY — generator `docs/images/play-feature-graphic.py` (adapted from the social-preview banner); all text inside the 918×450 safe zone |
-| Phone screenshots (2 min, 4+ recommended) | en-US | `docs/screenshots/home.png`, `docs/screenshots/settings.png` | PARTIAL — 2 of 4+: the Measurements tab and the add-source flow (EN UI) are missing → device session |
-| Phone screenshots | ru-RU | seed candidates: `docs/images/screenshot-add-source-type-picker.png`, `docs/images/screenshot-add-source-ble-scan.png` (captured in the Russian UI per README) | MISSING — full RU set to capture → device session |
+| Phone screenshots (2 min, 4+ recommended) | en-US | `docs/screenshots/home.png`, `docs/screenshots/settings.png`, `docs/screenshots/addsource-typepicker-en.png`, `docs/screenshots/addsource-blescan-en.png` | 4 of 4+ READY — only the Measurements tab (needs a connected BP source) remains → follow-up device session |
+| Phone screenshots | ru-RU | — (session captures `home-ru.png`/`settings-ru.png` sit in `/tmp/gpp-task3-shots/ru/` pending the owner's personal-data decision) | NOT READY — 0 committed RU shots. The two `docs/images/screenshot-add-source-*.png` are NOT valid RU seeds (the type-picker file actually shows an English Settings screen — likely a phantom-frame capture). Full RU set → follow-up device session; OPTIONAL at launch — Play falls back to EN graphics for locales without overrides |
 | Feature video | — | — | NOT PLANNED — optional field, skipped for the first release |
 
 Note: the console-only items (app-access test account, content-rating questionnaire,
 Health-apps declaration, data-safety form) are intentionally not repo artifacts of this
 task; they are entered directly in Play Console per epic Requirements 4–5.
 
-## Gaps for the device session
+## Gaps for the follow-up device session
 
-1. **EN screenshot expansion** — capture the Measurements tab (needs a connected BP
-   source) and the add-source flow with the device locale set to English; target 4
-   screenshots minimum.
-2. **RU screenshot set** — capture Home / Settings / Measurements / add-source with
-   the app locale switched to Russian:
-   `adb shell cmd applocale set-app-locales com.zamotkin.extrahealthgarmin --locales ru`
-   (follow the project screenshot pipeline: confirm `mCurrentFocus` before every
-   screencap — stale frames lie).
+1. **EN Measurements screenshot** — the only EN gap left (needs a connected BP source:
+   Settings → Add source → Health Connect blood pressure, grant + a few readings);
+   the add-source flow EN captures are committed (`7de77b2`).
+2. **RU screenshot set** — Home/Settings captured to the session's `/tmp` (owner-data
+   decision pending); Measurements RU still uncaptured (same BP-source dependency);
+   locale switch on this firmware:
+   `adb shell cmd locale set-app-locales com.zamotkin.extrahealthgarmin --locales ru`
+   (project screenshot pipeline: verify on-screen text via `uiautomator dump` first —
+   `adb screencap` serves phantom frames on this beta firmware).
 3. **Aspect-ratio trap** — the current captures are 1344×2992 = aspect 2.226 against
    Play's 2.30 cap. Any recapture on a different device must re-check all four
    constraints (min side ≥320, max side ≤3840, aspect ≤2.3, PNG ≤8 MB) and crop or
    pick differently if exceeded.
-4. Confirm the locale of the two add-source captures before using them as the RU seeds.
+4. **RU seeds invalidated** — the two `docs/images/screenshot-add-source-*.png` files are not
+   usable as RU seeds: the type-picker file actually shows an English Settings screen (probably
+   a phantom frame at capture time). Capture the RU set fresh at the follow-up session, or
+   launch with EN-only graphics and add the RU set later (Play falls back to EN).
 
 ## Verification
 
