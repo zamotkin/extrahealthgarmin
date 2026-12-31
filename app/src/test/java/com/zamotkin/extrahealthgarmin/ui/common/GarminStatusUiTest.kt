@@ -22,6 +22,7 @@ class GarminStatusUiTest {
         val ui = garminStatusLineUi(signedIn = true)
         assertEquals(R.string.garmin_connected, ui.labelRes)
         assertSame(Icons.Filled.CheckCircle, ui.icon)
+        assertEquals(StatusTone.OK, ui.tone)
     }
 
     @Test
@@ -29,5 +30,6 @@ class GarminStatusUiTest {
         val ui = garminStatusLineUi(signedIn = false)
         assertEquals(R.string.garmin_not_connected, ui.labelRes)
         assertSame(Icons.Filled.Warning, ui.icon)
+        assertEquals(StatusTone.PROBLEM, ui.tone)
     }
 }

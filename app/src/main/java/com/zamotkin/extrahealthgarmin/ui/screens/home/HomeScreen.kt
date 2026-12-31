@@ -37,14 +37,16 @@ import com.zamotkin.extrahealthgarmin.ui.GarminUploadStatus
 import com.zamotkin.extrahealthgarmin.ui.MainUiState
 import com.zamotkin.extrahealthgarmin.ui.MainViewModel
 import com.zamotkin.extrahealthgarmin.ui.WeighInHeroUi
+import com.zamotkin.extrahealthgarmin.ui.common.StatusTone
+import com.zamotkin.extrahealthgarmin.ui.common.formatDateTime
+import com.zamotkin.extrahealthgarmin.ui.common.garminStatusLineUi
+import com.zamotkin.extrahealthgarmin.ui.common.hcStatusLineUi
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EhgButton
 import com.zamotkin.extrahealthgarmin.ui.kit.components.HeroMetric
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionHeader
 import com.zamotkin.extrahealthgarmin.ui.kit.components.UploadSummaryText
 import com.zamotkin.extrahealthgarmin.ui.uploadSummary
 import kotlinx.coroutines.delay
-import java.text.DateFormat
-import java.util.Date
 import java.util.Locale
 
 /** How long a terminal upload outcome stays visible before it fades out. */
@@ -149,25 +151,26 @@ private fun heroSecondaryLine(hero: WeighInHeroUi): String? {
 /**
  * The compressed service status: one nearly invisible line when
  * everything is connected, one clearly visible error-colored line per
- * problem otherwise. A text line with a leading icon at most — never a
- * chip (chips are action containers; this status offers no action).
+ * problem otherwise — derived from the shared status mappers (tone drives
+ * the quiet/loud split; Settings renders the same mappings with icons).
+ * A text line with a leading icon at most — never a chip (chips are
+ * action containers; this status offers no action).
  */
 @Composable
 private fun QuietStatusArea(s: MainUiState) {
-    val problems = buildList {
-        if (s.hcAvailable == false) {
-            add(stringResource(R.string.hc_status_unavailable))
-        } else if (s.hcAvailable == true && !s.hcPermissionsGranted) {
-            add(stringResource(R.string.hc_status_needs_permission))
-        }
-        if (!s.garminConnected) {
-            add(stringResource(R.string.garmin_not_connected))
-        }
-    }
+    val hc = hcStatusLineUi(
+        checking = s.hcAvailable == null,
+        available = s.hcAvailable == true,
+        granted = s.hcPermissionsGranted,
+    )
+    val garmin = garminStatusLineUi(s.garminConnected)
+    val problems = listOf(hc, garmin).filter { it.tone == StatusTone.PROBLEM }
     when {
-        problems.isNotEmpty() -> problems.forEach { text -> ProblemStatusLine(text) }
+        problems.isNotEmpty() -> problems.forEach { status ->
+            ProblemStatusLine(stringResource(status.labelRes))
+        }
         // Checking is transient and quiet — no icon noise for non-problems.
-        s.hcAvailable == null -> QuietStatusLine(stringResource(R.string.hc_status_checking))
+        hc.tone == StatusTone.CHECKING -> QuietStatusLine(stringResource(hc.labelRes))
         else -> QuietStatusLine(stringResource(R.string.home_status_all_ok))
     }
 }
@@ -244,14 +247,6 @@ private fun TransientOutcome(s: MainUiState) {
             modifier = Modifier.fillMaxWidth(),
         )
     }
-}
-
-@Composable
-private fun formatDateTime(epochMs: Long): String {
-    val formatter = remember {
-        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.getDefault())
-    }
-    return remember(epochMs) { formatter.format(Date(epochMs)) }
 }
 
 /** One decimal, locale-aware separator — how scales display values. */

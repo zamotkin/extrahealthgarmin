@@ -25,12 +25,14 @@ class HcStatusUiTest {
         val ui = hcStatusLineUi(checking = true, available = false, granted = false)
         assertEquals(R.string.hc_status_checking, ui.labelRes)
         assertSame(Icons.Filled.Refresh, ui.icon)
+        assertEquals(StatusTone.CHECKING, ui.tone)
     }
 
     @Test
     fun `checking wins even when availability and grant are known`() {
         val ui = hcStatusLineUi(checking = true, available = true, granted = true)
         assertEquals(R.string.hc_status_checking, ui.labelRes)
+        assertEquals(StatusTone.CHECKING, ui.tone)
     }
 
     @Test
@@ -38,6 +40,7 @@ class HcStatusUiTest {
         val ui = hcStatusLineUi(checking = false, available = false, granted = false)
         assertEquals(R.string.hc_status_unavailable, ui.labelRes)
         assertSame(Icons.Filled.Warning, ui.icon)
+        assertEquals(StatusTone.PROBLEM, ui.tone)
     }
 
     @Test
@@ -45,6 +48,7 @@ class HcStatusUiTest {
         val ui = hcStatusLineUi(checking = false, available = true, granted = false)
         assertEquals(R.string.hc_status_needs_permission, ui.labelRes)
         assertSame(Icons.Filled.Warning, ui.icon)
+        assertEquals(StatusTone.PROBLEM, ui.tone)
     }
 
     @Test
@@ -52,5 +56,6 @@ class HcStatusUiTest {
         val ui = hcStatusLineUi(checking = false, available = true, granted = true)
         assertEquals(R.string.hc_status_ready, ui.labelRes)
         assertSame(Icons.Filled.CheckCircle, ui.icon)
+        assertEquals(StatusTone.OK, ui.tone)
     }
 }
