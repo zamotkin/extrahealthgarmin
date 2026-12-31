@@ -9,8 +9,8 @@ Jetpack Compose (Material 3, dynamic color, full dark theme) around three tabs �
 Home, Measurements, Settings — and blood-pressure collection turns from an
 Omron-only feature into **pluggable sources**: the Omron M7 Intelli IT over its
 proprietary BLE protocol, **any standard BLE Blood Pressure Service (0x1810)
-monitor**, and **Health Connect** itself. The weigh-in sync engine, Garmin
-authentication and upload behavior are unchanged.
+monitor**, and **Health Connect** itself. The weigh-in sync engine and upload
+behavior are unchanged; Garmin sign-in picks up the login-flow fix below.
 
 ### What changed
 
@@ -40,6 +40,15 @@ New features:
 - **Grouped Settings**: Connections (blood-pressure sources), Garmin Connect
   (sign in/out and status), Health Connect (permissions, backfill) and About
   (version, diagnostics) — Home slims down to status plus **Sync now**
+
+### Fixes
+
+- **Garmin sign-in no longer fails with HTTP 429 on the first attempt**: the
+  login now loads the mobile sign-in page before submitting credentials —
+  carrying the page's Cloudflare/SSO cookies, a Referer header and a short
+  randomized pause — mirroring the python-garminconnect 0.3.20 fix; Garmin's
+  WAF otherwise classifies the bare credential POST as a bot even when nothing
+  is rate limited. HTTP 427 is now treated as blocked, exactly like 429 (#10)
 
 ### Breaking changes
 
