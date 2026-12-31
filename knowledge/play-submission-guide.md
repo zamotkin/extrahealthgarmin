@@ -387,11 +387,11 @@ allows in descriptions).
 | Full description (en-US) | → EN Full description | READY (2496/4000) |
 | App icon 512×512 | `docs/images/play-icon-512.png` | READY (32-bit PNG, 19.5 KB) |
 | Feature graphic 1024×500 | `docs/images/play-feature-graphic.png` | READY (24-bit no-alpha, 73.3 KB) |
-| Phone screenshots (en-US) | `docs/screenshots/home.png`, `docs/screenshots/settings.png` | PARTIAL — 2 of 4+; device session (Task 3) adds the Measurements tab + add-source flow in EN |
+| Phone screenshots (en-US) | `docs/screenshots/home.png`, `docs/screenshots/settings.png`, `docs/screenshots/addsource-typepicker-en.png`, `docs/screenshots/addsource-blescan-en.png` | 4 of 4+ READY; only the Measurements tab remains (needs a BP source — follow-up device session) |
 | App name (ru-RU) | → RU Название (identical Latin brand title) | READY (23/30) |
 | Short description (ru-RU) | → RU Краткое описание | READY (64/80) |
 | Full description (ru-RU) | → RU Полное описание | READY (2554/4000) |
-| Phone screenshots (ru-RU) | RU set (Home/Settings/Measurements/add-source) | MISSING — capture in the device session (Task 3) |
+| Phone screenshots (ru-RU) | RU set (Home/Settings/Measurements/add-source) | NOT READY — 0 committed (session captures pending the owner's personal-data decision); OPTIONAL at launch: Play falls back to EN graphics — add the RU set in a later release |
 
 Adding the RU translation (after the device-session screenshots exist): Main store listing →
 Languages and translations → "Add your own translation text" → ru-RU → paste the three RU blocks

@@ -186,11 +186,12 @@ docs/images/play-feature-graphic.png: 1024x500 mode=RGB 73.3 KB
 docs/images/play-icon-512.png: 512x512 mode=RGBA 19.5 KB
   -> OK (need 512x512 32-bit <1 MB)
 
-docs/screenshots/home.png:                        1344x2992 aspect=2.226  84 KB -> OK
-docs/screenshots/settings.png:                    1344x2992 aspect=2.226 136 KB -> OK
-docs/images/screenshot-add-source-type-picker.png: 1344x2992 aspect=2.226 135 KB -> OK
-docs/images/screenshot-add-source-ble-scan.png:    1344x2992 aspect=2.226 136 KB -> OK
-  (screenshot constraints: min side >=320, max side <=3840, aspect <=2.3, PNG <8 MB)
+docs/screenshots/home.png:                       1344x2992 aspect=2.226  84 KB -> OK
+docs/screenshots/settings.png:                   1344x2992 aspect=2.226 136 KB -> OK
+docs/screenshots/addsource-typepicker-en.png:    1344x2992 aspect=2.226 249 KB -> OK
+docs/screenshots/addsource-blescan-en.png:       1344x2992 aspect=2.226 181 KB -> OK
+  (screenshot constraints: min side >=320, max side <=3840, aspect <=2.3, PNG <8 MB;
+   the invalidated docs/images seeds are not listing assets and are not checked here)
 
 play-feature-graphic.py safe-zone report (text bboxes vs safe zone [53,25,971,475],
 margins in px, all positive):
