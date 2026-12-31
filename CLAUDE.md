@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
-Single-module Android app (Kotlin, Gradle wrapper). minSdk 26 / targetSdk 34 / compileSdk 36.
+Single-module Android app (Kotlin, Gradle wrapper). minSdk 26 / targetSdk 36 / compileSdk 36.
 
 ```bash
 ./gradlew assembleDebug                # debug APK

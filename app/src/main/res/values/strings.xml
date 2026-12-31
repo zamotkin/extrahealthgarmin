@@ -199,9 +199,9 @@
          xlg.7, epic R7): every service function relocated from Home into
          its group - Garmin Connect (account), Health Connect (permission
          toggle, manage access, backfill, optional-read notes) and About
-         (version, source link, read-only diagnostics). The hc_status_*
-         lines above are shared with Home - one presentation per state
-         across entry points. -->
+         (version, source link, health disclaimer, read-only diagnostics).
+         The hc_status_* lines above are shared with Home - one
+         presentation per state across entry points. -->
     <string name="settings_garmin_title">Garmin Connect</string>
     <string name="garmin_not_connected">Garmin is not connected</string>
     <string name="settings_garmin_last_upload">Last upload</string>
@@ -214,6 +214,11 @@
     <string name="settings_about_title">About</string>
     <string name="settings_about_version">Version</string>
     <string name="settings_about_source">Source code</string>
+    <!-- Google Play health-content policy (task
+         tefal2garmin-play-disclaimer-kp6): the not-a-medical-device
+         disclaimer must stay always visible in Settings > About, never
+         behind a disclosure. -->
+    <string name="settings_about_disclaimer">Extra Health Garmin is not a medical device and does not diagnose, treat, cure, or prevent any medical condition. Blood pressure and body-composition readings are informational only — consult a healthcare professional for medical advice.</string>
     <string name="settings_diag_weighin_journal">Weigh-in journal</string>
     <string name="settings_diag_bp_journal">Blood-pressure journal</string>
     <string name="settings_diag_last_weighin_sync">Last weigh-in sync</string>

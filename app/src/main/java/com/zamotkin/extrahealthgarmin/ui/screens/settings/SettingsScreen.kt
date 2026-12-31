@@ -85,8 +85,10 @@ private const val HC_PROVIDER_PLAY_URL =
  *    directs to the Health Connect settings (official HC UX guideline).
  *    The optional-read notes are collapsed [InfoNote]s whose tap-to-allow
  *    line stays visible while the permission is ungranted;
- *  - **About**: version, source link, and the read-only diagnostics (dedup
- *    journal sizes, last sync anchors) behind a collapsed [InfoNote].
+ *  - **About**: version, source link, the always-visible
+ *    not-a-medical-device disclaimer (Google Play health-content policy)
+ *    and the read-only diagnostics (dedup journal sizes, last sync
+ *    anchors) behind a collapsed [InfoNote].
  *
  * All logic stays in [SettingsViewModel] (and, behind it, the shared
  * [MainViewModel]); this file renders the group states and forwards taps.
@@ -483,6 +485,15 @@ private fun AboutGroup(viewModel: SettingsViewModel, about: AboutGroupState?) {
                     // No browser - the URL stays readable as the row's value.
                 }
             },
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        // The not-a-medical-device disclaimer (Google Play health-content
+        // policy, task tefal2garmin-play-disclaimer-kp6): always visible in
+        // the About group's first paint - never behind a disclosure.
+        Text(
+            text = stringResource(R.string.settings_about_disclaimer),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(modifier = Modifier.height(12.dp))
         // Read-only diagnostics (dedup journal sizes, sync anchors) behind

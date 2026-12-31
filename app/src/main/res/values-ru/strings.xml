@@ -201,9 +201,10 @@
          функции переехали с главной страницы в свои группы — Garmin Connect
          (аккаунт), Health Connect (переключатель разрешений, управление
          доступом, загрузка истории, заметки о необязательных разрешениях) и
-         «О приложении» (версия, исходный код, диагностика только для
-         чтения). Строки hc_status_* выше общие с главной страницей — одно
-         оформление состояния во всех точках входа. -->
+         «О приложении» (версия, исходный код, дисклеймер о здоровье,
+         диагностика только для чтения). Строки hc_status_* выше общие с
+         главной страницей — одно оформление состояния во всех точках
+         входа. -->
     <string name="settings_garmin_title">Garmin Connect</string>
     <string name="garmin_not_connected">Garmin не подключен</string>
     <string name="settings_garmin_last_upload">Последняя загрузка</string>
@@ -216,6 +217,11 @@
     <string name="settings_about_title">О приложении</string>
     <string name="settings_about_version">Версия</string>
     <string name="settings_about_source">Исходный код</string>
+    <!-- Требование политики контента Google Play (задача
+         tefal2garmin-play-disclaimer-kp6): дисклеймер «не медицинский
+         прибор» всегда виден в разделе «О приложении», без скрытия за
+         раскрытием. -->
+    <string name="settings_about_disclaimer">Extra Health Garmin — не медицинский прибор и не предназначен для диагностики, лечения или профилактики заболеваний. Показания давления и состава тела носят информационный характер — за медицинскими консультациями обращайтесь к врачу.</string>
     <string name="settings_diag_weighin_journal">Журнал взвешиваний</string>
     <string name="settings_diag_bp_journal">Журнал давления</string>
     <string name="settings_diag_last_weighin_sync">Последняя синхронизация взвешиваний</string>
