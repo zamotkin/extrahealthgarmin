@@ -1,5 +1,50 @@
 # Extra Health Garmin — Release Notes
 
+## Version 3.1.0 — Minimalist UI Restructure: Data-First Screens
+
+### Overview
+
+The interface is reorganized around what you actually look at. Home becomes a
+data dashboard, Settings gets progressive disclosure, and every screen renders
+from one shared component layer. The sync engine, blood-pressure sources and
+upload behavior are untouched — this is a render-layer redesign with zero
+logic changes (the unit-test suite grew from 678 to 708 tests and stays green).
+
+### What changed
+
+- **Home is a data dashboard**: the last weigh-in renders as a hero metric —
+  large tabular weight with body fat, BMI and the weigh-in time as quiet
+  secondary lines, straight on the background. Service status compresses to
+  one nearly invisible line when everything is fine and one clearly visible
+  error line per problem. The sync outcome appears with a pass and fades away
+  instead of living on the screen; "Sync now" stays the single action
+- **One entry to source management**: the separate sources-list screen is
+  gone. Settings → Connections lists the connected sources and "Add source";
+  everything per-source lives in its detail screen
+- **Source detail owns its settings**: the autosync toggle moved here from
+  the Measurements card, next to sync mode and user slot. A separate
+  "Stored readings" card holds the destructive management (delete one
+  monitor user's readings, delete all) behind confirmation dialogs — moved
+  off the Settings top level
+- **Progressive disclosure in Settings**: exactly four groups (Connections,
+  Garmin Connect, Health Connect, About). Diagnostics collapsed behind an
+  expandable "Diagnostics" section; the long blood-pressure/hydration
+  permission notes collapse too — while a permission is missing its
+  "tap to allow" action stays visible without expanding
+- **Slimmer Measurements**: each source card is the name, the last reading
+  as a hero (120/80 with pulse when present) and "Read now"; reading rows
+  are compact with text-labeled badges
+- **One shared rendering layer**: status mappings, source naming and
+  date/time formatting exist once (Home and Settings render the same
+  mappings), new kit components (HeroMetric, InfoNote, DestructiveRow,
+  error-styled destructive button)
+
+### Upgrade notes
+
+No data migrations; settings only moved. Where to find things now:
+source management — Settings → Connections; autosync and readings deletion —
+the source's detail screen; diagnostics — Settings → About → Diagnostics.
+
 ## Version 3.0.0 — Unified App Redesign: Compose UI, Blood-Pressure Sources
 
 ### Overview
