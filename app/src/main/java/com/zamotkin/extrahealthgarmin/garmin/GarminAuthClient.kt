@@ -16,8 +16,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONException
 import org.json.JSONObject
+import java.net.URLEncoder
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+import kotlin.random.Random
 
 /** DI OAuth2 tokens returned by a successful login/refresh. */
 data class GarminTokens(
@@ -49,22 +51,32 @@ data class ApiGetResult(val body: String, val tokens: GarminTokens)
  * socialProfile token validation.
  *
  * Wire contract (verified against the fork):
- *  1. POST {sso}/mobile/api/login?clientId=GCM_IOS_DARK&locale=en-US&service=<ios url>
- *     with JSON {username, password, rememberMe:false, captchaToken:""} and an
- *     iPhone Safari UA. SUCCESSFUL -> serviceTicketId; MFA_REQUIRED ->
+ *  1. GET {sso}/mobile/sso/en_US/sign-in?clientId=GCM_IOS_DARK&service=<ios url>
+ *     as a browser page (iPhone Safari UA, text/html Accept, Accept-Language)
+ *     on the login's cookie-jar client, then a randomized 2-5 s pause. Without
+ *     this page's SSO/Cloudflare cookies and Referer, Garmin's WAF answers the
+ *     credential POST with 429 even when nothing is rate limited
+ *     (python-garminconnect 0.3.20 / PR #479). HTTP 427/429 on the page ->
+ *     [GarminTooManyRequestsError]; 403 -> Cloudflare challenge
+ *     ([GarminConnectionError]) — credentials are never sent after a blocked
+ *     page load.
+ *  2. POST {sso}/mobile/api/login?clientId=GCM_IOS_DARK&locale=en-US&service=<ios url>
+ *     with JSON {username, password, rememberMe:false, captchaToken:""}, an
+ *     iPhone Safari UA, the sign-in page URL as Referer, Accept-Language, and
+ *     the page's cookies. SUCCESSFUL -> serviceTicketId; MFA_REQUIRED ->
  *     [LoginResult.NeedsMfa]; INVALID_USERNAME_PASSWORD / CAPTCHA_REQUIRED ->
- *     [GarminAuthError]; HTTP 429 -> [GarminTooManyRequestsError]; HTML body ->
- *     [GarminConnectionError] (Cloudflare/TLS-fingerprint challenge).
- *  2. POST https://diauth.garmin.com/di-oauth2-service/oauth/token with Basic
+ *     [GarminAuthError]; HTTP 427/429 -> [GarminTooManyRequestsError]; HTML
+ *     body -> [GarminConnectionError] (Cloudflare/TLS-fingerprint challenge).
+ *  3. POST https://diauth.garmin.com/di-oauth2-service/oauth/token with Basic
  *     auth from the client-id ladder (2025Q2 -> 2024Q4 -> ANDROID_DI -> IOS_DI,
  *     advancing on 400/401, max 4 attempts) and form
  *     grant_type=<service_ticket grant>&service_ticket=...&service_url=<ios url>.
- *  3. GET https://connectapi.garmin.com/userprofile-service/socialProfile with
+ *  4. GET https://connectapi.garmin.com/userprofile-service/socialProfile with
  *     `Authorization: Bearer <di_token>` validates the token; a non-200 after
  *     retries fails the login.
  *
  * Retry discipline (epic anti-patterns): login/MFA/exchange/refresh are never
- * retried; 429 and auth errors are never retried anywhere; only post-auth API
+ * retried; 427/429 and auth errors are never retried anywhere; only post-auth API
  * GETs retry (3 attempts, capped exponential backoff with jitter).
  *
  * JWT `exp` is read from the unverified Base64 payload (parse only, no crypto
@@ -76,7 +88,8 @@ class GarminAuthClient(
     private val ssoBaseUrl: String = SSO_BASE_URL,
     private val diauthBaseUrl: String = DIAUTH_BASE_URL,
     private val apiBaseUrl: String = API_BASE_URL,
-    private val apiBackoffDelayMs: (attempt: Int) -> Long = { defaultApiBackoffDelayMs(it) }
+    private val apiBackoffDelayMs: (attempt: Int) -> Long = { defaultApiBackoffDelayMs(it) },
+    private val loginSubmitDelayMs: () -> Long = { defaultLoginSubmitDelayMs() }
 ) {
 
     private val httpClient: OkHttpClient = GarminHttp.newHttpClient()
@@ -86,7 +99,9 @@ class GarminAuthClient(
 
     /**
      * Starts a DI OAuth2 login. Blank credentials fail fast with zero network
-     * calls. Throws [GarminTooManyRequestsError] on 429 (never retried) and
+     * calls. Loads the mobile sign-in page first and pauses briefly before
+     * submitting (the python-garminconnect 0.3.20 fix — see the wire contract).
+     * Throws [GarminTooManyRequestsError] on 427/429 (never retried) and
      * [GarminAuthError] on credential rejection.
      */
     suspend fun login(email: String, password: String): LoginResult = withContext(Dispatchers.IO) {
@@ -101,12 +116,20 @@ class GarminAuthClient(
         val ssoClient = httpClient.newBuilder()
             .cookieJar(InMemoryCookieJar())
             .build()
+        val signinPageUrl = loadMobileSignInPage(ssoClient)
+        val submitDelayMs = loginSubmitDelayMs()
+        if (submitDelayMs > 0) {
+            Log.d(TAG, "Login: pausing ${submitDelayMs}ms before submitting credentials")
+            delay(submitDelayMs)
+        }
         val url = ssoUrl(LOGIN_PATH)
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", LOGIN_USER_AGENT)
             .header("Accept", "application/json, text/plain, */*")
+            .header("Accept-Language", "en-US,en;q=0.9")
             .header("Origin", ssoBaseUrl)
+            .header("Referer", signinPageUrl)
             .post(
                 jsonBody(
                     "username" to email,
@@ -118,9 +141,9 @@ class GarminAuthClient(
             .build()
         Log.d(TAG, "Login: POST $LOGIN_PATH")
         val call = GarminHttp.execute(ssoClient, request)
-        if (call.code == HTTP_TOO_MANY_REQUESTS) {
+        if (call.code == HTTP_TOO_MANY_REQUESTS || call.code == HTTP_BLOCKED) {
             throw GarminTooManyRequestsError(
-                "Mobile login returned 429 - rate limited or blocked by Garmin"
+                "Mobile login returned ${call.code} - rate limited or blocked by Garmin"
             )
         }
         val json = GarminHttp.parseJsonBody("Mobile login", call)
@@ -156,8 +179,10 @@ class GarminAuthClient(
                 )
                 .build()
             val call = GarminHttp.execute(pending.ssoClient, request)
-            if (call.code == HTTP_TOO_MANY_REQUESTS) {
-                throw GarminTooManyRequestsError("MFA verification returned 429")
+            if (call.code == HTTP_TOO_MANY_REQUESTS || call.code == HTTP_BLOCKED) {
+                throw GarminTooManyRequestsError(
+                    "MFA verification returned ${call.code} - rate limited or blocked by Garmin"
+                )
             }
             val json = GarminHttp.parseJsonBody("MFA verification", call)
             val responseType = json.optJSONObject("responseStatus")?.optString("type").orEmpty()
@@ -522,6 +547,46 @@ class GarminAuthClient(
             .addQueryParameter("service", SERVICE_URL)
             .build()
 
+    /**
+     * Loads the mobile sign-in page before credentials are posted, as the iOS
+     * app's web view does (python-garminconnect 0.3.20 / PR #479): without the
+     * page's SSO/Cloudflare cookies and a Referer, Garmin's WAF answers the
+     * credential POST with 429 even when nothing is rate limited. Cookies land
+     * in [ssoClient]'s jar; returns the page URL for the POST's Referer.
+     *
+     * A 427/429 page load surfaces as [GarminTooManyRequestsError] and a 403
+     * as a Cloudflare-challenge [GarminConnectionError] — in both cases the
+     * credentials are never sent.
+     */
+    private fun loadMobileSignInPage(ssoClient: OkHttpClient): String {
+        val pageUrl = mobileSignInPageUrl()
+        val request = Request.Builder()
+            .url(pageUrl)
+            .header("User-Agent", LOGIN_USER_AGENT)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .get()
+            .build()
+        Log.d(TAG, "Login: GET $SIGNIN_PATH (establish SSO/Cloudflare session)")
+        val call = GarminHttp.execute(ssoClient, request)
+        when (call.code) {
+            HTTP_TOO_MANY_REQUESTS, HTTP_BLOCKED -> throw GarminTooManyRequestsError(
+                "Mobile sign-in page returned HTTP ${call.code} - rate limited or blocked " +
+                    "by Garmin (can be a client-fingerprint block, not only the IP)"
+            )
+            HTTP_FORBIDDEN -> throw GarminConnectionError(
+                "Mobile sign-in page: HTTP 403 (Cloudflare bot challenge) - login aborted " +
+                    "before credentials were sent"
+            )
+        }
+        return pageUrl
+    }
+
+    /** The mobile sign-in page URL, query urlencoded exactly as the Referer must be. */
+    private fun mobileSignInPageUrl(): String =
+        "$ssoBaseUrl$SIGNIN_PATH?clientId=$SSO_CLIENT_ID" +
+            "&service=${URLEncoder.encode(SERVICE_URL, "UTF-8")}"
+
     private fun apiGetRequest(tokens: GarminTokens, path: String): Request =
         Request.Builder()
             .url("$apiBaseUrl$path")
@@ -561,6 +626,7 @@ class GarminAuthClient(
         private const val API_BASE_URL = "https://connectapi.garmin.com"
 
         private const val LOGIN_PATH = "/mobile/api/login"
+        private const val SIGNIN_PATH = "/mobile/sso/en_US/sign-in"
         private const val MFA_VERIFY_PATH = "/mobile/api/mfa/verifyCode"
         private const val DI_TOKEN_PATH = "/di-oauth2-service/oauth/token"
         private const val SOCIAL_PROFILE_PATH = "/userprofile-service/socialProfile"
@@ -592,6 +658,8 @@ class GarminAuthClient(
         private const val HTTP_UNAUTHORIZED = GarminHttp.HTTP_UNAUTHORIZED
         private const val HTTP_NOT_FOUND = GarminHttp.HTTP_NOT_FOUND
         private const val HTTP_TOO_MANY_REQUESTS = GarminHttp.HTTP_TOO_MANY_REQUESTS
+        private const val HTTP_FORBIDDEN = GarminHttp.HTTP_FORBIDDEN
+        private const val HTTP_BLOCKED = GarminHttp.HTTP_BLOCKED
 
         private const val EXP_REFRESH_MARGIN_SECONDS = 900L
         private const val API_MAX_ATTEMPTS = 3
@@ -602,5 +670,12 @@ class GarminAuthClient(
          */
         fun defaultApiBackoffDelayMs(attempt: Int): Long =
             GarminHttp.defaultBackoffDelayMs(attempt)
+
+        /**
+         * Randomized 2-5 s pause between loading the mobile sign-in page and
+         * submitting credentials (python-garminconnect 0.3.20 / PR #479:
+         * Cloudflare flags an immediate GET -> POST pair as bot-like).
+         */
+        fun defaultLoginSubmitDelayMs(): Long = Random.nextLong(2_000, 5_001)
     }
 }

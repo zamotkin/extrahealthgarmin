@@ -97,8 +97,12 @@ internal object GarminHttp {
     const val HTTP_OK = 200
     const val HTTP_NO_CONTENT = 204
     const val HTTP_UNAUTHORIZED = 401
+    const val HTTP_FORBIDDEN = 403
     const val HTTP_NOT_FOUND = 404
     const val HTTP_TOO_MANY_REQUESTS = 429
+
+    /** Garmin's non-standard "blocked" status; the WAF twin of 429 (fix #477). */
+    const val HTTP_BLOCKED = 427
 
     const val NATIVE_USER_AGENT = "GCM-Android-5.23"
     const val NATIVE_X_GARMIN_USER_AGENT =

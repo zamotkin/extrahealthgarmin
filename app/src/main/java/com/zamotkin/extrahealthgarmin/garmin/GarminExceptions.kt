@@ -8,7 +8,8 @@ package com.zamotkin.extrahealthgarmin.garmin
  *    Cloudflare/bot HTML challenges and malformed responses.
  *  - [GarminAuthError] — credentials or tokens were rejected (wrong password,
  *    CAPTCHA required, refresh token dead, token rejected after refresh).
- *  - [GarminTooManyRequestsError] — HTTP 429; never retried by design.
+ *  - [GarminTooManyRequestsError] — HTTP 429 (or Garmin's non-standard 427);
+ *    never retried by design.
  *  - [GarminNotFoundError] — HTTP 404 on an API resource; subclasses the
  *    connection error like the fork, so broad handlers keep working.
  *
@@ -19,7 +20,10 @@ open class GarminConnectionError(message: String, cause: Throwable? = null) : Ex
 /** HTTP 404 from a Garmin API endpoint. */
 class GarminNotFoundError(message: String) : GarminConnectionError(message)
 
-/** HTTP 429 (header or JSON body). Rate limits are surfaced, never retried. */
+/**
+ * HTTP 429 or the non-standard 427 (header or JSON body). Rate limits and
+ * WAF blocks are surfaced, never retried.
+ */
 open class GarminTooManyRequestsError(message: String) : Exception(message)
 
 /** Credentials/tokens rejected: wrong password, CAPTCHA, dead refresh token. */

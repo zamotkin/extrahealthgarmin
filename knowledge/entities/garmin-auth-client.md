@@ -11,7 +11,10 @@ the app-level login dialog (`ui/navigation/GarminLoginDialog`). Package:
 `garmin/`.
 
 **Components.**
-- `GarminAuthClient` — email + password + MFA code flows; token refresh is
+- `GarminAuthClient` — email + password + MFA code flows; the login loads the
+  mobile sign-in page first (`/mobile/sso/en_US/sign-in`, cookies + Referer +
+  a 2-5 s pause — the python-garminconnect 0.3.20 fix for first-attempt 429,
+  issue #10) and treats HTTP 427 like 429 (blocked); token refresh is
   automatic once a valid token is stored.
 - `GarminTokenStore` — persists the DI tokens; AES-encrypted by
 - `TokenCrypto` — Android Keystore, alias `extrahealthgarmin_di_tokens`

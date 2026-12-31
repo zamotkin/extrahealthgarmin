@@ -52,7 +52,21 @@ class GarminAuthClientTest {
         assertEquals(jwt, tokens.diToken)
         assertEquals("di-rt-1", tokens.diRefreshToken)
         assertEquals(CLIENT_ID_2025Q2, tokens.diClientId)
-        assertEquals(3, server.requestCount)
+        assertEquals(4, server.requestCount)
+
+        val page = server.takeRequest()
+        assertEquals("/mobile/sso/en_US/sign-in", page.path!!.substringBefore('?'))
+        assertEquals("the sign-in page must be loaded with a GET", "GET", page.method)
+        assertTrue(
+            "sign-in page query must carry the iOS client id",
+            page.path!!.contains("clientId=GCM_IOS_DARK")
+        )
+        assertTrue(
+            "sign-in page must be fetched as a browser page (Accept): ${page.getHeader("Accept")}",
+            page.getHeader("Accept")!!.startsWith("text/html")
+        )
+        assertEquals("en-US,en;q=0.9", page.getHeader("Accept-Language"))
+        assertEquals(LOGIN_UA, page.getHeader("User-Agent"))
 
         val login = server.takeRequest()
         assertEquals("/mobile/api/login", login.path!!.substringBefore('?'))
@@ -60,9 +74,20 @@ class GarminAuthClientTest {
             "login query must carry the iOS client id",
             login.path!!.contains("clientId=GCM_IOS_DARK")
         )
-        assertEquals("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) " +
-            "AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
-            login.getHeader("User-Agent"))
+        val loginCookie = login.getHeader("Cookie")
+        assertTrue(
+            "login POST must replay the sign-in page's cookies, got: $loginCookie",
+            loginCookie != null &&
+                loginCookie.contains("__cf_bm=cf-token-1") &&
+                loginCookie.contains("SESSION=sso-session-1")
+        )
+        assertEquals(
+            "login POST must carry the sign-in page URL as Referer",
+            server.url("/").toString().trimEnd('/') + page.path,
+            login.getHeader("Referer")
+        )
+        assertEquals("en-US,en;q=0.9", login.getHeader("Accept-Language"))
+        assertEquals(LOGIN_UA, login.getHeader("User-Agent"))
 
         val exchange = server.takeRequest()
         assertEquals("/di-oauth2-service/oauth/token", exchange.path)
@@ -83,6 +108,7 @@ class GarminAuthClientTest {
 
     @Test
     fun `login_mfa_required_returns_client_state_and_resume_completes`() = runBlocking {
+        server.enqueue(signinPageResponse())
         server.enqueue(jsonResponse(mfaRequiredBody()))
         val result = client.login("user@example.com", "password123")
         assertTrue("expected NeedsMfa, got $result", result is LoginResult.NeedsMfa)
@@ -96,8 +122,9 @@ class GarminAuthClientTest {
         val tokens = client.resumeLogin(result.clientState, "123456")
 
         assertEquals("di-rt-mfa", tokens.diRefreshToken)
-        assertEquals(4, server.requestCount)
+        assertEquals("page + login + verify + exchange + socialProfile", 5, server.requestCount)
 
+        server.takeRequest() // sign-in page
         val login = server.takeRequest()
         assertEquals("/mobile/api/login", login.path!!.substringBefore('?'))
         val verify = server.takeRequest()
@@ -119,6 +146,7 @@ class GarminAuthClientTest {
 
     @Test
     fun `wrong_credentials_throw_auth_error_without_fallback_retry`() = runBlocking {
+        server.enqueue(signinPageResponse())
         server.enqueue(jsonResponse("""{"responseStatus":{"type":"INVALID_USERNAME_PASSWORD"}}"""))
 
         try {
@@ -127,11 +155,14 @@ class GarminAuthClientTest {
         } catch (e: GarminAuthError) {
             assertTrue(e.message!!.contains("Invalid Username or Password"))
         }
-        assertEquals("wrong credentials must produce exactly ONE request", 1, server.requestCount)
+        assertEquals(
+            "wrong credentials: page GET + exactly ONE login POST", 2, server.requestCount
+        )
     }
 
     @Test
     fun `rate_limited_429_surfaces_immediately_no_retry`() = runBlocking {
+        server.enqueue(signinPageResponse())
         server.enqueue(MockResponse().setResponseCode(429).setBody("too many requests"))
 
         try {
@@ -140,12 +171,98 @@ class GarminAuthClientTest {
         } catch (e: GarminTooManyRequestsError) {
             assertTrue(e.message!!.contains("429"))
         }
-        assertEquals("429 must produce exactly ONE request", 1, server.requestCount)
+        assertEquals("429 on the POST: page GET + exactly ONE login POST", 2, server.requestCount)
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Sign-in page priming (python-garminconnect 0.3.20 / PR #479)       //
+    // ------------------------------------------------------------------ //
+
+    /** A 429 on the sign-in page itself surfaces immediately; credentials are never sent. */
+    @Test
+    fun `signin_page_429_never_posts_credentials`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(429).setBody("too many requests"))
+
+        try {
+            client.login("user@example.com", "password123")
+            fail("expected GarminTooManyRequestsError")
+        } catch (e: GarminTooManyRequestsError) {
+            assertTrue(e.message!!.contains("429"))
+        }
+        assertEquals("a blocked page load must stop before the credential POST", 1, server.requestCount)
+        assertEquals("the only request must be the page GET", "GET", server.takeRequest().method)
+    }
+
+    /** Garmin's non-standard 427 blocked status is treated exactly like 429. */
+    @Test
+    fun `signin_page_427_treated_as_blocked_never_posts_credentials`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(427).setBody("blocked"))
+
+        try {
+            client.login("user@example.com", "password123")
+            fail("expected GarminTooManyRequestsError")
+        } catch (e: GarminTooManyRequestsError) {
+            assertTrue("message must name the blocked status: ${e.message}",
+                e.message!!.contains("427"))
+        }
+        assertEquals(1, server.requestCount)
+    }
+
+    /** A 403 Cloudflare challenge on the page aborts the login before credentials are sent. */
+    @Test
+    fun `signin_page_403_challenge_aborts_before_credentials`() = runBlocking {
+        server.enqueue(htmlResponse(403))
+
+        try {
+            client.login("user@example.com", "password123")
+            fail("expected GarminConnectionError")
+        } catch (e: GarminConnectionError) {
+            assertTrue("message must name the challenge: ${e.message}",
+                e.message!!.contains("challenge"))
+        }
+        assertEquals("no credential POST after a challenge", 1, server.requestCount)
+        assertEquals("GET", server.takeRequest().method)
+    }
+
+    /** A 427 on the credential POST is blocked, same as 429. */
+    @Test
+    fun `login_post_427_treated_as_blocked`() = runBlocking {
+        server.enqueue(signinPageResponse())
+        server.enqueue(MockResponse().setResponseCode(427).setBody("blocked"))
+
+        try {
+            client.login("user@example.com", "password123")
+            fail("expected GarminTooManyRequestsError")
+        } catch (e: GarminTooManyRequestsError) {
+            assertTrue(e.message!!.contains("427"))
+        }
+        assertEquals("page GET + one POST, never retried", 2, server.requestCount)
+    }
+
+    /** A 427 on the MFA verify call is blocked, same as 429. */
+    @Test
+    fun `mfa_verify_427_treated_as_blocked`() = runBlocking {
+        server.enqueue(signinPageResponse())
+        server.enqueue(jsonResponse(mfaRequiredBody()))
+        server.enqueue(MockResponse().setResponseCode(427).setBody("blocked"))
+
+        val result = client.login("user@example.com", "password123")
+        assertTrue("expected NeedsMfa, got $result", result is LoginResult.NeedsMfa)
+
+        try {
+            client.resumeLogin((result as LoginResult.NeedsMfa).clientState, "123456")
+            fail("expected GarminTooManyRequestsError")
+        } catch (e: GarminTooManyRequestsError) {
+            assertTrue(e.message!!.contains("427"))
+        }
+        assertEquals(3, server.requestCount)
     }
 
     @Test
     fun `html_challenge_response_raises_connection_error_not_json_crash`() = runBlocking {
-        // 200 with an HTML Cloudflare challenge body — the sneakiest case.
+        // 200 with an HTML Cloudflare challenge body on the credential POST
+        // — the sneakiest case (the page GET before it succeeds normally).
+        server.enqueue(signinPageResponse())
         server.enqueue(htmlResponse(200))
         try {
             client.login("user@example.com", "password123")
@@ -156,7 +273,8 @@ class GarminAuthClientTest {
             assertTrue("message must indicate a challenge: ${e.message}",
                 e.message!!.contains("challenge"))
         }
-        // Same for a 403 challenge.
+        // Same for a 403 challenge on the credential POST.
+        server.enqueue(signinPageResponse())
         server.enqueue(htmlResponse(403))
         try {
             client.login("user@example.com", "password123")
@@ -164,11 +282,12 @@ class GarminAuthClientTest {
         } catch (e: GarminConnectionError) {
             assertTrue(e.message!!.contains("challenge"))
         }
-        assertEquals("each challenge attempt is a single request", 2, server.requestCount)
+        assertEquals("each challenge attempt: page GET + one POST", 4, server.requestCount)
     }
 
     @Test
     fun `captcha_required_raises_auth_error`() = runBlocking {
+        server.enqueue(signinPageResponse())
         server.enqueue(jsonResponse("""{"responseStatus":{"type":"CAPTCHA_REQUIRED"}}"""))
 
         try {
@@ -178,11 +297,12 @@ class GarminAuthClientTest {
             assertTrue("message must mention captcha: ${e.message}",
                 e.message!!.contains("CAPTCHA"))
         }
-        assertEquals("captcha must not trigger strategy loops", 1, server.requestCount)
+        assertEquals("captcha must not trigger strategy loops", 2, server.requestCount)
     }
 
     @Test
     fun `exchange_client_id_ladder_advances_on_400`() = runBlocking {
+        server.enqueue(signinPageResponse())
         server.enqueue(jsonResponse(loginSuccessBody()))
         server.enqueue(
             MockResponse().setResponseCode(400)
@@ -196,8 +316,9 @@ class GarminAuthClientTest {
 
         assertTrue("expected Success after ladder advance, got $result",
             result is LoginResult.Success)
-        assertEquals(4, server.requestCount)
+        assertEquals(5, server.requestCount)
 
+        server.takeRequest() // sign-in page
         server.takeRequest() // login
         val first = server.takeRequest()
         assertEquals(basicAuth(CLIENT_ID_2025Q2), first.getHeader("Authorization"))
@@ -286,6 +407,7 @@ class GarminAuthClientTest {
         val result = client.login("user@example.com", "пароль123✓")
 
         assertTrue("expected Success, got $result", result is LoginResult.Success)
+        server.takeRequest() // sign-in page
         val login = server.takeRequest()
         assertEquals("application/json; charset=utf-8", login.getHeader("Content-Type"))
         val body = login.body.readUtf8()
@@ -297,6 +419,7 @@ class GarminAuthClientTest {
 
     @Test
     fun `socialProfile_non_200_rejects_token`() = runBlocking {
+        server.enqueue(signinPageResponse())
         server.enqueue(jsonResponse(loginSuccessBody()))
         server.enqueue(jsonResponse(tokenJson(farFutureJwt())))
         repeat(3) { server.enqueue(jsonResponse("boom", code = 500)) }
@@ -308,12 +431,13 @@ class GarminAuthClientTest {
             assertTrue("message must name the failed endpoint: ${e.message}",
                 e.message!!.contains("socialProfile"))
         }
-        // login + exchange + 3 retried validation attempts, then a clean stop.
-        assertEquals(5, server.requestCount)
+        // page + login + exchange + 3 retried validation attempts, then a clean stop.
+        assertEquals(6, server.requestCount)
     }
 
     @Test
     fun `malformed_json_response_raises_connection_error`() = runBlocking {
+        server.enqueue(signinPageResponse())
         server.enqueue(
             MockResponse().setResponseCode(200)
                 .setHeader("Content-Type", "application/json")
@@ -327,7 +451,7 @@ class GarminAuthClientTest {
             assertTrue("message must say the JSON is malformed: ${e.message}",
                 e.message!!.contains("malformed"))
         }
-        assertEquals(1, server.requestCount)
+        assertEquals(2, server.requestCount)
     }
 
     // ------------------------------------------------------------------ //
@@ -340,6 +464,7 @@ class GarminAuthClientTest {
      */
     @Test
     fun `mfa_verify_request_carries_sso_session_cookie`() = runBlocking {
+        server.enqueue(signinPageResponse())
         server.enqueue(
             jsonResponse(mfaRequiredBody())
                 .addHeader("Set-Cookie", "SESSIONID=abc123; Path=/; HttpOnly")
@@ -354,6 +479,7 @@ class GarminAuthClientTest {
 
         client.resumeLogin((result as LoginResult.NeedsMfa).clientState, "123456")
 
+        server.takeRequest() // sign-in page
         server.takeRequest() // login (received the Set-Cookie)
         val verify = server.takeRequest()
         val cookie = verify.getHeader("Cookie")
@@ -366,6 +492,7 @@ class GarminAuthClientTest {
     /** All four ladder client ids rejected with 400 -> auth error, no retry. */
     @Test
     fun `exchange_ladder_exhaustion_4x400_raises_auth_error`() = runBlocking {
+        server.enqueue(signinPageResponse())
         server.enqueue(jsonResponse(loginSuccessBody()))
         repeat(4) {
             server.enqueue(
@@ -382,7 +509,7 @@ class GarminAuthClientTest {
             assertTrue("message must name the ladder failure: ${e.message}",
                 e.message!!.contains("all client IDs"))
         }
-        assertEquals("1 login + all 4 ladder attempts, nothing retried", 5, server.requestCount)
+        assertEquals("page + 1 login + all 4 ladder attempts, nothing retried", 6, server.requestCount)
     }
 
     /**
@@ -435,7 +562,8 @@ class GarminAuthClientTest {
             ssoBaseUrl = base,
             diauthBaseUrl = base,
             apiBaseUrl = base,
-            apiBackoffDelayMs = { 0 } // no sleeping in tests
+            apiBackoffDelayMs = { 0 }, // no sleeping in tests
+            loginSubmitDelayMs = { 0 } // and no sign-in page pause either
         )
     }
 
@@ -452,8 +580,24 @@ class GarminAuthClientTest {
                     "</head><body>cf-challenge-window cloudflare</body></html>"
             )
 
-    /** login -> exchange -> socialProfile all succeeding, in order. */
+    /**
+     * The mobile sign-in page GET response (python-garminconnect 0.3.20 / PR
+     * #479): an HTML shell that sets the SSO + Cloudflare session cookies the
+     * credential POST must replay.
+     */
+    private fun signinPageResponse(): MockResponse =
+        MockResponse().setResponseCode(200)
+            .setHeader("Content-Type", "text/html")
+            .addHeader("Set-Cookie", "__cf_bm=cf-token-1; Path=/; HttpOnly")
+            .addHeader("Set-Cookie", "SESSION=sso-session-1; Path=/; HttpOnly")
+            .setBody(
+                "<!DOCTYPE html><html><head><title>Sign in</title></head>" +
+                    "<body>Garmin sign-in page</body></html>"
+            )
+
+    /** sign-in page -> login -> exchange -> socialProfile all succeeding, in order. */
     private fun enqueueSuccessfulChain(tokenJson: String = tokenJson(farFutureJwt())) {
+        server.enqueue(signinPageResponse())
         server.enqueue(jsonResponse(loginSuccessBody()))
         server.enqueue(jsonResponse(tokenJson))
         server.enqueue(jsonResponse("""{"displayName":"Test User"}"""))
@@ -488,5 +632,7 @@ class GarminAuthClientTest {
 
     companion object {
         private const val CLIENT_ID_2025Q2 = "GARMIN_CONNECT_MOBILE_ANDROID_DI_2025Q2"
+        private const val LOGIN_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) " +
+            "AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
     }
 }
