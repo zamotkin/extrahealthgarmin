@@ -20,8 +20,8 @@ android {
         // modern Android only, so the floor moves from 21 to 26.
         minSdk = 26
         targetSdk = 36
-        versionCode 8
-        versionName "3.1.0"
+        versionCode 9
+        versionName "3.2.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 

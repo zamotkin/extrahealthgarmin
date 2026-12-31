@@ -1,5 +1,39 @@
 # Extra Health Garmin — Release Notes
 
+## Version 3.2.0 — Google Play Release
+
+### Overview
+
+The release that takes Extra Health Garmin to Google Play. The app moves to the
+API level Play requires of new apps, gains the health-content disclosures a
+store listing needs, and ships through Google Play alongside the existing
+GitHub Releases under the same signing key — the sync engine, blood-pressure
+sources and upload behavior are unchanged (the 708-test unit suite stays
+green).
+
+### What changed
+
+- **Target Android version: API 36**: Google Play's API-level floor for new-app
+  submissions since 2026-08-31; the sync engine and UI logic are untouched by
+  the bump
+- **"Not a medical device" disclaimer**: always visible in Settings → About —
+  the app diagnoses, treats, cures and prevents nothing, its readings are
+  informational only, and a healthcare professional is the place for medical
+  questions
+- **Expanded bilingual privacy policy**: the full English and Russian policy is
+  published at https://zamotkin.github.io/extrahealthgarmin/privacy-policy,
+  and the in-app privacy dialog now carries the same current text instead of
+  the stale summary
+- **Distribution via Google Play**: starting with this version the app is
+  released on Google Play as well as GitHub Releases, signed with the same
+  key — existing installs migrate to the Play build without data loss
+
+### Upgrade notes
+
+Installs directly over 3.1.0 (same application id, same signing key); no data
+migrations and no new permissions — the API 36 target changes nothing the app
+asks of the system.
+
 ## Version 3.1.0 — Minimalist UI Restructure: Data-First Screens
 
 ### Overview
