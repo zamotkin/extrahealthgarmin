@@ -5,7 +5,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -49,8 +48,8 @@ import com.zamotkin.extrahealthgarmin.ui.common.formatDateTimeSec
 import com.zamotkin.extrahealthgarmin.ui.common.garminStatusLineUi
 import com.zamotkin.extrahealthgarmin.ui.common.hcStatusLineUi
 import com.zamotkin.extrahealthgarmin.ui.common.sourceDisplayName
-import com.zamotkin.extrahealthgarmin.ui.kit.components.DestructiveRow
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EhgButton
+import com.zamotkin.extrahealthgarmin.ui.kit.components.InfoNote
 import com.zamotkin.extrahealthgarmin.ui.kit.components.LabeledValue
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionCard
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionHeader
@@ -68,27 +67,26 @@ private const val HC_PROVIDER_PACKAGE = "com.google.android.apps.healthdata"
 private const val HC_PROVIDER_PLAY_URL =
     "https://play.google.com/store/apps/details?id=$HC_PROVIDER_PACKAGE"
 
-/** No slot picked yet — the pending per-user delete dialog's sentinel. */
-private const val NO_SLOT = -1
-
 /**
  * Settings tab (redesign v3, task tefal2garmin-app-redesign-v3-xlg.7, epic
- * R7): every service function lives here in four groups —
+ * R7; restructured by task ui-settings-restructure, epic
+ * minimalist-ui-restructure): every service function lives here in four
+ * groups —
  *
- *  - **Connections**: the connected sources (each row opens its detail),
- *    the sources-management entry, "Add source", and the destructive
- *    delete-readings actions behind confirmation dialogs (the deleted
- *    ui/omron SettingsScreen's semantics; Garmin-uploaded readings are not
- *    removed there);
+ *  - **Connections**: the connected sources (each row opens its detail,
+ *    where the destructive readings management now lives) and
+ *    "Add source" — one entry per source, no separate sources-list screen;
  *  - **Garmin Connect**: account status, sign-in (the shared login dialog,
  *    rendered app-level), sign-out (only the tokens go), last upload;
  *  - **Health Connect**: the permission status line (the same presentation
  *    as Home), the "Sync with Health Connect" toggle, the "Manage access"
  *    deep link, the relocated backfill picker and permission notes — after
  *    two permission-screen cancellations the grant stops re-prompting and
- *    directs to the Health Connect settings (official HC UX guideline);
- *  - **About**: version, source link, read-only diagnostics (dedup journal
- *    sizes, last sync anchors).
+ *    directs to the Health Connect settings (official HC UX guideline).
+ *    The optional-read notes are collapsed [InfoNote]s whose tap-to-allow
+ *    line stays visible while the permission is ungranted;
+ *  - **About**: version, source link, and the read-only diagnostics (dedup
+ *    journal sizes, last sync anchors) behind a collapsed [InfoNote].
  *
  * All logic stays in [SettingsViewModel] (and, behind it, the shared
  * [MainViewModel]); this file renders the group states and forwards taps.
@@ -96,7 +94,6 @@ private const val NO_SLOT = -1
 @Composable
 fun SettingsScreen(
     mainViewModel: MainViewModel,
-    onOpenSources: () -> Unit,
     onOpenSourceDetail: (String) -> Unit,
     onAddSource: () -> Unit,
     onTriggerAuthSpike: () -> Unit,
@@ -139,8 +136,6 @@ fun SettingsScreen(
         if (hc.directToHcSettings) openHcSettings(context) else launchHcPermissions()
     }
 
-    var confirmDeleteSlot by rememberSaveable { mutableStateOf(NO_SLOT) }
-    var confirmDeleteAll by rememberSaveable { mutableStateOf(false) }
     var showBackfill by rememberSaveable { mutableStateOf(false) }
 
     Column(
@@ -155,11 +150,8 @@ fun SettingsScreen(
         ConnectionsGroup(
             viewModel = viewModel,
             connections = connections,
-            onOpenSources = onOpenSources,
             onOpenSourceDetail = onOpenSourceDetail,
             onAddSource = onAddSource,
-            onDeleteForUser = { confirmDeleteSlot = it },
-            onDeleteAll = { confirmDeleteAll = true },
         )
         Spacer(modifier = Modifier.height(24.dp))
 
@@ -192,49 +184,6 @@ fun SettingsScreen(
         AboutGroup(viewModel = viewModel, about = about)
     }
 
-    if (confirmDeleteSlot != NO_SLOT) {
-        val slot = confirmDeleteSlot
-        AlertDialog(
-            onDismissRequest = { confirmDeleteSlot = NO_SLOT },
-            title = { Text(stringResource(R.string.settings_delete_for_user, slot)) },
-            text = {
-                Text(stringResource(R.string.settings_delete_for_user_confirm, slot))
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDeleteSlot = NO_SLOT
-                    viewModel.deleteReadingsForUser(slot)
-                }) {
-                    Text(stringResource(R.string.settings_delete_confirm_action))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDeleteSlot = NO_SLOT }) {
-                    Text(stringResource(android.R.string.cancel))
-                }
-            },
-        )
-    }
-    if (confirmDeleteAll) {
-        AlertDialog(
-            onDismissRequest = { confirmDeleteAll = false },
-            title = { Text(stringResource(R.string.settings_delete_all)) },
-            text = { Text(stringResource(R.string.settings_delete_all_confirm)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDeleteAll = false
-                    viewModel.deleteAllReadings()
-                }) {
-                    Text(stringResource(R.string.settings_delete_confirm_action))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDeleteAll = false }) {
-                    Text(stringResource(android.R.string.cancel))
-                }
-            },
-        )
-    }
     if (showBackfill) {
         BackfillDialog(
             onDismiss = { showBackfill = false },
@@ -254,13 +203,10 @@ fun SettingsScreen(
 private fun ConnectionsGroup(
     viewModel: SettingsViewModel,
     connections: ConnectionsGroupState?,
-    onOpenSources: () -> Unit,
     onOpenSourceDetail: (String) -> Unit,
     onAddSource: () -> Unit,
-    onDeleteForUser: (Int) -> Unit,
-    onDeleteAll: () -> Unit,
 ) {
-    val state = connections ?: ConnectionsGroupState(emptyList(), emptyList(), null)
+    val state = connections ?: ConnectionsGroupState(emptyList())
     SectionHeader(text = stringResource(R.string.settings_connections_title), subtle = true)
     Spacer(modifier = Modifier.height(8.dp))
     SectionCard(modifier = Modifier.fillMaxWidth()) {
@@ -271,6 +217,10 @@ private fun ConnectionsGroup(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
+            // One entry per source - its detail holds remove, sync mode,
+            // user attribution and the stored-readings management (task
+            // ui-settings-restructure collapsed the separate sources-list
+            // screen into these rows).
             state.sources.forEach { source ->
                 SourceRow(
                     viewModel = viewModel,
@@ -279,13 +229,6 @@ private fun ConnectionsGroup(
                 )
             }
         }
-        // Management entry (the sources list of task xlg.3): remove, sync
-        // mode, user attribution - the full per-source detail surface.
-        StatusRow(
-            label = stringResource(R.string.settings_connections_sources),
-            value = stringResource(R.string.settings_connections_sources_value),
-            onClick = onOpenSources,
-        )
     }
     Spacer(modifier = Modifier.height(16.dp))
     EhgButton(
@@ -293,39 +236,6 @@ private fun ConnectionsGroup(
         onClick = onAddSource,
         modifier = Modifier.fillMaxWidth(),
     )
-
-    // Destructive block (the deleted ui/omron SettingsScreen's semantics):
-    // one row per picked device user plus the wipe-everything row, each
-    // behind a confirmation dialog. Garmin-uploaded readings are never
-    // touched here.
-    Spacer(modifier = Modifier.height(16.dp))
-    SectionCard(modifier = Modifier.fillMaxWidth()) {
-        state.userSlots.forEach { slot ->
-            DestructiveRow(
-                text = stringResource(R.string.settings_delete_for_user, slot),
-                onClick = { onDeleteForUser(slot) },
-            )
-        }
-        DestructiveRow(
-            text = stringResource(R.string.settings_delete_all),
-            onClick = onDeleteAll,
-        )
-        when (state.deleteResult) {
-            DeleteReadingsResult.DELETED -> Text(
-                text = stringResource(R.string.settings_delete_success),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            DeleteReadingsResult.FAILED -> Text(
-                text = stringResource(R.string.settings_delete_failed),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-
-            null -> Unit
-        }
-    }
 }
 
 /** One connected source, named by the shared sources-list rule ([sourceDisplayName]). */
@@ -450,6 +360,7 @@ private fun HealthConnectGroup(
         }
         Spacer(modifier = Modifier.height(8.dp))
         OptionalPermissionNote(
+            titleRes = R.string.settings_hc_bp_note_title,
             noteRes = R.string.bp_note,
             tapRes = R.string.bp_note_tap,
             granted = hc.bloodPressureGranted,
@@ -457,6 +368,7 @@ private fun HealthConnectGroup(
         )
         Spacer(modifier = Modifier.height(8.dp))
         OptionalPermissionNote(
+            titleRes = R.string.settings_hc_hydration_note_title,
             noteRes = R.string.hydration_note,
             tapRes = R.string.hydration_note_tap,
             granted = hc.hydrationGranted,
@@ -505,32 +417,44 @@ private fun SyncToggleRow(hc: HcGroupState, onToggle: () -> Unit) {
 }
 
 /**
- * Blood pressure / water note (relocated from Home): the "tap to allow"
- * hint and the tap itself only while that read is missing - once granted
- * the permission screen returns at once, so a tap would look dead.
+ * Blood pressure / hydration note (relocated from Home, task
+ * ui-settings-restructure): a collapsed [InfoNote] over the long
+ * explanation. The "tap to allow" line rides in the InfoNote's
+ * always-visible action slot - an ungranted permission's grant action
+ * must never hide behind the disclosure (epic anti-pattern). Once granted
+ * the permission screen returns at once, so a tap would look dead: the
+ * action disappears and the note collapses to its quiet title.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun OptionalPermissionNote(
+    titleRes: Int,
     noteRes: Int,
     tapRes: Int,
     granted: Boolean,
     onRequest: () -> Unit,
 ) {
-    val note = stringResource(noteRes)
-    val text = if (granted) note else note + " " + stringResource(tapRes)
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(
-                if (granted) Modifier
-                else Modifier.combinedClickable(onClick = onRequest)
-            )
-            .padding(vertical = 4.dp),
-    )
+    InfoNote(
+        title = stringResource(titleRes),
+        action = if (granted) null else {
+            {
+                Text(
+                    text = stringResource(tapRes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onRequest)
+                        .padding(vertical = 2.dp),
+                )
+            }
+        },
+    ) {
+        Text(
+            text = stringResource(noteRes),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 // --------------------------------------------------------------------- //
@@ -561,32 +485,35 @@ private fun AboutGroup(viewModel: SettingsViewModel, about: AboutGroupState?) {
             },
         )
         Spacer(modifier = Modifier.height(12.dp))
-        // Read-only diagnostics: dedup journal sizes and the sync anchors.
-        LabeledValue(
-            label = stringResource(R.string.settings_diag_weighin_journal),
-            value = state.weighInJournalCount.toString(),
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        LabeledValue(
-            label = stringResource(R.string.settings_diag_bp_journal),
-            value = state.bpJournalCount.toString(),
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        LabeledValue(
-            label = stringResource(R.string.settings_diag_last_weighin_sync),
-            value = formatDateTime(state.lastWeighInSyncEpochMs)
-                ?: stringResource(R.string.hc_never_synced),
-        )
-        state.readAnchors.forEach { anchor ->
+        // Read-only diagnostics (dedup journal sizes, sync anchors) behind
+        // a collapsed disclosure: service detail, not first-read content.
+        InfoNote(title = stringResource(R.string.settings_diag_title)) {
+            LabeledValue(
+                label = stringResource(R.string.settings_diag_weighin_journal),
+                value = state.weighInJournalCount.toString(),
+            )
             Spacer(modifier = Modifier.height(12.dp))
             LabeledValue(
-                label = stringResource(
-                    R.string.settings_diag_last_read,
-                    anchorDisplayName(viewModel, anchor),
-                ),
-                value = formatDateTimeSec(anchor.anchorEpochSec)
+                label = stringResource(R.string.settings_diag_bp_journal),
+                value = state.bpJournalCount.toString(),
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            LabeledValue(
+                label = stringResource(R.string.settings_diag_last_weighin_sync),
+                value = formatDateTime(state.lastWeighInSyncEpochMs)
                     ?: stringResource(R.string.hc_never_synced),
             )
+            state.readAnchors.forEach { anchor ->
+                Spacer(modifier = Modifier.height(12.dp))
+                LabeledValue(
+                    label = stringResource(
+                        R.string.settings_diag_last_read,
+                        anchorDisplayName(viewModel, anchor),
+                    ),
+                    value = formatDateTimeSec(anchor.anchorEpochSec)
+                        ?: stringResource(R.string.hc_never_synced),
+                )
+            }
         }
     }
 }
@@ -609,6 +536,9 @@ private fun anchorDisplayName(viewModel: SettingsViewModel, anchor: SourceReadAn
  * weigh-in/Health Connect sync context). Health Connect only serves about
  * 30 days of history to an app without the history-read permission, hence
  * the cap. The durations stay index-aligned with R.array.backfill_windows.
+ * Picking a window IS the confirm action, so the dialog's only button is
+ * Cancel (task ui-settings-restructure dropped the empty confirm slot the
+ * old copy carried).
  */
 @Composable
 private fun BackfillDialog(
@@ -638,8 +568,7 @@ private fun BackfillDialog(
                 }
             }
         },
-        confirmButton = {},
-        dismissButton = {
+        confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text(stringResource(android.R.string.cancel))
             }

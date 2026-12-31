@@ -17,9 +17,6 @@ import com.zamotkin.extrahealthgarmin.health.HcStatusSnapshot
 import com.zamotkin.extrahealthgarmin.health.HealthPermissions
 import com.zamotkin.extrahealthgarmin.health.HealthSyncFacade
 import com.zamotkin.extrahealthgarmin.health.SyncResult
-import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureDao
-import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureRecordEntity
-import com.zamotkin.extrahealthgarmin.omron.data.OmronBpRepository
 import com.zamotkin.extrahealthgarmin.ui.MainUiState
 import com.zamotkin.extrahealthgarmin.ui.MainViewModel
 import com.zamotkin.extrahealthgarmin.ui.UploadSummary
@@ -53,9 +50,9 @@ import org.mockito.Mockito.mock
  *  - Health Connect: granted / denied / twice-cancelled states (the HC UX
  *    guideline's stop-re-prompting rule), result delegation, unavailable
  *    provider;
- *  - Connections: the store mapping with the distinct picked slots, and
- *    the confirmed delete flows invoking exactly the deleteForUser /
- *    deleteAll DAO calls (failure surfaced, never thrown);
+ *  - Connections: the store mapping (the destructive readings management
+ *    moved to SourcesViewModel with task ui-settings-restructure — its
+ *    delete scenarios live in SourcesViewModelTest now);
  *  - About: the diagnostics rows built from the real store anchors and the
  *    journal-count seams;
  *  - the relocated backfill entry runs the shared pass.
@@ -63,8 +60,7 @@ import org.mockito.Mockito.mock
  * Same harness conventions as MainViewModelUploadTest / MeasurementsViewModelTest:
  * no Robolectric, Dispatchers.Main swapped for a StandardTestDispatcher,
  * LiveData read under InstantTaskExecutorRule, the orchestrator is a
- * recording Mockito mock, the facade a hand fake, the repository the real
- * never-throws gateway over an in-memory DAO.
+ * recording Mockito mock, the facade a hand fake.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
@@ -87,40 +83,6 @@ class SettingsViewModelTest {
             if (failSave) return false
             this.sources = sources
             return true
-        }
-    }
-
-    /** In-memory DAO recording the destructive calls (the surface under test). */
-    private class FakeBpDao : BloodPressureDao {
-        val deletedForUser = mutableListOf<Int>()
-        var deleteAllCalls = 0
-        var failDeletes = false
-
-        override suspend fun insertIgnoreAll(
-            records: List<BloodPressureRecordEntity>
-        ): List<Long> = records.map { -1L }
-
-        override suspend fun unsyncedForUser(userSlot: Int) = emptyList<BloodPressureRecordEntity>()
-        override suspend fun unsyncedAll() = emptyList<BloodPressureRecordEntity>()
-        override suspend fun markSynced(timestampEpochSec: Long, userSlot: Int) = Unit
-        override suspend fun latest(userSlot: Int, limit: Int) =
-            emptyList<BloodPressureRecordEntity>()
-        override suspend fun allForUser(userSlot: Int) = emptyList<BloodPressureRecordEntity>()
-        override suspend fun allForSource(sourceId: String, userSlot: Int?) =
-            emptyList<BloodPressureRecordEntity>()
-        override suspend fun unsyncedForSource(sourceId: String, userSlot: Int?) =
-            emptyList<BloodPressureRecordEntity>()
-        override suspend fun allForSources(sourceIds: List<String>) =
-            emptyList<BloodPressureRecordEntity>()
-
-        override suspend fun deleteAll() {
-            if (failDeletes) throw IllegalStateException("DAO down")
-            deleteAllCalls++
-        }
-
-        override suspend fun deleteForUser(userSlot: Int) {
-            if (failDeletes) throw IllegalStateException("DAO down")
-            deletedForUser += userSlot
         }
     }
 
@@ -196,8 +158,6 @@ class SettingsViewModelTest {
         createdAt = 3L
     )
 
-    private val dao = FakeBpDao()
-    private val repository = OmronBpRepository(dao)
     private val store = FakeStore(listOf(omronUser1, omronUser2, hcSource))
     private var weighInJournalCount = 12
     private var bpJournalCount = 34
@@ -208,7 +168,6 @@ class SettingsViewModelTest {
         mainViewModel = mainViewModel,
         store = store,
         registry = SourceRegistry(listOf(OmronBleSourceType, HealthConnectBpSourceType)),
-        bpRepository = repository,
         weighInJournalCount = { weighInJournalCount },
         bpJournalCount = { bpJournalCount },
         appVersion = "3.0.0-test",
@@ -391,13 +350,11 @@ class SettingsViewModelTest {
     // ------------------------------------------------------------------ //
 
     @Test
-    fun `connections group lists the sources with distinct picked slots`() {
+    fun `connections group lists the sources`() {
         val vm = newViewModel()
 
         val group = vm.connections.value!!
         assertEquals(listOf(omronUser1, omronUser2, hcSource), group.sources)
-        assertEquals(listOf(1, 2), group.userSlots)
-        assertNull(group.deleteResult)
     }
 
     @Test
@@ -408,42 +365,6 @@ class SettingsViewModelTest {
         vm.refresh()
 
         assertEquals(listOf(hcSource), vm.connections.value!!.sources)
-        assertEquals("no picked slots left", emptyList<Int>(), vm.connections.value!!.userSlots)
-    }
-
-    @Test
-    fun `confirmed delete by user invokes exactly the deleteForUser call`() {
-        val vm = newViewModel()
-
-        vm.deleteReadingsForUser(2)
-        pump()
-
-        assertEquals(listOf(2), dao.deletedForUser)
-        assertEquals(0, dao.deleteAllCalls)
-        assertEquals(DeleteReadingsResult.DELETED, vm.connections.value!!.deleteResult)
-    }
-
-    @Test
-    fun `confirmed delete all invokes exactly the deleteAll call`() {
-        val vm = newViewModel()
-
-        vm.deleteAllReadings()
-        pump()
-
-        assertTrue(dao.deletedForUser.isEmpty())
-        assertEquals(1, dao.deleteAllCalls)
-        assertEquals(DeleteReadingsResult.DELETED, vm.connections.value!!.deleteResult)
-    }
-
-    @Test
-    fun `a DAO failure surfaces as the failed result instead of throwing`() {
-        dao.failDeletes = true
-        val vm = newViewModel()
-
-        vm.deleteAllReadings()
-        pump()
-
-        assertEquals(DeleteReadingsResult.FAILED, vm.connections.value!!.deleteResult)
     }
 
     // ------------------------------------------------------------------ //
@@ -515,7 +436,6 @@ class SettingsViewModelTest {
             mainViewModel,
             store,
             SourceRegistry(listOf(OmronBleSourceType, HealthConnectBpSourceType)),
-            repository,
             { weighInJournalCount },
             { bpJournalCount },
             "3.0.0-test",
@@ -541,7 +461,6 @@ class SettingsViewModelTest {
         mainViewModel: MainViewModel,
         store: ConnectedSourceStore,
         registry: SourceRegistry,
-        bpRepository: OmronBpRepository,
         weighInJournalCount: () -> Int,
         bpJournalCount: () -> Int,
         appVersion: String,
@@ -549,7 +468,6 @@ class SettingsViewModelTest {
         mainViewModel,
         store,
         registry,
-        bpRepository,
         weighInJournalCount,
         bpJournalCount,
         appVersion,

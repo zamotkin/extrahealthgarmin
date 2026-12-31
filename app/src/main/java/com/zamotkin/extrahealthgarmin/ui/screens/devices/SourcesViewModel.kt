@@ -1,16 +1,24 @@
 package com.zamotkin.extrahealthgarmin.ui.screens.devices
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import com.zamotkin.extrahealthgarmin.devices.SourceRegistry
 import com.zamotkin.extrahealthgarmin.devices.api.BpSourceType
 import com.zamotkin.extrahealthgarmin.devices.api.SyncMode
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSource
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSourceStore
 import com.zamotkin.extrahealthgarmin.health.HealthSyncWiring
+import com.zamotkin.extrahealthgarmin.omron.data.OmronBpRepository
+import com.zamotkin.extrahealthgarmin.ui.screens.measurements.MeasurementsViewModelFactory
+import kotlinx.coroutines.launch
+
+/** Outcome of a confirmed delete-readings action. */
+enum class DeleteReadingsResult { DELETED, FAILED }
 
 /**
  * Backs the connected-sources list and detail screens (task
@@ -19,15 +27,25 @@ import com.zamotkin.extrahealthgarmin.health.HealthSyncWiring
  * connection - readings already stored in the Room database are kept (the
  * spec pins this: family history stays, only the link goes). Task xlg.5
  * added the per-source sync-mode switch ([setSyncMode]) the detail
- * screen's History/Current toggle drives.
+ * screen's History/Current toggle drives. Task ui-settings-restructure
+ * (epic minimalist-ui-restructure) relocated the destructive readings
+ * management from the Settings top level into the source detail, so the
+ * confirmed delete flows ([deleteReadingsForUser] / [deleteAllReadings])
+ * live here too - the same never-throws [OmronBpRepository] calls the old
+ * SettingsViewModel routed to, not a second implementation.
  */
 class SourcesViewModel(
     private val registry: SourceRegistry,
     private val store: ConnectedSourceStore,
+    private val bpRepository: OmronBpRepository,
 ) : ViewModel() {
 
     private val _sources = MutableLiveData<List<ConnectedSource>>()
     val sources: LiveData<List<ConnectedSource>> = _sources
+
+    private val _deleteResult = MutableLiveData<DeleteReadingsResult?>()
+    /** Outcome of the last confirmed delete; null until one ran. */
+    val deleteResult: LiveData<DeleteReadingsResult?> = _deleteResult
 
     init {
         refresh()
@@ -80,12 +98,54 @@ class SourcesViewModel(
         if (saved) refresh()
         return saved
     }
+
+    // ------------------------------------------------------------------ //
+    //  Destructive readings management                                   //
+    // ------------------------------------------------------------------ //
+
+    /**
+     * Confirmed "delete readings by user": deletes every stored reading of
+     * [userSlot] (the other slot's rows are untouched) through the
+     * never-throws repository. Garmin-uploaded readings are NOT removed
+     * there. The outcome lands on [deleteResult].
+     */
+    fun deleteReadingsForUser(userSlot: Int) {
+        viewModelScope.launch {
+            setDeleteResult(if (bpRepository.deleteForUser(userSlot)) {
+                DeleteReadingsResult.DELETED
+            } else {
+                DeleteReadingsResult.FAILED
+            })
+        }
+    }
+
+    /**
+     * Confirmed "delete all readings": deletes every stored reading through
+     * the never-throws repository. Garmin-uploaded readings are NOT removed
+     * there. The outcome lands on [deleteResult].
+     */
+    fun deleteAllReadings() {
+        viewModelScope.launch {
+            setDeleteResult(if (bpRepository.deleteAll()) {
+                DeleteReadingsResult.DELETED
+            } else {
+                DeleteReadingsResult.FAILED
+            })
+        }
+    }
+
+    private fun setDeleteResult(result: DeleteReadingsResult) {
+        _deleteResult.value = result
+    }
 }
 
 /**
  * Manual wiring for [SourcesViewModel] (no DI framework - same style as
- * ui.MainViewModelFactory): the real registry and the app's shared
- * connected-source store.
+ * ui.MainViewModelFactory): the real registry, the app's shared
+ * connected-source store, and the never-throws repository over the
+ * process-wide Room database (owned by [MeasurementsViewModelFactory] - one
+ * SQLite connection must serve every caller; the same wiring
+ * SettingsViewModelFactory used before the destructive actions moved here).
  */
 @Suppress("UNCHECKED_CAST")
 class SourcesViewModelFactory(
@@ -97,8 +157,16 @@ class SourcesViewModelFactory(
             return SourcesViewModel(
                 registry = HealthSyncWiring.sourceRegistry(),
                 store = HealthSyncWiring.connectedSourceStore(application),
+                bpRepository = OmronBpRepository(
+                    dao = MeasurementsViewModelFactory.database(application).dao(),
+                    onError = { e -> Log.w(TAG, "BP repository failure: ${e.message}") },
+                ),
             ) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
+    }
+
+    private companion object {
+        private const val TAG = "SourcesViewModel"
     }
 }

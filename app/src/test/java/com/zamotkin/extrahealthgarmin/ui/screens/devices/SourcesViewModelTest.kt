@@ -8,10 +8,20 @@ import com.zamotkin.extrahealthgarmin.devices.omron.OmronBleSourceType
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSource
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSourceStore
 import com.zamotkin.extrahealthgarmin.devices.store.FileConnectedSourceStore
+import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureDao
+import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureRecordEntity
+import com.zamotkin.extrahealthgarmin.omron.data.OmronBpRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
@@ -22,14 +32,65 @@ import org.junit.Test
  * here touches the database), an unknown id saves nothing, and a failed
  * write keeps the old list. Task xlg.16 (the xlg.5 review) additionally
  * pins that remove is the store's ROW-ATOMIC operation, not a whole-list
- * load-modify-save that could revert a concurrent row-level write. The
- * registry is the real one (plain-JVM objects, same as
- * SourceRegistryTest); the store is a hand fake.
+ * load-modify-save that could revert a concurrent row-level write. Task
+ * ui-settings-restructure relocated the destructive readings management
+ * from the Settings top level into the source detail, so the ViewModel
+ * now also owns the confirmed delete flows (per-slot and wipe-all) -
+ * the same never-throws [OmronBpRepository] calls SettingsViewModel
+ * routed to before. The registry is the real one (plain-JVM objects,
+ * same as SourceRegistryTest); the store is a hand fake.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class SourcesViewModelTest {
 
     @get:Rule
     val instantExecutorRule = InstantTaskExecutorRule()
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    /** In-memory DAO recording the destructive calls (the surface under test). */
+    private class FakeBpDao : BloodPressureDao {
+        val deletedForUser = mutableListOf<Int>()
+        var deleteAllCalls = 0
+        var failDeletes = false
+
+        override suspend fun insertIgnoreAll(
+            records: List<BloodPressureRecordEntity>
+        ): List<Long> = records.map { -1L }
+
+        override suspend fun unsyncedForUser(userSlot: Int) = emptyList<BloodPressureRecordEntity>()
+        override suspend fun unsyncedAll() = emptyList<BloodPressureRecordEntity>()
+        override suspend fun markSynced(timestampEpochSec: Long, userSlot: Int) = Unit
+        override suspend fun latest(userSlot: Int, limit: Int) =
+            emptyList<BloodPressureRecordEntity>()
+        override suspend fun allForUser(userSlot: Int) = emptyList<BloodPressureRecordEntity>()
+        override suspend fun allForSource(sourceId: String, userSlot: Int?) =
+            emptyList<BloodPressureRecordEntity>()
+        override suspend fun unsyncedForSource(sourceId: String, userSlot: Int?) =
+            emptyList<BloodPressureRecordEntity>()
+        override suspend fun allForSources(sourceIds: List<String>) =
+            emptyList<BloodPressureRecordEntity>()
+
+        override suspend fun deleteAll() {
+            if (failDeletes) throw IllegalStateException("DAO down")
+            deleteAllCalls++
+        }
+
+        override suspend fun deleteForUser(userSlot: Int) {
+            if (failDeletes) throw IllegalStateException("DAO down")
+            deletedForUser += userSlot
+        }
+    }
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
 
     private class FakeStore(var sources: List<ConnectedSource>) : ConnectedSourceStore {
         val saved = mutableListOf<List<ConnectedSource>>()
@@ -75,10 +136,13 @@ class SourcesViewModelTest {
         createdAt = 2L
     )
     private val store = FakeStore(listOf(omronSource, hcSource))
+    private val dao = FakeBpDao()
+    private val repository = OmronBpRepository(dao)
 
     private fun newViewModel(): SourcesViewModel = SourcesViewModel(
         registry = SourceRegistry(listOf(OmronBleSourceType, HealthConnectBpSourceType)),
-        store = store
+        store = store,
+        bpRepository = repository
     )
 
     @Test
@@ -209,5 +273,52 @@ class SourcesViewModelTest {
 
         assertTrue(store.saved.isEmpty())
         assertEquals(listOf(omronSource, hcSource), vm.sources.value)
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Destructive readings management (task ui-settings-restructure:   //
+    //  relocated from the Settings top level into the source detail)     //
+    // ------------------------------------------------------------------ //
+
+    @Test
+    fun `delete result stays null until a confirmed delete runs`() {
+        val vm = newViewModel()
+
+        assertNull(vm.deleteResult.value)
+    }
+
+    @Test
+    fun `confirmed delete by user invokes exactly the deleteForUser call`() {
+        val vm = newViewModel()
+
+        vm.deleteReadingsForUser(2)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(listOf(2), dao.deletedForUser)
+        assertEquals(0, dao.deleteAllCalls)
+        assertEquals(DeleteReadingsResult.DELETED, vm.deleteResult.value)
+    }
+
+    @Test
+    fun `confirmed delete all invokes exactly the deleteAll call`() {
+        val vm = newViewModel()
+
+        vm.deleteAllReadings()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(dao.deletedForUser.isEmpty())
+        assertEquals(1, dao.deleteAllCalls)
+        assertEquals(DeleteReadingsResult.DELETED, vm.deleteResult.value)
+    }
+
+    @Test
+    fun `a DAO failure surfaces as the failed result instead of throwing`() {
+        dao.failDeletes = true
+        val vm = newViewModel()
+
+        vm.deleteAllReadings()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(DeleteReadingsResult.FAILED, vm.deleteResult.value)
     }
 }

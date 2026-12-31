@@ -28,14 +28,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zamotkin.extrahealthgarmin.R
+import com.zamotkin.extrahealthgarmin.devices.api.BpSourceType
 import com.zamotkin.extrahealthgarmin.devices.api.SyncMode
 import com.zamotkin.extrahealthgarmin.devices.api.UserAttribution
+import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSource
 import com.zamotkin.extrahealthgarmin.ui.common.formatDate
 import com.zamotkin.extrahealthgarmin.ui.common.sourceDisplayName
+import com.zamotkin.extrahealthgarmin.ui.kit.components.DestructiveRow
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EhgButton
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EmptyState
 import com.zamotkin.extrahealthgarmin.ui.kit.components.LabeledValue
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionCard
+
+/** No slot picked yet — the pending per-user delete dialog's sentinel. */
+private const val NO_SLOT = -1
 
 /**
  * One connected source (task tefal2garmin-app-redesign-v3-xlg.3): the
@@ -48,7 +54,10 @@ import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionCard
  * sync-mode block ([SyncModeSection]): sources supporting both modes get
  * the segmented History/Current toggle (persisted through
  * [SourcesViewModel.setSyncMode]); single-mode sources get an info line
- * naming their one supported mode.
+ * naming their one supported mode. Task ui-settings-restructure (epic
+ * minimalist-ui-restructure) relocated the destructive readings management
+ * from the Settings top level into the "Stored readings" card
+ * ([StoredReadingsSection]).
  */
 @Composable
 fun SourceDetailScreen(
@@ -60,9 +69,12 @@ fun SourceDetailScreen(
     val application = LocalContext.current.applicationContext as Application
     val viewModel: SourcesViewModel = viewModel(factory = SourcesViewModelFactory(application))
     val sources by viewModel.sources.observeAsState()
+    val deleteResult by viewModel.deleteResult.observeAsState()
     val source = sources?.firstOrNull { it.id == sourceId }
     val type = source?.let { viewModel.typeOf(it.sourceTypeId) }
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
+    var confirmDeleteSlot by rememberSaveable { mutableStateOf(NO_SLOT) }
+    var confirmDeleteAll by rememberSaveable { mutableStateOf(false) }
 
     val title = when {
         source == null -> stringResource(R.string.source_detail_title)
@@ -189,6 +201,19 @@ fun SourceDetailScreen(
 
                 SyncModeSection.None -> Unit
             }
+            // Stored readings (task ui-settings-restructure): the destructive
+            // readings management relocated from the Settings top level. Its
+            // own card, visually distinct from the "Remove source" button
+            // below - removal drops only the connection while these rows drop
+            // the stored readings themselves, different semantics must not
+            // read as one mega-destructive area.
+            StoredReadingsSection(
+                type = type,
+                sources = sources.orEmpty(),
+                deleteResult = deleteResult,
+                onDeleteForUser = { confirmDeleteSlot = it },
+                onDeleteAll = { confirmDeleteAll = true },
+            )
             Spacer(modifier = Modifier.height(24.dp))
             EhgButton(
                 text = stringResource(R.string.source_remove),
@@ -219,7 +244,117 @@ fun SourceDetailScreen(
             },
         )
     }
+    if (confirmDeleteSlot != NO_SLOT) {
+        val slot = confirmDeleteSlot
+        AlertDialog(
+            onDismissRequest = { confirmDeleteSlot = NO_SLOT },
+            title = { Text(stringResource(R.string.settings_delete_for_user, slot)) },
+            text = {
+                Text(stringResource(R.string.settings_delete_for_user_confirm, slot))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDeleteSlot = NO_SLOT
+                    viewModel.deleteReadingsForUser(slot)
+                }) {
+                    Text(stringResource(R.string.settings_delete_confirm_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteSlot = NO_SLOT }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
+    }
+    if (confirmDeleteAll) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteAll = false },
+            title = { Text(stringResource(R.string.settings_delete_all)) },
+            text = { Text(stringResource(R.string.settings_delete_all_confirm)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDeleteAll = false
+                    viewModel.deleteAllReadings()
+                }) {
+                    Text(stringResource(R.string.settings_delete_confirm_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteAll = false }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
+    }
 }
+
+/**
+ * The "Stored readings" card (task ui-settings-restructure, epic
+ * minimalist-ui-restructure): the destructive readings management the
+ * Settings top level owned before — one row per picked device user plus
+ * the wipe-everything row, each behind a confirmation dialog.
+ * Garmin-uploaded readings are never removed there.
+ *
+ * Scope: device user slots are GLOBAL — Room rows are keyed by monitor
+ * user and `deleteForUser` wipes the slot's rows of every source — so the
+ * section lists the same distinct picked slots the old Settings block
+ * listed. But it renders ONLY on sources whose type attributes readings
+ * by device user slots ([UserAttribution.SLOTS]): un-attributed sources
+ * (Health Connect, standard BLE) have no per-user rows to manage.
+ */
+@Composable
+private fun StoredReadingsSection(
+    type: BpSourceType?,
+    sources: List<ConnectedSource>,
+    deleteResult: DeleteReadingsResult?,
+    onDeleteForUser: (Int) -> Unit,
+    onDeleteAll: () -> Unit,
+) {
+    if (type?.capabilities?.userAttribution != UserAttribution.SLOTS) return
+    Spacer(modifier = Modifier.height(24.dp))
+    SectionCard(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.source_stored_readings_title),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        userSlotsOf(sources).forEach { slot ->
+            DestructiveRow(
+                text = stringResource(R.string.settings_delete_for_user, slot),
+                onClick = { onDeleteForUser(slot) },
+            )
+        }
+        DestructiveRow(
+            text = stringResource(R.string.settings_delete_all),
+            onClick = onDeleteAll,
+        )
+        when (deleteResult) {
+            DeleteReadingsResult.DELETED -> Text(
+                text = stringResource(R.string.settings_delete_success),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            DeleteReadingsResult.FAILED -> Text(
+                text = stringResource(R.string.settings_delete_failed),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+
+            null -> Unit
+        }
+    }
+}
+
+/**
+ * The distinct picked device-user slots among the connected sources,
+ * ascending — the global slot list of the old Settings destructive block
+ * (Room deletes by slot across every source, so the rows must not be
+ * scoped to this one source).
+ */
+private fun userSlotsOf(sources: List<ConnectedSource>): List<Int> =
+    sources.mapNotNull { it.userSlot }.distinct().sorted()
 
 /** Mode -> its short label: the segmented row's option / the detail value. */
 private fun SyncMode.labelRes(): Int = when (this) {
