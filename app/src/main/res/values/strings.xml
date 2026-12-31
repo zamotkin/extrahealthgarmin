@@ -88,9 +88,6 @@
     <string name="measurement_read_failed_hc_access">Health Connect blood-pressure access is not granted — allow it in the Health Connect app, then read again</string>
     <string name="measurement_upload_partial">Some measurements were not uploaded to Garmin — they are saved and will retry on the next read</string>
     <string name="measurement_upload_retryable">Upload to Garmin failed — the measurements are saved and will retry on the next read</string>
-    <string name="measurement_autosync">Upload to Garmin automatically</string>
-    <string name="measurement_autosync_hint">After a successful read, new measurements are uploaded to Garmin</string>
-    <string name="measurement_source_last_reading">Newest reading: %1$s</string>
     <string name="measurement_source_never_read">No readings yet</string>
     <string name="measurement_readings_count">Measurements: %1$d</string>
     <string name="measurement_readings_empty_text">Read a source to collect measurements.</string>
@@ -101,6 +98,15 @@
     <string name="measurement_badge_ihb">IHB</string>
     <string name="measurement_state_synced">Synced</string>
     <string name="measurement_state_unsynced">Not synced</string>
+
+    <!-- minimalist-ui: measurements (task ui-measurements-slim, epic
+         minimalist-ui-restructure): the slim daily-reading page - the
+         source card's BP hero, and the autosync toggle relocated into the
+         source detail. -->
+    <string name="measurement_bp_value">%1$d/%2$d</string>
+    <string name="measurement_bp_unit">mmHg</string>
+    <string name="source_detail_autosync">Upload to Garmin automatically</string>
+    <string name="source_detail_autosync_hint">After a successful read, new measurements are uploaded to Garmin</string>
 
     <!-- App scaffold (redesign v3, task xlg.1): bottom navigation and
          the interim Measurements/Settings content -->

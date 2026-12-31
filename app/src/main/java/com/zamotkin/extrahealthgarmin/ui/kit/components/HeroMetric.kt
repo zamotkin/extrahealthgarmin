@@ -15,15 +15,19 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 
 /**
- * The data-first hero of the Home dashboard (epic
- * minimalist-ui-restructure, task ui-home-dashboard): one big value with
- * its unit, a quiet secondary-metrics line and a timestamp line — sitting
- * directly on the background, never inside a card.
+ * The data-first hero metric (epic minimalist-ui-restructure, task
+ * ui-home-dashboard; reused by the Measurements source cards, task
+ * ui-measurements-slim): one big value with its unit, a quiet
+ * secondary-metrics line and a timestamp line — sitting directly on the
+ * background on Home, inside a card on Measurements.
  *
  * Purely presentational: every label is resolved by the caller, so the
  * component carries no R.string and no formatting logic. The value uses
- * the display role with TABULAR FIGURES (`tnum`) so a refreshed weight
- * does not jitter horizontally; secondary lines render in
+ * TABULAR FIGURES (`tnum`) so a refreshed value does not jitter
+ * horizontally; [valueStyle] picks the typography role (the display role
+ * on Home, a headline role in the slimmer cards) and
+ * [horizontalAlignment] the block's alignment (centered on Home,
+ * start-aligned inside cards). Secondary lines render in
  * onSurfaceVariant. All colors are theme roles — contrast holds in light
  * and dark by construction.
  */
@@ -34,15 +38,17 @@ fun HeroMetric(
     unit: String? = null,
     secondaryLine: String? = null,
     timestampLine: String? = null,
+    valueStyle: TextStyle = MaterialTheme.typography.displayMedium,
+    horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
 ) {
     Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+        horizontalAlignment = horizontalAlignment,
         modifier = modifier.fillMaxWidth(),
     ) {
         Row {
             Text(
                 text = value,
-                style = MaterialTheme.typography.displayMedium.merge(
+                style = valueStyle.merge(
                     TextStyle(fontFeatureSettings = "tnum")
                 ),
                 color = MaterialTheme.colorScheme.onSurface,

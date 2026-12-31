@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,16 +34,18 @@ import com.zamotkin.extrahealthgarmin.ui.common.formatTimeSec
 import com.zamotkin.extrahealthgarmin.ui.common.sourceDisplayName
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EhgButton
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EmptyState
+import com.zamotkin.extrahealthgarmin.ui.kit.components.HeroMetric
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionCard
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionHeader
 
 /**
  * The Measurements page (task tefal2garmin-app-redesign-v3-xlg.6, epic R6):
- * one blood-pressure page absorbing the old Omron dashboard - one card per
- * connected source (name/type, last-read summary, the per-source autosync
- * toggle, Read now) over the day-grouped readings of every source (date/
- * time, sys/dia, pulse, synced-to-Garmin state, source attribution, MOV/IHB
- * badges). Large histories open on a capped window with "show more".
+ * one blood-pressure page absorbing the old Omron dashboard - one slim
+ * card per connected source (name, the source's last reading as a hero,
+ * Read now; task ui-measurements-slim, epic minimalist-ui-restructure)
+ * over the day-grouped readings of every source (date/time, sys/dia,
+ * pulse, synced-to-Garmin state, source attribution, MOV/IHB badges).
+ * Large histories open on a capped window with "show more".
  *
  * The page exists only while a source is connected (epic R8): the scaffold
  * hides the tab when [MeasurementsViewModel.tabVisible] is false, so the
@@ -143,7 +144,16 @@ fun MeasurementsScreen(
     }
 }
 
-/** One connected source: identity, last-read summary, autosync, Read now. */
+/**
+ * One connected source, slimmed to a typography-first daily-reading card
+ * (task ui-measurements-slim, epic minimalist-ui-restructure): at most
+ * three persistent elements - the source name, the source's LAST blood
+ * pressure as a hero (headline role with tabular figures; the reading
+ * time and a pulse fragment fold into the hero's secondary line), and the
+ * single primary action "Read now" with its transient status line. The
+ * autosync toggle moved to the source detail; a source without readings
+ * shows the honest "never read" line instead of a hero.
+ */
 @Composable
 private fun SourceCard(card: SourceCardState, viewModel: MeasurementsViewModel) {
     val source = card.source
@@ -153,37 +163,13 @@ private fun SourceCard(card: SourceCardState, viewModel: MeasurementsViewModel) 
             text = sourceDisplayName(source.address, source.name, type?.displayNameRes),
             style = MaterialTheme.typography.titleMedium,
         )
-        type?.let {
-            Text(
-                text = stringResource(it.displayNameRes),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = formatDateTimeSec(source.lastReadAnchor)
-                ?.let { stringResource(R.string.measurement_source_last_reading, it) }
-                ?: stringResource(R.string.measurement_source_never_read),
+        card.lastReading?.let { hero ->
+            SourceHero(hero)
+        } ?: Text(
+            text = stringResource(R.string.measurement_source_never_read),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.measurement_autosync),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f)
-            )
-            Switch(
-                checked = source.autoSync,
-                onCheckedChange = { enabled -> viewModel.setAutoSync(source.id, enabled) }
-            )
-        }
-        Text(
-            text = stringResource(R.string.measurement_autosync_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
         )
         Spacer(modifier = Modifier.height(12.dp))
         // Haptic confirm on the primary action (task xlg.8): the tap that
@@ -200,6 +186,36 @@ private fun SourceCard(card: SourceCardState, viewModel: MeasurementsViewModel) 
         )
         StatusLine(card.status)
     }
+}
+
+/**
+ * The card's hero: the source's last blood pressure, start-aligned in the
+ * headline role (Home's hero keeps the bigger display role - same
+ * component, parameterized). The reading time and - only when the reading
+ * has one - the pulse fold into the secondary line.
+ */
+@Composable
+private fun SourceHero(hero: BpReadingHeroUi) {
+    HeroMetric(
+        value = stringResource(R.string.measurement_bp_value, hero.systolic, hero.diastolic),
+        unit = stringResource(R.string.measurement_bp_unit),
+        secondaryLine = heroSecondaryLine(hero),
+        valueStyle = MaterialTheme.typography.headlineMedium,
+        horizontalAlignment = Alignment.Start,
+        modifier = Modifier.padding(top = 8.dp),
+    )
+}
+
+/** "2:32 PM · 64 bpm" - only the parts the reading actually has. */
+@Composable
+private fun heroSecondaryLine(hero: BpReadingHeroUi): String? {
+    val parts = buildList {
+        formatDateTimeSec(hero.timestampEpochSec)?.let { add(it) }
+        // A zero pulse is absent, never a value to render (task
+        // ui-measurements-slim SRE rule).
+        if (hero.pulse > 0) add(stringResource(R.string.measurement_reading_pulse, hero.pulse))
+    }
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(separator = " · ")
 }
 
 /**
@@ -256,10 +272,12 @@ private fun StatusLine(status: ReadNowState) {
 }
 
 /**
- * One reading line (absorbed from the old dashboard's ReadingRow): sys/dia
- * + pulse and the time with the source attribution on the left, MOV/IHB
- * badges and the Garmin sync state on the right - the sync states carry
- * text labels, never color alone (WCAG 1.4.1).
+ * One compact reading line (absorbed from the old dashboard's ReadingRow,
+ * tightened by task ui-measurements-slim): the prominent sys/dia + pulse
+ * headline and the small time + source-attribution line on the left,
+ * MOV/IHB badges and the Garmin sync state on the right - compact badges
+ * that carry TEXT labels, never color alone (WCAG 1.4.1; MOV/IHB render
+ * only when true but stay compiled-in and semantically labeled).
  */
 @Composable
 private fun ReadingRow(entry: MeasurementsEntry.Reading, sourceLabel: String) {
@@ -276,7 +294,7 @@ private fun ReadingRow(entry: MeasurementsEntry.Reading, sourceLabel: String) {
             )
             Text(
                 text = if (reading.pulse > 0) {
-                    headline + "  ·  " +
+                    headline + " · " +
                         stringResource(R.string.measurement_reading_pulse, reading.pulse)
                 } else {
                     headline
@@ -285,7 +303,7 @@ private fun ReadingRow(entry: MeasurementsEntry.Reading, sourceLabel: String) {
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = formatTimeSec(reading.timestampEpochSec) + "  ·  " + sourceLabel,
+                text = formatTimeSec(reading.timestampEpochSec) + " · " + sourceLabel,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

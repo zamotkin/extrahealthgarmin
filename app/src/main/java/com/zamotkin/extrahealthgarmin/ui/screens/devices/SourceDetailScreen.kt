@@ -2,6 +2,7 @@ package com.zamotkin.extrahealthgarmin.ui.screens.devices
 
 import android.app.Application
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,6 +24,7 @@ import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -57,7 +60,9 @@ private const val NO_SLOT = -1
  * naming their one supported mode. Task ui-settings-restructure (epic
  * minimalist-ui-restructure) relocated the destructive readings management
  * from the Settings top level into the "Stored readings" card
- * ([StoredReadingsSection]).
+ * ([StoredReadingsSection]). Task ui-measurements-slim relocated the
+ * per-source autosync toggle from the Measurements source card into the
+ * detail card area (persisted through [SourcesViewModel.setAutoSync]).
  */
 @Composable
 fun SourceDetailScreen(
@@ -144,6 +149,34 @@ fun SourceDetailScreen(
                 LabeledValue(
                     label = stringResource(R.string.source_detail_connected),
                     value = formatDate(source.createdAt),
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                // Autosync (task ui-measurements-slim): the toggle the
+                // Measurements source card owned before, relocated here -
+                // the Settings SyncToggleRow pattern (label + Switch). Every
+                // source keeps the flag today, so the row renders for every
+                // source, reflecting the live store row the same source of
+                // truth the card used ([SourcesViewModel.setAutoSync]).
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.source_detail_autosync),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = source.autoSync,
+                        onCheckedChange = { enabled ->
+                            viewModel.setAutoSync(source.id, enabled)
+                        },
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.source_detail_autosync_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             // Sync mode (task xlg.5): the segmented History/Current control

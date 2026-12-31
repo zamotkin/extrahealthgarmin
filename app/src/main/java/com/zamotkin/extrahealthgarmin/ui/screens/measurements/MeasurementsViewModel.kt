@@ -34,13 +34,30 @@ import kotlinx.coroutines.launch
 
 /**
  * One source card of the Measurements page (task
- * tefal2garmin-app-redesign-v3-xlg.6): the stored [source] row plus this
- * source's current read-now [status]. One emission per state change, so the
- * cards never mix a stale status with a fresh row.
+ * tefal2garmin-app-redesign-v3-xlg.6): the stored [source] row, the
+ * source's newest visible reading as the card hero (task
+ * ui-measurements-slim) plus this source's current read-now [status]. One
+ * emission per state change, so the cards never mix a stale status with a
+ * fresh row.
  */
 data class SourceCardState(
     val source: ConnectedSource,
+    val lastReading: BpReadingHeroUi?,
     val status: ReadNowState,
+)
+
+/**
+ * What the Measurements source card renders of the source's last reading
+ * (task ui-measurements-slim, epic minimalist-ui-restructure): the values
+ * only, already detached from the repository DTO so the render layer never
+ * sees storage types - the counterpart of ui.MainViewModel's
+ * WeighInHeroUi.
+ */
+data class BpReadingHeroUi(
+    val systolic: Int,
+    val diastolic: Int,
+    val pulse: Int,
+    val timestampEpochSec: Long,
 )
 
 /**
@@ -108,9 +125,11 @@ sealed interface MeasurementsEntry {
  *
  *  - the gating state: the Measurements tab exists only while at least one
  *    source is connected ([tabVisible]);
- *  - one card per connected source ([sourceCards]): last-read summary, the
- *    per-source autosync toggle ([setAutoSync]) and the read-now action
- *    ([readNow]) wired through [SourceReadUseCase];
+ *  - one card per connected source ([sourceCards]): the source's newest
+ *    visible reading as the hero, and the read-now action ([readNow])
+ *    wired through [SourceReadUseCase] (task ui-measurements-slim: the
+ *    card slimmed to name + hero + Read now; the autosync toggle moved to
+ *    the source detail - ui.screens.devices.SourcesViewModel.setAutoSync);
  *  - the day-grouped readings list ([records]): the unified cross-source
  *    query ([OmronBpRepository.allForSources]) filtered by each source's
  *    picked user (the epic-R4 display filter), newest first, capped at an
@@ -383,23 +402,6 @@ open class MeasurementsViewModel(
     }
 
     // ------------------------------------------------------------------ //
-    //  Autosync toggle                                                    //
-    // ------------------------------------------------------------------ //
-
-    /**
-     * Persists the per-source autosync flag through the store's row-atomic
-     * [ConnectedSourceStore.update] (a concurrent anchor write of a
-     * background pass cannot be lost). True when the store holds the new
-     * value; false when the id is unknown or the write failed - the old
-     * flag stays.
-     */
-    fun setAutoSync(sourceId: String, enabled: Boolean): Boolean {
-        val saved = store.update(sourceId) { it.copy(autoSync = enabled) }
-        if (saved) refresh()
-        return saved
-    }
-
-    // ------------------------------------------------------------------ //
     //  List window                                                        //
     // ------------------------------------------------------------------ //
 
@@ -425,8 +427,16 @@ open class MeasurementsViewModel(
     }
 
     private fun emitCards() {
+        val heroes = lastReadingsPerSource(
+            readings = readingsSnapshot,
+            sourcesById = sourcesSnapshot.associateBy { it.id },
+        )
         _sourceCards.value = sourcesSnapshot.map { source ->
-            SourceCardState(source, readStates[source.id] ?: ReadNowState.Idle)
+            SourceCardState(
+                source = source,
+                lastReading = heroes[source.id],
+                status = readStates[source.id] ?: ReadNowState.Idle,
+            )
         }
     }
 
@@ -505,6 +515,38 @@ internal fun buildMeasurementsState(
 
 /** Whether a counters triple carries any story (all-zero = nothing to say). */
 private fun SourceCounters.hasActivity(): Boolean = uploaded + waiting + dropped > 0
+
+/**
+ * The source cards' heroes (task ui-measurements-slim) - pure, derived
+ * from the SAME records stream the list renders (no second database
+ * query): per source id, the newest reading that survives the epic-R4
+ * display filter (rows of the source's un-picked slot are invisible, so
+ * a newer other-slot row never becomes the hero). Sources without a
+ * visible reading map to no entry - the card then renders its honest
+ * "never read" line instead of a hero.
+ */
+internal fun lastReadingsPerSource(
+    readings: List<OmronBpRepository.StoredBpReading>,
+    sourcesById: Map<String, ConnectedSource>,
+): Map<String, BpReadingHeroUi> {
+    val newest = mutableMapOf<String, OmronBpRepository.StoredBpReading>()
+    for (row in readings) {
+        val source = sourcesById[row.sourceId] ?: continue
+        if (source.userSlot != null && row.userSlot != source.userSlot) continue
+        val current = newest[row.sourceId]
+        if (current == null || row.timestampEpochSec > current.timestampEpochSec) {
+            newest[row.sourceId] = row
+        }
+    }
+    return newest.mapValues { (_, row) ->
+        BpReadingHeroUi(
+            systolic = row.systolic,
+            diastolic = row.diastolic,
+            pulse = row.pulse,
+            timestampEpochSec = row.timestampEpochSec,
+        )
+    }
+}
 
 /**
  * Manual wiring for [MeasurementsViewModel] (no DI framework - same style

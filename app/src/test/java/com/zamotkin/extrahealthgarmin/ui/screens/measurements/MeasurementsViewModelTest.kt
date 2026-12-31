@@ -28,6 +28,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -39,11 +40,12 @@ import org.junit.Test
  * tab gate (no sources => hidden, >=1 => visible), the day-grouped
  * cross-source list mapping (R4 slot filter, removed sources invisible,
  * newest-first order, day headers, distinct synced states, the capped
- * window with "show more"), the read-now mapping over every
+ * window with "show more"), the source-card hero (the newest visible
+ * reading per source, task ui-measurements-slim - the R4 slot filter and
+ * the list window both pinned against it), the read-now mapping over every
  * [SourceReadResult] variant (ConnectionRequired discriminated by the
  * source's type shape, task xlg.8) plus the autosync post-read upload,
- * the per-source autosync toggle persistence, and the no-crash contract
- * (broken seam, cancelled pass).
+ * and the no-crash contract (broken seam, cancelled pass).
  *
  * Same harness conventions as MainViewModelSyncTest: no Robolectric,
  * Dispatchers.Main swapped for a StandardTestDispatcher, LiveData read
@@ -212,15 +214,18 @@ class MeasurementsViewModelTest {
         sourceId: String,
         timestampEpochSec: Long,
         userSlot: Int = 1,
+        systolic: Int = 120,
+        diastolic: Int = 80,
+        pulse: Int = 70,
     ) {
         runBlocking {
             repository.storeReadings(
                 listOf(
                     BloodPressureReading(
                         timestampEpochSec = timestampEpochSec,
-                        systolic = 120,
-                        diastolic = 80,
-                        pulse = 70,
+                        systolic = systolic,
+                        diastolic = diastolic,
+                        pulse = pulse,
                         mov = false,
                         ihb = false,
                         userSlot = userSlot
@@ -230,6 +235,10 @@ class MeasurementsViewModelTest {
             )
         }
     }
+
+    /** The hero of one source's card, or null when the source has none. */
+    private fun heroOf(vm: MeasurementsViewModel, sourceId: String): BpReadingHeroUi? =
+        vm.sourceCards.value.orEmpty().single { it.source.id == sourceId }.lastReading
 
     private fun statusOf(vm: MeasurementsViewModel, sourceId: String): ReadNowState =
         vm.sourceCards.value.orEmpty().single { it.source.id == sourceId }.status
@@ -417,6 +426,67 @@ class MeasurementsViewModelTest {
         assertEquals(0, recordsOf(vm).hiddenReadingsCount)
         // One card for the connected source - the screen's empty state.
         assertEquals(1, vm.sourceCards.value.orEmpty().size)
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Source-card hero (task ui-measurements-slim, epic                 //
+    //  minimalist-ui-restructure)                                        //
+    // ------------------------------------------------------------------ //
+
+    @Test
+    fun `the source card carries its newest visible reading as the hero`() {
+        val day = LocalDate.of(2026, 1, 2)
+        seed("omron-1", noonUtc(day) - 60, systolic = 135, diastolic = 85, pulse = 64)
+        seed("omron-1", noonUtc(day), systolic = 120, diastolic = 80, pulse = 70)
+
+        val vm = newViewModel()
+        pump()
+
+        assertEquals(
+            BpReadingHeroUi(systolic = 120, diastolic = 80, pulse = 70, timestampEpochSec = noonUtc(day)),
+            heroOf(vm, "omron-1")
+        )
+    }
+
+    @Test
+    fun `the hero obeys the epic-R4 display filter - the other slot's newer row never shows`() {
+        val day = LocalDate.of(2026, 1, 2)
+        seed("omron-1", noonUtc(day), userSlot = 1, systolic = 120, diastolic = 80, pulse = 70)
+        // Newer, but slot 2 is not the source's picked user: invisible.
+        seed("omron-1", noonUtc(day) + 3_600, userSlot = 2, systolic = 150, diastolic = 95, pulse = 88)
+
+        val vm = newViewModel()
+        pump()
+
+        assertEquals(
+            BpReadingHeroUi(systolic = 120, diastolic = 80, pulse = 70, timestampEpochSec = noonUtc(day)),
+            heroOf(vm, "omron-1")
+        )
+    }
+
+    @Test
+    fun `a source without readings has no hero - the screen shows the honest line`() {
+        val vm = newViewModel()
+        pump()
+
+        assertNull(heroOf(vm, "omron-1"))
+    }
+
+    @Test
+    fun `the hero survives below the capped list window`() {
+        val day = LocalDate.of(2026, 1, 2)
+        // 120 readings on one day - the list opens on the newest 50, and the
+        // hero is derived from the full records stream, never the window.
+        repeat(120) { index -> seed("omron-1", noonUtc(day) + index * 60L) }
+
+        val vm = newViewModel()
+        pump()
+
+        assertEquals(50, readingEntries(vm).size)
+        assertEquals(
+            noonUtc(day) + 119 * 60L,
+            heroOf(vm, "omron-1")?.timestampEpochSec
+        )
     }
 
     // ------------------------------------------------------------------ //
@@ -638,16 +708,19 @@ class MeasurementsViewModelTest {
     // ------------------------------------------------------------------ //
 
     @Test
-    fun `the autosync toggle persists and gates the post-read upload`() {
+    fun `the stored autosync flag gates the post-read upload`() {
         val vm = newViewModel()
         pump()
 
-        assertTrue(vm.setAutoSync("omron-1", false))
+        // The toggle moved to the source detail (task ui-measurements-slim,
+        // SourcesViewModel.setAutoSync) - the stored row is the one truth this
+        // ViewModel reads, so the test flips it through the store.
+        store.sources = listOf(omronSource.copy(autoSync = false))
+        vm.refresh()
         pump()
         assertFalse(
             vm.sourceCards.value.orEmpty().single { it.source.id == "omron-1" }.source.autoSync
         )
-        assertFalse(store.sources.single { it.id == "omron-1" }.autoSync)
 
         // Off: a successful read stores readings but never uploads.
         readOutcome = {
@@ -661,7 +734,8 @@ class MeasurementsViewModelTest {
         assertTrue(uploadSlots.isEmpty())
 
         // On again: the next pass uploads the source's slot.
-        assertTrue(vm.setAutoSync("omron-1", true))
+        store.sources = listOf(omronSource.copy(autoSync = true))
+        vm.refresh()
         pump()
         vm.readNow("omron-1")
         pump()
@@ -687,16 +761,6 @@ class MeasurementsViewModelTest {
         pump()
 
         assertEquals(listOf(BpReading.APP_OWNER_SLOT), uploadSlots)
-    }
-
-    @Test
-    fun `a failed autosync write keeps the old flag and reports false`() {
-        val vm = newViewModel()
-        pump()
-
-        store.failSave = true
-        assertFalse(vm.setAutoSync("omron-1", false))
-        assertTrue(store.sources.single { it.id == "omron-1" }.autoSync)
     }
 
     // ------------------------------------------------------------------ //

@@ -37,8 +37,11 @@ import org.junit.Test
  * from the Settings top level into the source detail, so the ViewModel
  * now also owns the confirmed delete flows (per-slot and wipe-all) -
  * the same never-throws [OmronBpRepository] calls SettingsViewModel
- * routed to before. The registry is the real one (plain-JVM objects,
- * same as SourceRegistryTest); the store is a hand fake.
+ * routed to before. Task ui-measurements-slim relocated the per-source
+ * autosync toggle from the Measurements source card into the source
+ * detail ([SourcesViewModel.setAutoSync]). The registry is the real one
+ * (plain-JVM objects, same as SourceRegistryTest); the store is a hand
+ * fake.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SourcesViewModelTest {
@@ -273,6 +276,44 @@ class SourcesViewModelTest {
 
         assertTrue(store.saved.isEmpty())
         assertEquals(listOf(omronSource, hcSource), vm.sources.value)
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Autosync toggle (task ui-measurements-slim: relocated from the    //
+    //  Measurements source card into the source detail)                  //
+    // ------------------------------------------------------------------ //
+
+    @Test
+    fun `setAutoSync persists the flag through the store and refreshes the list`() {
+        val vm = newViewModel()
+
+        assertTrue(vm.setAutoSync("id-1", false))
+        assertFalse(store.sources.single { it.id == "id-1" }.autoSync)
+        assertFalse(vm.sources.value.orEmpty().single { it.id == "id-1" }.autoSync)
+
+        assertTrue(vm.setAutoSync("id-1", true))
+        assertTrue(store.sources.single { it.id == "id-1" }.autoSync)
+        assertTrue(vm.sources.value.orEmpty().single { it.id == "id-1" }.autoSync)
+    }
+
+    @Test
+    fun `setAutoSync of an unknown id saves nothing`() {
+        val vm = newViewModel()
+
+        assertFalse(vm.setAutoSync("no-such-id", false))
+
+        assertTrue(store.saved.isEmpty())
+        assertEquals(listOf(omronSource, hcSource), vm.sources.value)
+    }
+
+    @Test
+    fun `setAutoSync reports a failed write and keeps the old flag`() {
+        store.failSave = true
+        val vm = newViewModel()
+
+        assertFalse(vm.setAutoSync("id-1", false))
+
+        assertTrue("the stored flag never changed", store.sources.single { it.id == "id-1" }.autoSync)
     }
 
     // ------------------------------------------------------------------ //

@@ -32,7 +32,9 @@ enum class DeleteReadingsResult { DELETED, FAILED }
  * management from the Settings top level into the source detail, so the
  * confirmed delete flows ([deleteReadingsForUser] / [deleteAllReadings])
  * live here too - the same never-throws [OmronBpRepository] calls the old
- * SettingsViewModel routed to, not a second implementation.
+ * SettingsViewModel routed to, not a second implementation. Task
+ * ui-measurements-slim relocated the per-source autosync toggle from the
+ * Measurements source card into the source detail ([setAutoSync]).
  */
 class SourcesViewModel(
     private val registry: SourceRegistry,
@@ -95,6 +97,22 @@ class SourcesViewModel(
         if (syncMode !in supported) return false
         if (source.syncMode == syncMode) return true // already stored - no write
         val saved = store.update(sourceId) { it.copy(syncMode = syncMode) }
+        if (saved) refresh()
+        return saved
+    }
+
+    /**
+     * Switches [sourceId]'s per-source autosync flag (task
+     * ui-measurements-slim, epic minimalist-ui-restructure): the toggle the
+     * Measurements source card owned before, relocated into the source
+     * detail. Same routing as every row-level change here - the store's
+     * row-atomic [ConnectedSourceStore.update], not a second
+     * implementation - so a concurrent anchor write of a background pass
+     * cannot be lost. True when the store holds the new value; false when
+     * the id is unknown or the write failed - the old flag stays.
+     */
+    fun setAutoSync(sourceId: String, enabled: Boolean): Boolean {
+        val saved = store.update(sourceId) { it.copy(autoSync = enabled) }
         if (saved) refresh()
         return saved
     }
