@@ -11,8 +11,6 @@
     <string name="hc_status_needs_permission">Health Connect нужны разрешения</string>
     <string name="hc_status_ready">Health Connect подключен</string>
     <string name="hc_never_synced">Синхронизация еще не выполнялась</string>
-    <string name="hc_last_sync">Последняя синхронизация: %1$s</string>
-    <string name="hc_pending_count">Ожидают загрузки: %1$d</string>
     <string name="sync_now">Синхронизировать</string>
     <string name="backfill">Загрузить историю…</string>
     <string name="backfill_title">Загрузить взвешивания за последние…</string>
@@ -23,6 +21,13 @@
     </string-array>
     <string name="hc_privacy_policy_title">Данные и приватность</string>
     <string name="hc_privacy_policy_body">Приложение считывает из Health Connect на этом устройстве измерения веса, процента жира, массы костей, мышечной массы, воды в организме, базального метаболизма и роста, объединяет одновременные измерения в одно взвешивание и загружает их в ваш аккаунт Garmin Connect.\n\nПриложение только читает данные — оно никогда не добавляет, не изменяет и не удаляет ничего в Health Connect.\n\nДанные никуда не отправляются, кроме Garmin Connect. Значения измерений приложением не хранятся — только идентификаторы записей, чтобы одно и то же взвешивание не загружалось дважды.</string>
+
+    <!-- minimalist-ui: home -->
+    <string name="home_hero_weight_unit">кг</string>
+    <string name="home_hero_fat">Жир %1$s%%</string>
+    <string name="home_hero_bmi">ИМТ %1$s</string>
+    <string name="home_hero_empty">Взвешиваний пока нет — синхронизируйте, чтобы загрузить их из Health Connect</string>
+    <string name="home_status_all_ok">Health Connect и Garmin подключены</string>
 
     <!-- Garmin connection + upload -->
     <string name="connect_garmin">Подключить Garmin</string>

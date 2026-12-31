@@ -1,19 +1,31 @@
 package com.zamotkin.extrahealthgarmin.ui.screens.home
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -24,34 +36,34 @@ import com.zamotkin.extrahealthgarmin.R
 import com.zamotkin.extrahealthgarmin.ui.GarminUploadStatus
 import com.zamotkin.extrahealthgarmin.ui.MainUiState
 import com.zamotkin.extrahealthgarmin.ui.MainViewModel
-import com.zamotkin.extrahealthgarmin.ui.common.formatDateTime
-import com.zamotkin.extrahealthgarmin.ui.common.garminStatusLineUi
-import com.zamotkin.extrahealthgarmin.ui.common.hcStatusLineUi
+import com.zamotkin.extrahealthgarmin.ui.WeighInHeroUi
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EhgButton
-import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionCard
+import com.zamotkin.extrahealthgarmin.ui.kit.components.HeroMetric
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionHeader
-import com.zamotkin.extrahealthgarmin.ui.kit.components.StatusRow
 import com.zamotkin.extrahealthgarmin.ui.kit.components.UploadSummaryText
 import com.zamotkin.extrahealthgarmin.ui.uploadSummary
+import kotlinx.coroutines.delay
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+
+/** How long a terminal upload outcome stays visible before it fades out. */
+private const val OUTCOME_LINGER_MS = 9_000L
 
 /**
- * Home tab (redesign v3; slimmed to weigh-in essentials by task
- * tefal2garmin-app-redesign-v3-xlg.7, epic R7): one status card — Health
- * Connect status, Garmin account status, the running/last upload pass and
- * the last-sync line — plus the single action "Sync now". Every service
- * function moved to the Settings groups: the Garmin connect entry and
- * sign-out (Settings → Garmin Connect), the Health Connect permission
- * grant, manage-access link, permission notes and the backfill picker
- * (Settings → Health Connect). The status rows are deliberately NOT
- * tappable — the screen exposes no action except Sync now. All logic stays
- * in [MainViewModel]; this file only renders [MainUiState]. The status
- * presentations come from the shared mappers (task
- * tefal2garmin-ui-shared-rendering-layer-ucq, epic
- * minimalist-ui-restructure) — the same mapping Settings renders.
+ * Home tab — the data-first dashboard (epic minimalist-ui-restructure,
+ * task ui-home-dashboard): the last weigh-in as a bare hero metric
+ * (large tabular weight, quiet body-fat/BMI and timestamp lines, no card),
+ * one quiet service-status line where "ok" is nearly invisible and problems
+ * are loud, a TRANSIENT upload outcome that appears with a sync pass and
+ * fades away, and the single primary action "Sync now".
  *
- * [hcSyncError] is deliberately not rendered (as before); [uploadStatus]
- * keeps the existing overloaded Garmin-upload/HC-sync mapping via
- * [uploadSummary].
+ * Full statuses and management stay in Settings — Home duplicates none of
+ * it. The hero data is the read-only [MainUiState.lastWeighIn] projection
+ * (MainViewModel/HealthSyncFacade.lastWeighIn); the transient outcome is a
+ * pure UI concern — local state plus a [LaunchedEffect] timer, no
+ * ViewModel semantics. All logic stays in [MainViewModel]; this file only
+ * renders [MainUiState].
  */
 @Composable
 fun HomeScreen(
@@ -68,16 +80,19 @@ fun HomeScreen(
             .padding(16.dp)
     ) {
         SectionHeader(text = stringResource(R.string.app_name), centered = true)
-        Spacer(modifier = Modifier.height(16.dp))
 
-        SectionCard(modifier = Modifier.fillMaxWidth()) {
-            HcStatusLine(s)
-            GarminStatusLine(s)
-            UploadStatusSection(s)
-            LastSyncLine(s)
-        }
-        Spacer(modifier = Modifier.height(16.dp))
+        // Generous air before the data — the hero is the screen.
+        Spacer(modifier = Modifier.height(40.dp))
+        HeroArea(s)
 
+        Spacer(modifier = Modifier.height(32.dp))
+        HorizontalDivider(modifier = Modifier.fillMaxWidth())
+        Spacer(modifier = Modifier.height(12.dp))
+
+        QuietStatusArea(s)
+        TransientOutcome(s)
+
+        Spacer(modifier = Modifier.height(20.dp))
         val canSync =
             s.hcAvailable == true && s.hcPermissionsGranted && !s.hcSyncRunning
         // Haptic confirm on the primary action (task xlg.8): the tap that
@@ -96,51 +111,133 @@ fun HomeScreen(
 }
 
 /**
- * Health Connect status line: checking / missing-or-outdated / needs
- * permissions / connected — the shared [hcStatusLineUi] mapping (Settings'
- * Health Connect group renders the same presentation). Pure status — the
- * install/grant actions live in the Settings Health Connect group (R7: no
- * actions on Home).
+ * The hero block: the last weigh-in straight on the background. While no
+ * read has completed yet (first frames, or Health Connect broken) nothing
+ * renders — the status line owns that explanation; once a read completed
+ * with no weigh-in at all, the honest empty message shows. No skeletons.
  */
 @Composable
-private fun HcStatusLine(s: MainUiState) {
-    val status = hcStatusLineUi(
-        checking = s.hcAvailable == null,
-        available = s.hcAvailable == true,
-        granted = s.hcPermissionsGranted,
-    )
-    StatusRow(
-        label = stringResource(status.labelRes),
-        leadingIcon = status.icon,
-    )
-}
-
-/**
- * Garmin account status line: connected / not signed in (actions live in
- * Settings) — the shared [garminStatusLineUi] mapping.
- */
-@Composable
-private fun GarminStatusLine(s: MainUiState) {
-    val status = garminStatusLineUi(s.garminConnected)
-    StatusRow(
-        label = stringResource(status.labelRes),
-        leadingIcon = status.icon,
-    )
-}
-
-/**
- * Upload/sync status — the shared [uploadSummary] mapping (the Settings
- * Garmin group renders the same line as "last upload"): progress plus a
- * note while in flight, one outcome line for every terminal state, nothing
- * before the first pass.
- */
-@Composable
-private fun UploadStatusSection(s: MainUiState) {
-    if (s.uploadStatus == GarminUploadStatus.UPLOADING) {
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        Spacer(modifier = Modifier.height(4.dp))
+private fun HeroArea(s: MainUiState) {
+    val hero = s.lastWeighIn
+    when {
+        hero != null -> HeroMetric(
+            value = formatDecimal(hero.weightKg),
+            unit = stringResource(R.string.home_hero_weight_unit),
+            secondaryLine = heroSecondaryLine(hero),
+            timestampLine = formatDateTime(hero.timestampEpochMs),
+        )
+        s.lastWeighInLoaded -> Text(
+            text = stringResource(R.string.home_hero_empty),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
-    s.uploadSummary()?.let { summary ->
+}
+
+/** "Fat 21.9% · BMI 24.6" — only the parts the weigh-in actually has. */
+@Composable
+private fun heroSecondaryLine(hero: WeighInHeroUi): String? {
+    val parts = buildList {
+        hero.percentFat?.let { add(stringResource(R.string.home_hero_fat, formatDecimal(it))) }
+        hero.bmi?.let { add(stringResource(R.string.home_hero_bmi, formatDecimal(it))) }
+    }
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(separator = " · ")
+}
+
+/**
+ * The compressed service status: one nearly invisible line when
+ * everything is connected, one clearly visible error-colored line per
+ * problem otherwise. A text line with a leading icon at most — never a
+ * chip (chips are action containers; this status offers no action).
+ */
+@Composable
+private fun QuietStatusArea(s: MainUiState) {
+    val problems = buildList {
+        if (s.hcAvailable == false) {
+            add(stringResource(R.string.hc_status_unavailable))
+        } else if (s.hcAvailable == true && !s.hcPermissionsGranted) {
+            add(stringResource(R.string.hc_status_needs_permission))
+        }
+        if (!s.garminConnected) {
+            add(stringResource(R.string.garmin_not_connected))
+        }
+    }
+    when {
+        problems.isNotEmpty() -> problems.forEach { text -> ProblemStatusLine(text) }
+        // Checking is transient and quiet — no icon noise for non-problems.
+        s.hcAvailable == null -> QuietStatusLine(stringResource(R.string.hc_status_checking))
+        else -> QuietStatusLine(stringResource(R.string.home_status_all_ok))
+    }
+}
+
+/** The "ok" line: small secondary text, centered, no icon — nearly invisible. */
+@Composable
+private fun QuietStatusLine(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** A problem line: error color, warning icon — impossible to overlook. */
+@Composable
+private fun ProblemStatusLine(text: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Warning,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+}
+
+/**
+ * The TRANSIENT upload outcome: progress plus a note while a pass runs,
+ * the outcome line for [OUTCOME_LINGER_MS] after it goes terminal, then
+ * gone; nothing before the first pass. Purely local UI state — a
+ * [LaunchedEffect] keyed on the status re-arms the timer for every new
+ * pass; MainViewModel keeps its permanent semantics untouched.
+ */
+@Composable
+private fun TransientOutcome(s: MainUiState) {
+    val uploadStatus = s.uploadStatus
+    var outcomeVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(uploadStatus, s.uploadedCount, s.totalRecords) {
+        if (uploadStatus != null && uploadStatus != GarminUploadStatus.UPLOADING) {
+            outcomeVisible = true
+            delay(OUTCOME_LINGER_MS)
+            outcomeVisible = false
+        }
+    }
+
+    val uploading = uploadStatus == GarminUploadStatus.UPLOADING
+    val summary = if (uploading || outcomeVisible) s.uploadSummary() else null
+    if (summary == null) return
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Spacer(modifier = Modifier.height(20.dp))
+        if (uploading) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Spacer(modifier = Modifier.height(8.dp))
+        }
         UploadSummaryText(
             summary = summary,
             centered = true,
@@ -149,25 +246,14 @@ private fun UploadStatusSection(s: MainUiState) {
     }
 }
 
-/** Last sync timestamp plus the pending line (only when something waits). */
 @Composable
-private fun LastSyncLine(s: MainUiState) {
-    val text = buildString {
-        append(
-            formatDateTime(s.hcLastSyncEpochMs)
-                ?.let { stringResource(R.string.hc_last_sync, it) }
-                ?: stringResource(R.string.hc_never_synced)
-        )
-        if (s.hcPendingCount > 0) {
-            append('\n')
-            append(stringResource(R.string.hc_pending_count, s.hcPendingCount))
-        }
+private fun formatDateTime(epochMs: Long): String {
+    val formatter = remember {
+        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.getDefault())
     }
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth(),
-    )
+    return remember(epochMs) { formatter.format(Date(epochMs)) }
 }
+
+/** One decimal, locale-aware separator — how scales display values. */
+private fun formatDecimal(value: Float): String =
+    String.format(Locale.getDefault(), "%.1f", value)

@@ -505,6 +505,11 @@ class MainViewModelUploadTest {
             "hcSyncRunning",
             // The app-level login dialog (AppRoot renders it, Settings opens it)
             "showLoginDialog", "loginNeedsMfa", "loginError",
+            // Hero data (epic minimalist-ui-restructure, task
+            // ui-home-dashboard): a READ-ONLY projection of the newest
+            // weigh-in - data for the hero metric, never an action; the R7
+            // no-actions rule still holds.
+            "lastWeighIn", "lastWeighInLoaded",
         )
         val names = MainUiState::class.java.declaredFields
             .filterNot { it.isSynthetic || it.name.startsWith("$") }
