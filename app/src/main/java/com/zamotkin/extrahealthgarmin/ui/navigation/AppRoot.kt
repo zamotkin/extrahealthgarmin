@@ -42,7 +42,6 @@ import com.zamotkin.extrahealthgarmin.ui.MainUiState
 import com.zamotkin.extrahealthgarmin.ui.MainViewModel
 import com.zamotkin.extrahealthgarmin.ui.screens.devices.AddSourceFlowScreen
 import com.zamotkin.extrahealthgarmin.ui.screens.devices.SourceDetailScreen
-import com.zamotkin.extrahealthgarmin.ui.screens.devices.SourceListScreen
 import com.zamotkin.extrahealthgarmin.ui.screens.home.HomeScreen
 import com.zamotkin.extrahealthgarmin.ui.screens.measurements.MeasurementsScreen
 import com.zamotkin.extrahealthgarmin.ui.screens.measurements.MeasurementsViewModel
@@ -53,9 +52,10 @@ private const val ROUTE_HOME = "home"
 private const val ROUTE_MEASUREMENTS = "measurements"
 private const val ROUTE_SETTINGS = "settings"
 
-// Add-source flow + source management (task xlg.3): sub-screens of the
-// Settings tab, above the bottom bar's own destinations.
-private const val ROUTE_SOURCES = "sources"
+// Add-source flow + source management: sub-screens of the Settings tab,
+// above the bottom bar's own destinations. (Task ui-settings-restructure
+// removed the separate sources-list route - each Settings connection row
+// opens its source detail directly.)
 private const val ROUTE_ADD_SOURCE = "add-source"
 private const val SOURCE_DETAIL_ARG = "sourceId"
 private const val ROUTE_SOURCE_DETAIL = "source-detail"
@@ -133,21 +133,11 @@ fun AppRoot(
             composable(ROUTE_SETTINGS) {
                 SettingsScreen(
                     mainViewModel = viewModel,
-                    onOpenSources = { navController.navigate(ROUTE_SOURCES) },
                     onOpenSourceDetail = { sourceId ->
                         navController.navigate("$ROUTE_SOURCE_DETAIL/$sourceId")
                     },
                     onAddSource = { navController.navigate(ROUTE_ADD_SOURCE) },
                     onTriggerAuthSpike = triggerGarminAuthSpike,
-                )
-            }
-            composable(ROUTE_SOURCES) {
-                SourceListScreen(
-                    onBack = { navController.navigateUp() },
-                    onOpenSource = { sourceId ->
-                        navController.navigate("$ROUTE_SOURCE_DETAIL/$sourceId")
-                    },
-                    onAddSource = { navController.navigate(ROUTE_ADD_SOURCE) },
                 )
             }
             composable(

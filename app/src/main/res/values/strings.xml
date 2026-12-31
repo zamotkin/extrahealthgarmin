@@ -158,9 +158,7 @@
     <string name="add_source_done">Done</string>
     <string name="add_source_save_error">Could not save the source. Try again.</string>
     <string name="add_source_start_over">Start over</string>
-    <string name="sources_title">Blood-pressure sources</string>
     <string name="sources_empty_title">No sources yet</string>
-    <string name="sources_empty_text">Add a monitor or Health Connect to collect blood-pressure readings.</string>
     <string name="source_detail_title">Source details</string>
     <string name="source_detail_type">Type</string>
     <string name="source_detail_address">Address</string>
@@ -191,8 +189,6 @@
     <string name="source_sync_mode_history_only">This source always reads its full history.</string>
     <string name="source_sync_mode_current_only">This source always reads only new measurements.</string>
     <string name="settings_connections_title">Connections</string>
-    <string name="settings_connections_sources">Blood-pressure sources</string>
-    <string name="settings_connections_sources_value">Monitors and apps</string>
     <!-- Grouped Settings (redesign v3, task tefal2garmin-app-redesign-v3-
          xlg.7, epic R7): every service function relocated from Home into
          its group - Garmin Connect (account), Health Connect (permission
@@ -216,10 +212,12 @@
     <string name="settings_diag_bp_journal">Blood-pressure journal</string>
     <string name="settings_diag_last_weighin_sync">Last weigh-in sync</string>
     <string name="settings_diag_last_read">Last read · %1$s</string>
-    <!-- Destructive reading management in the Connections group (task xlg.7):
-         the deleted ui/omron SettingsScreen's semantics - one monitor
-         user's readings or all of them, each behind a confirmation
-         dialog; Garmin-uploaded readings are never removed there. -->
+    <!-- Destructive reading management in the source detail's "Stored
+         readings" card (task ui-settings-restructure moved it from the
+         Settings top level; originally task xlg.7): the deleted
+         ui/omron SettingsScreen's semantics - one monitor user's readings
+         or all of them, each behind a confirmation dialog; Garmin-uploaded
+         readings are never removed there. -->
     <string name="settings_delete_for_user">Delete readings — User %1$d</string>
     <string name="settings_delete_for_user_confirm">This permanently deletes the readings of monitor user %1$d stored in the app. Measurements already uploaded to Garmin are not removed there.</string>
     <string name="settings_delete_all">Delete all readings</string>
@@ -236,4 +234,10 @@
     <string name="ble1810_error_connect">Could not connect to the monitor. Wake it up, stay close and try again</string>
     <string name="ble1810_error_timeout">The monitor stopped responding during the transfer</string>
     <string name="ble1810_error_disconnected">The connection to the monitor was lost during the transfer</string>
+
+    <!-- minimalist-ui: settings -->
+    <string name="settings_diag_title">Diagnostics</string>
+    <string name="settings_hc_bp_note_title">Blood pressure</string>
+    <string name="settings_hc_hydration_note_title">Hydration</string>
+    <string name="source_stored_readings_title">Stored readings</string>
 </resources>

@@ -1,13 +1,11 @@
 package com.zamotkin.extrahealthgarmin.ui.screens.settings
 
 import android.app.Application
-import android.util.Log
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.Observer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewModelScope
 import com.zamotkin.extrahealthgarmin.BuildConfig
 import com.zamotkin.extrahealthgarmin.devices.SourceRegistry
 import com.zamotkin.extrahealthgarmin.devices.api.BpSourceType
@@ -17,14 +15,11 @@ import com.zamotkin.extrahealthgarmin.garmin.BpUploadJournal
 import com.zamotkin.extrahealthgarmin.garmin.UploadJournal
 import com.zamotkin.extrahealthgarmin.health.HealthPermissions
 import com.zamotkin.extrahealthgarmin.health.HealthSyncWiring
-import com.zamotkin.extrahealthgarmin.omron.data.OmronBpRepository
 import com.zamotkin.extrahealthgarmin.ui.MainUiState
 import com.zamotkin.extrahealthgarmin.ui.MainViewModel
 import com.zamotkin.extrahealthgarmin.ui.UploadSummary
-import com.zamotkin.extrahealthgarmin.ui.screens.measurements.MeasurementsViewModelFactory
 import com.zamotkin.extrahealthgarmin.ui.uploadSummary
 import java.time.Duration
-import kotlinx.coroutines.launch
 
 /**
  * Garmin Connect group state (task tefal2garmin-app-redesign-v3-xlg.7, epic
@@ -58,17 +53,10 @@ data class HcGroupState(
     val directToHcSettings: Boolean,
 )
 
-/** Connections group state: the connected sources and their destructive actions. */
+/** Connections group state: the connected sources (each row opens its detail). */
 data class ConnectionsGroupState(
     val sources: List<ConnectedSource>,
-    /** Distinct picked device-user slots among slot-attributed sources, ascending. */
-    val userSlots: List<Int>,
-    /** Outcome of the last confirmed delete; null until one ran. */
-    val deleteResult: DeleteReadingsResult?,
 )
-
-/** Outcome of a confirmed delete-readings action. */
-enum class DeleteReadingsResult { DELETED, FAILED }
 
 /**
  * One source's read anchor for the About diagnostics — enough to name the
@@ -102,10 +90,9 @@ data class AboutGroupState(
  *    can never disagree about the account or permissions); the sign-in
  *    entry opens the shared login dialog, sign-out and backfill delegate to
  *    the same passes Home runs;
- *  - Connections read [ConnectedSourceStore]; the destructive actions are
- *    the deleted ui/omron SettingsScreen's semantics on the existing
- *    never-throws [OmronBpRepository] calls — delete one monitor user's
- *    readings / all readings, Garmin-uploaded readings never touched there;
+ *  - Connections read [ConnectedSourceStore] (each row opens its source
+ *    detail, where the destructive readings management now lives — task
+ *    ui-settings-restructure moved it there);
  *  - About's diagnostics read the dedup journals and the stored anchors.
  *
  * The Health Connect cancellation streak is the only state owned here: a
@@ -121,7 +108,6 @@ open class SettingsViewModel(
     private val mainViewModel: MainViewModel,
     private val store: ConnectedSourceStore,
     private val registry: SourceRegistry,
-    private val bpRepository: OmronBpRepository,
     private val weighInJournalCount: () -> Int,
     private val bpJournalCount: () -> Int,
     private val appVersion: String,
@@ -133,9 +119,7 @@ open class SettingsViewModel(
     private val _healthConnect = MutableLiveData<HcGroupState>()
     val healthConnect: LiveData<HcGroupState> = _healthConnect
 
-    private val _connections = MutableLiveData(
-        ConnectionsGroupState(emptyList(), emptyList(), null)
-    )
+    private val _connections = MutableLiveData(ConnectionsGroupState(emptyList()))
     val connections: LiveData<ConnectionsGroupState> = _connections
 
     private val _about = MutableLiveData(
@@ -163,17 +147,12 @@ open class SettingsViewModel(
     }
 
     /**
-     * Re-reads the store-backed groups — first entry, every return to the
-     * tab and after every confirmed delete. Cheap by design: one small JSON
-     * file and two journal reads.
+     * Re-reads the store-backed groups — first entry and every return to
+     * the tab. Cheap by design: one small JSON file and two journal reads.
      */
     fun refresh() {
         val sources = store.load()
-        _connections.value = ConnectionsGroupState(
-            sources = sources,
-            userSlots = sources.mapNotNull { it.userSlot }.distinct().sorted(),
-            deleteResult = _connections.value?.deleteResult,
-        )
+        _connections.value = ConnectionsGroupState(sources = sources)
         _about.value = AboutGroupState(
             appVersion = appVersion,
             weighInJournalCount = weighInJournalCount(),
@@ -234,45 +213,6 @@ open class SettingsViewModel(
     fun backfill(window: Duration) = mainViewModel.backfill(window)
 
     // ------------------------------------------------------------------ //
-    //  Connections group — destructive actions                            //
-    // ------------------------------------------------------------------ //
-
-    /**
-     * Confirmed "delete readings by user": deletes every stored reading of
-     * [userSlot] (the other slot's rows are untouched) through the
-     * never-throws repository. Garmin-uploaded readings are NOT removed
-     * there. The outcome lands on [ConnectionsGroupState.deleteResult].
-     */
-    fun deleteReadingsForUser(userSlot: Int) {
-        viewModelScope.launch {
-            setDeleteResult(if (bpRepository.deleteForUser(userSlot)) {
-                DeleteReadingsResult.DELETED
-            } else {
-                DeleteReadingsResult.FAILED
-            })
-        }
-    }
-
-    /**
-     * Confirmed "delete all readings": deletes every stored reading through
-     * the never-throws repository. Garmin-uploaded readings are NOT removed
-     * there. The outcome lands on [ConnectionsGroupState.deleteResult].
-     */
-    fun deleteAllReadings() {
-        viewModelScope.launch {
-            setDeleteResult(if (bpRepository.deleteAll()) {
-                DeleteReadingsResult.DELETED
-            } else {
-                DeleteReadingsResult.FAILED
-            })
-        }
-    }
-
-    private fun setDeleteResult(result: DeleteReadingsResult) {
-        _connections.value = _connections.value?.copy(deleteResult = result)
-    }
-
-    // ------------------------------------------------------------------ //
     //  State plumbing                                                     //
     // ------------------------------------------------------------------ //
 
@@ -317,11 +257,9 @@ open class SettingsViewModel(
  * Manual wiring for [SettingsViewModel] (no DI framework - same style as
  * ui.MainViewModelFactory / SourcesViewModelFactory): the shared
  * activity-scoped [MainViewModel], the app's connected-source store and
- * registry, the never-throws repository over the process-wide Room database
- * (owned by [MeasurementsViewModelFactory] - one SQLite connection must
- * serve every caller), and fresh journal readers per refresh (the journals
- * cache their key set at construction, so a per-read construction reflects
- * what other instances persisted meanwhile).
+ * registry, and fresh journal readers per refresh (the journals cache their
+ * key set at construction, so a per-read construction reflects what other
+ * instances persisted meanwhile).
  */
 @Suppress("UNCHECKED_CAST")
 class SettingsViewModelFactory(
@@ -337,8 +275,6 @@ class SettingsViewModelFactory(
     }
 
     companion object {
-        private const val TAG = "SettingsViewModel"
-
         fun createInstance(
             application: Application,
             mainViewModel: MainViewModel,
@@ -348,10 +284,6 @@ class SettingsViewModelFactory(
                 mainViewModel = mainViewModel,
                 store = HealthSyncWiring.connectedSourceStore(application),
                 registry = HealthSyncWiring.sourceRegistry(),
-                bpRepository = OmronBpRepository(
-                    dao = MeasurementsViewModelFactory.database(application).dao(),
-                    onError = { e -> Log.w(TAG, "BP repository failure: ${e.message}") },
-                ),
                 weighInJournalCount = { UploadJournal.inFilesDir(filesDir).sentCount() },
                 bpJournalCount = { BpUploadJournal.inFilesDir(filesDir).uploadedCount() },
                 appVersion = BuildConfig.VERSION_NAME,

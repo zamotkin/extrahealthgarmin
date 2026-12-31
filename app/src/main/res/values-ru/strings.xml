@@ -158,9 +158,7 @@
     <string name="add_source_done">Готово</string>
     <string name="add_source_save_error">Не удалось сохранить источник. Попробуйте ещё раз.</string>
     <string name="add_source_start_over">Начать сначала</string>
-    <string name="sources_title">Источники давления</string>
     <string name="sources_empty_title">Источников пока нет</string>
-    <string name="sources_empty_text">Добавьте тонометр или Health Connect, чтобы собирать измерения давления.</string>
     <string name="source_detail_title">Источник</string>
     <string name="source_detail_type">Тип</string>
     <string name="source_detail_address">Адрес</string>
@@ -192,8 +190,6 @@
     <string name="source_sync_mode_history_only">Этот источник всегда считывает всю историю.</string>
     <string name="source_sync_mode_current_only">Этот источник всегда считывает только новые измерения.</string>
     <string name="settings_connections_title">Подключения</string>
-    <string name="settings_connections_sources">Источники давления</string>
-    <string name="settings_connections_sources_value">Тонометры и приложения</string>
     <!-- Сгруппированные настройки (redesign v3, задача
          tefal2garmin-app-redesign-v3-xlg.7, требование R7): все служебные
          функции переехали с главной страницы в свои группы — Garmin Connect
@@ -218,10 +214,12 @@
     <string name="settings_diag_bp_journal">Журнал давления</string>
     <string name="settings_diag_last_weighin_sync">Последняя синхронизация взвешиваний</string>
     <string name="settings_diag_last_read">Последнее чтение · %1$s</string>
-    <!-- Опасные действия с измерениями в группе «Подключения» (задача
-         xlg.7): семантика удалённого экрана настроек ui/omron — измерения
-         одного пользователя тонометра или все, каждое за диалогом
-         подтверждения; загруженные в Garmin измерения там не удаляются. -->
+    <!-- Опасные действия с измерениями в карточке «Сохранённые измерения»
+         источника (задача ui-settings-restructure перенесла их с верхнего
+         уровня настроек; исходно задача xlg.7): семантика удалённого экрана
+         настроек ui/omron — измерения одного пользователя тонометра или
+         все, каждое за диалогом подтверждения; загруженные в Garmin
+         измерения там не удаляются. -->
     <string name="settings_delete_for_user">Удалить измерения — пользователь %1$d</string>
     <string name="settings_delete_for_user_confirm">Это навсегда удалит сохранённые в приложении измерения пользователя тонометра %1$d. Уже загруженные в Garmin измерения там не удаляются.</string>
     <string name="settings_delete_all">Удалить все измерения</string>
@@ -238,4 +236,10 @@
     <string name="ble1810_error_connect">Не удалось подключиться к тонометру. Разбудите его, подойдите ближе и попробуйте снова</string>
     <string name="ble1810_error_timeout">Тонометр перестал отвечать во время передачи</string>
     <string name="ble1810_error_disconnected">Связь с тонометром потеряна во время передачи</string>
+
+    <!-- minimalist-ui: settings -->
+    <string name="settings_diag_title">Диагностика</string>
+    <string name="settings_hc_bp_note_title">Артериальное давление</string>
+    <string name="settings_hc_hydration_note_title">Гидратация</string>
+    <string name="source_stored_readings_title">Сохранённые измерения</string>
 </resources>
