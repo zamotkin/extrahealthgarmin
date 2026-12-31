@@ -72,7 +72,31 @@ data class MainUiState(
     /** Measurements known to be waiting for the next pass after the last one. */
     val hcPendingCount: Int = 0,
     /** Non-localized error marker/reason of the last failed pass; null when fine. */
-    val hcSyncError: String? = null
+    val hcSyncError: String? = null,
+
+    // Home hero (epic minimalist-ui-restructure, task ui-home-dashboard):
+    // a read-only projection of Health Connect data — no sync semantics.
+
+    /** The newest weigh-in for the hero; `null` until the first read or when none exists. */
+    val lastWeighIn: WeighInHeroUi? = null,
+    /**
+     * `true` once a hero read completed — distinguishes "not read yet"
+     * (render nothing) from "read, none exists" (render the honest
+     * empty state). A failed read leaves it `false`.
+     */
+    val lastWeighInLoaded: Boolean = false
+)
+
+/**
+ * What the Home hero renders of the last weigh-in (task
+ * ui-home-dashboard): the aggregated values only, already detached from
+ * the health/ DTO so the render layer never sees sync types.
+ */
+data class WeighInHeroUi(
+    val weightKg: Float,
+    val percentFat: Float?,
+    val bmi: Float?,
+    val timestampEpochMs: Long
 )
 
 /**
@@ -347,11 +371,40 @@ class MainViewModel(
                     hcLastSyncEpochMs = hcFacade.lastSyncEpochMs() ?: it.hcLastSyncEpochMs
                 )
             }
+            refreshLastWeighInOnce()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Health Connect status refresh failed", e)
             updateState { it.copy(hcSyncError = e.message ?: e.javaClass.simpleName) }
+        }
+    }
+
+    /**
+     * Read-only hero refresh (task ui-home-dashboard): pulls the newest
+     * weigh-in through the facade and projects it onto the UI state. Runs
+     * after every status refresh and after every sync pass, so "Sync now"
+     * also refreshes what the hero shows. Never throws — a failed read
+     * keeps the previous hero and [MainUiState.lastWeighInLoaded] as they
+     * were (an honest "unknown", never a false "empty").
+     */
+    private suspend fun refreshLastWeighInOnce() {
+        val state = _uiState.value ?: return
+        if (state.hcAvailable != true || !state.hcPermissionsGranted) return
+        try {
+            val hero = hcFacade.lastWeighIn()?.let { weighIn ->
+                WeighInHeroUi(
+                    weightKg = weighIn.weightKg,
+                    percentFat = weighIn.percentFat,
+                    bmi = weighIn.bmi,
+                    timestampEpochMs = weighIn.timestamp.toEpochMilli()
+                )
+            }
+            updateState { it.copy(lastWeighIn = hero, lastWeighInLoaded = true) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Last weigh-in read failed", e)
         }
     }
 
@@ -449,6 +502,10 @@ class MainViewModel(
             updateState { state ->
                 state.copy(hcLastSyncEpochMs = hcFacade.lastSyncEpochMs() ?: state.hcLastSyncEpochMs)
             }
+            // A pass may have brought a new weigh-in into Health Connect's
+            // matured window — refresh what the hero shows (read-only, never
+            // throws).
+            refreshLastWeighInOnce()
         }
     }
 

@@ -8,6 +8,7 @@ import com.zamotkin.extrahealthgarmin.health.HcStatusSnapshot
 import com.zamotkin.extrahealthgarmin.health.HealthPermissions
 import com.zamotkin.extrahealthgarmin.health.HealthSyncFacade
 import com.zamotkin.extrahealthgarmin.health.SyncResult
+import com.zamotkin.extrahealthgarmin.health.WeighInMeasurement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -25,6 +26,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.mockito.Mockito
 import java.time.Duration
+import java.time.Instant
 
 /**
  * Pins the MainViewModel Health Connect state machine (task 2b): the
@@ -59,6 +61,9 @@ class MainViewModelSyncTest {
     private var hcLastSyncAfterSync: Long? = null
     private var syncCalls = 0
 
+    /** Newest weigh-in the fake provider holds (task ui-home-dashboard). */
+    private var hcLastWeighIn: WeighInMeasurement? = null
+
     /** Fake clock — tests advance it to drive the onResume throttle. */
     private var nowMs = 1_000_000L
 
@@ -87,6 +92,8 @@ class MainViewModelSyncTest {
 
         override fun lastSyncEpochMs(): Long? =
             if (syncCalls > 0) hcLastSyncAfterSync else hcLastSyncBeforeAnySync
+
+        override suspend fun lastWeighIn(): WeighInMeasurement? = hcLastWeighIn
 
         override fun permissionsToRequest() = HealthPermissions.REQUIRED_PERMISSIONS
     }
@@ -451,5 +458,111 @@ class MainViewModelSyncTest {
             HealthPermissions.REQUIRED_PERMISSIONS,
             viewModel.permissionsToRequest()
         )
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Last weigh-in exposure for the Home hero (task ui-home-dashboard)  //
+    // ------------------------------------------------------------------ //
+
+    private fun heroWeighIn(
+        epochMs: Long,
+        weightKg: Float,
+        percentFat: Float?,
+        bmi: Float?
+    ) = WeighInMeasurement(
+        recordId = "w-$epochMs",
+        timestamp = Instant.ofEpochMilli(epochMs),
+        weightKg = weightKg,
+        percentFat = percentFat,
+        boneMassKg = null,
+        leanBodyMassKg = null,
+        bodyWaterPercent = null,
+        basalMetabolicRateKcal = null,
+        bmi = bmi,
+        sourceAppPackage = "com.example.scale"
+    )
+
+    @Test
+    fun `refresh surfaces the last weigh-in as read-only hero data`() {
+        hcLastWeighIn = heroWeighIn(
+            epochMs = 1_767_135_600_000L,
+            weightKg = 79.65f,
+            percentFat = 21.9f,
+            bmi = 24.6f
+        )
+
+        refreshReady()
+
+        val hero = viewModel.uiState.value!!.lastWeighIn
+        assertNotNull("the hero must surface the provider's newest weigh-in", hero)
+        assertEquals(79.65f, hero!!.weightKg)
+        assertEquals(21.9f, hero.percentFat)
+        assertEquals(24.6f, hero.bmi)
+        assertEquals(1_767_135_600_000L, hero.timestampEpochMs)
+        assertTrue("a completed read must mark the hero loaded", viewModel.uiState.value!!.lastWeighInLoaded)
+    }
+
+    @Test
+    fun `refresh with no weigh-in at all marks the hero loaded and empty`() {
+        hcLastWeighIn = null
+
+        refreshReady()
+
+        val state = viewModel.uiState.value!!
+        assertNull("no weigh-in exists — the hero stays null, not zero", state.lastWeighIn)
+        assertTrue("loaded-and-empty must be distinguishable from not-read-yet", state.lastWeighInLoaded)
+    }
+
+    @Test
+    fun `refresh keeps the hero unloaded while Health Connect is unavailable`() {
+        hcSdkStatus = HcSdkStatus.NotInstalled
+        hcGranted = false
+        hcLastWeighIn = heroWeighIn(1L, 80f, null, null)
+
+        viewModel.refreshHcStatus()
+        pumpUntil { it.hcAvailable == false }
+
+        val state = viewModel.uiState.value!!
+        assertNull("no provider read may happen while HC is unavailable", state.lastWeighIn)
+        assertFalse(state.lastWeighInLoaded)
+    }
+
+    @Test
+    fun `last-weigh-in read failure is swallowed without touching the state`() {
+        val flakyFacade = object : HealthSyncFacade {
+            override suspend fun status() = HcStatusSnapshot(HcSdkStatus.Available, true)
+            override suspend fun sync(): SyncResult = SyncResult.Idle
+            override suspend fun backfill(window: Duration): SyncResult = SyncResult.Idle
+            override fun lastSyncEpochMs(): Long? = null
+            override suspend fun lastWeighIn(): WeighInMeasurement? =
+                throw IllegalStateException("provider vanished")
+            override fun permissionsToRequest() = HealthPermissions.REQUIRED_PERMISSIONS
+        }
+        val orchestrator = Mockito.mock(GarminUploadOrchestrator::class.java)
+        viewModel = MainViewModel(orchestrator, Application(), flakyFacade, { nowMs })
+
+        viewModel.refreshHcStatus()
+        pumpUntil { it.hcAvailable == true }
+
+        val state = viewModel.uiState.value!!
+        assertNull(state.lastWeighIn)
+        assertFalse("a failed read must not claim loaded-and-empty", state.lastWeighInLoaded)
+        assertNull("the status refresh itself stays unaffected", state.hcSyncError)
+    }
+
+    @Test
+    fun `syncNow refreshes the hero after the pass`() {
+        hcLastWeighIn = heroWeighIn(1_000L, 80.0f, 20.0f, 24.0f)
+        refreshReady()
+
+        // A newer weigh-in lands in the provider between refresh and sync.
+        hcLastWeighIn = heroWeighIn(2_000L, 79.5f, 21.5f, 24.4f)
+        viewModel.syncNow()
+        pumpUntil { it.lastWeighIn?.timestampEpochMs == 2_000L }
+
+        val hero = viewModel.uiState.value!!.lastWeighIn!!
+        assertEquals(79.5f, hero.weightKg)
+        assertEquals(21.5f, hero.percentFat)
+        assertEquals(24.4f, hero.bmi)
     }
 }

@@ -61,6 +61,14 @@ interface HealthSyncFacade {
     /** Persisted "when sync state last advanced" ([SyncState.lastSyncInstantEpochMs]). */
     fun lastSyncEpochMs(): Long?
 
+    /**
+     * The newest weigh-in Health Connect holds — a READ-ONLY query for the
+     * Home hero (epic minimalist-ui-restructure, task ui-home-dashboard):
+     * no token, no journal, no state is touched. `null` when no weigh-in
+     * exists in the look-back window. Fakes stay untouched via the default.
+     */
+    suspend fun lastWeighIn(): WeighInMeasurement? = null
+
     /** Permissions for the Health Connect permission screen (see [HealthPermissions]). */
     fun permissionsToRequest(): Set<String>
 }
@@ -141,6 +149,25 @@ class RealHealthSyncFacade(
     override fun lastSyncEpochMs(): Long? =
         stateStore.load().lastSyncInstantEpochMs
 
+    override suspend fun lastWeighIn(): WeighInMeasurement? {
+        val source = HealthConnectSource.create(context) ?: return null
+        val now = Instant.now()
+        val fetched = source.readRecords(now.minus(LAST_WEIGH_IN_LOOKBACK), now)
+        // Same height rule as the engine: the newest height in the window,
+        // falling back to the cached one (BMI survives window boundaries).
+        val heightMeters = fetched
+            .filter { it.type == RawMeasurementType.HEIGHT }
+            .maxByOrNull { it.instant }
+            ?.value
+            ?: stateStore.load().cachedHeightMeters
+        return BodyMeasurementAggregator.aggregate(
+            records = fetched,
+            now = now,
+            ownPackage = context.packageName,
+            heightMeters = heightMeters
+        ).measurements.maxByOrNull { it.timestamp }
+    }
+
     override fun permissionsToRequest(): Set<String> {
         val backgroundReadAvailable = try {
             HealthConnectClient.getOrCreate(context).features
@@ -157,6 +184,14 @@ class RealHealthSyncFacade(
 
     private companion object {
         const val TAG = "RealHealthSyncFacade"
+
+        /**
+         * How far back [lastWeighIn] looks for the newest weigh-in — long
+         * enough that the hero never reads "empty" for an infrequent user,
+         * bounded so the read stays cheap. Body-composition records are a
+         * handful per day at most.
+         */
+        val LAST_WEIGH_IN_LOOKBACK: Duration = Duration.ofDays(365)
     }
 }
 

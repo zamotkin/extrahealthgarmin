@@ -11,8 +11,6 @@
     <string name="hc_status_needs_permission">Health Connect needs permissions</string>
     <string name="hc_status_ready">Health Connect connected</string>
     <string name="hc_never_synced">Never synced</string>
-    <string name="hc_last_sync">Last sync: %1$s</string>
-    <string name="hc_pending_count">Pending upload: %1$d</string>
     <string name="sync_now">Sync now</string>
     <string name="backfill">Backfill…</string>
     <string name="backfill_title">Upload weigh-ins from the last…</string>
@@ -23,6 +21,13 @@
     </string-array>
     <string name="hc_privacy_policy_title">Data and privacy</string>
     <string name="hc_privacy_policy_body">This app reads your weight, body fat, bone mass, lean body mass, body water, basal metabolic rate and height measurements from Health Connect on this device, combines measurements taken at the same time into one weigh-in, and uploads those weigh-ins to your Garmin Connect account.\n\nThe app only reads data \u2014 it never adds, changes or deletes anything in Health Connect.\n\nNothing is sent anywhere except Garmin Connect. No measurement values are stored by the app \u2014 only record identifiers, so the same weigh-in is never uploaded twice.</string>
+
+    <!-- minimalist-ui: home -->
+    <string name="home_hero_weight_unit">kg</string>
+    <string name="home_hero_fat">Fat %1$s%%</string>
+    <string name="home_hero_bmi">BMI %1$s</string>
+    <string name="home_hero_empty">No weigh-ins yet — sync to load them from Health Connect</string>
+    <string name="home_status_all_ok">Health Connect and Garmin connected</string>
 
     <!-- Garmin connection + upload -->
     <string name="connect_garmin">Connect Garmin</string>
