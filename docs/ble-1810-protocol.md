@@ -298,7 +298,7 @@ superseded — the order it observed IS the standard GSS Table 3.52 order.
 1. **Scan** with a service-UUID filter:
    `ScanFilter.Builder().setServiceUuid(ParcelUuid.fromUuid(UUID.fromString("00001810-0000-1000-8000-00805f9b34fb")))`.
    Permissions: `BLUETOOTH_SCAN` + `BLUETOOTH_CONNECT` on API 31+; `ACCESS_FINE_LOCATION` for
-   scanning on API 30- (the app spans minSdk 26 -> targetSdk 34, so both regimes apply). Match on
+   scanning on API 30- (the app spans minSdk 26 -> targetSdk 36, so both regimes apply). Match on
    the service UUID, never on the advertised name (cf. omron-protocol.md §1.3).
 2. **Connect** direct (`autoConnect=false`). Bonding: `0x1810` imposes none (§1.1) `[SIG]`, but
    the verified boso flow ran through OS pairing; call `createBond()` opportunistically and treat

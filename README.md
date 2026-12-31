@@ -6,7 +6,7 @@
 [![Downloads](https://img.shields.io/github/downloads/zamotkin/extrahealthgarmin/total)](https://github.com/zamotkin/extrahealthgarmin/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android-green.svg)](https://developer.android.com)
-[![SDK](https://img.shields.io/badge/minSdk%2026%20%C2%B7%20targetSdk%2034-blue.svg)](app/build.gradle)
+[![SDK](https://img.shields.io/badge/minSdk%2026%20%C2%B7%20targetSdk%2036-blue.svg)](app/build.gradle)
 [![Kotlin](https://img.shields.io/badge/Language-Kotlin-blue.svg)](https://kotlinlang.org)
 
 **Extra Health Garmin** syncs health data into **Garmin Connect** from the sources you already use. Body-composition weigh-ins come from **Health Connect**. Blood-pressure readings come from pluggable sources you connect in the app: an **Omron M7 Intelli IT** monitor over its own Bluetooth LE protocol, **any standard BLE Blood Pressure Service (0x1810) monitor**, or **Health Connect** itself. Every weigh-in is encoded as a standard FIT weight-scale file and every batch of blood-pressure readings as a FIT blood-pressure file with the official Garmin FIT SDK, and uploaded straight to your Garmin Connect account: no manual CSV export, no middleman server, no analytics, no account data stored beyond encrypted session tokens.
@@ -132,7 +132,7 @@ Sync state is deliberately plain JSON in `filesDir` (no DataStore): weigh-in boo
 
 ## 🧰 Tech Stack
 
-- **Kotlin** on Android (minSdk 26 / targetSdk 34, compileSdk 36), single-module Gradle build
+- **Kotlin** on Android (minSdk 26 / targetSdk 36, compileSdk 36), single-module Gradle build
 - **Jetpack Compose + Material 3** — the entire UI, with dynamic color on Android 12+ and a full dark scheme
 - **Health Connect API** — reads seven body-composition record types via changes tokens
 - **Bluetooth LE (GATT)** — the Omron M7 Intelli IT over its proprietary channel ([docs/omron-protocol.md](docs/omron-protocol.md)) and standard Blood Pressure Service monitors ([docs/ble-1810-protocol.md](docs/ble-1810-protocol.md))

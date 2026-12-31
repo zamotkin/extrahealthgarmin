@@ -66,7 +66,9 @@ def track(box):
 
 def text_bold(xy, s, font, fill, stroke=2):
     d.text(xy, s, font=font, fill=fill, stroke_width=stroke, stroke_fill=fill)
-    track(d.textbbox(xy, s, font=font))
+    # stroke_width included: without it the tracked bbox is `stroke` px smaller per
+    # side than the real ink, and the safe-zone gate under-measures (quality review).
+    track(d.textbbox(xy, s, font=font, stroke_width=stroke))
 
 # Version pill
 pill_text = "OPEN SOURCE · NO ADS · NO TRACKING"

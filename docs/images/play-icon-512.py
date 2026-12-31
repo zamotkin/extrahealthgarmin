@@ -85,10 +85,15 @@ def parse(d):
                 poly.extend(flatten_cubic(cur, c1, c2, p1))
                 cur = p1
                 i += 7
-        else:  # Z (stroke of an unclosed fill) — close back to the subpath start
+        elif t == "Z":  # close back to the subpath start
             if poly:
                 poly.append(poly[0])
             i += 1
+        else:
+            # tokenize() only emits M/L/C/Z letters; anything else here means a
+            # parser gap — fail loudly instead of silently mis-rendering geometry
+            # (quality review hardening).
+            raise ValueError(f"unsupported path command: {t!r}")
     if len(poly) > 1:
         polys.append(poly)
     return polys
