@@ -33,20 +33,29 @@ Composables render and forward taps. No DI framework — wiring is manual in `He
 
 Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
 
-- `ui/` — the Compose UI (epic tefal2garmin-app-redesign-v3; `ui/omron` and `res/layout` are gone).
-  `ui/kit/theme/EhgTheme` is the single design-token source (dynamic color on Android 12+, a
-  health-brand fallback palette, full dark scheme); `ui/kit/components` the shared widgets
-  (EhgButton, SectionCard, StatusRow, EmptyState…). `ui/navigation/AppRoot` owns the Scaffold +
-  bottom nav (Home / Measurements / Settings — Measurements renders only while at least one BP
-  source is connected, epic R8) and the app-level Garmin login dialog (`GarminLoginDialog` +
-  `LoginDialogVisibility`), opened over whichever tab is active from the Settings sign-in entry or
-  a LoginRequired pass. `ui/screens/home` — weigh-in status + "Sync now" (backed by `MainViewModel`
-  at `ui/`); `ui/screens/measurements` — the single BP page: one card per connected source
-  ("Read now", autosync toggle, read status) over the day-grouped readings list;
-  `ui/screens/settings` — grouped Connections (sources, destructive reads management) / Garmin
-  Connect / Health Connect (permission launchers, backfill picker, notes) / About (version,
-  diagnostics); `ui/screens/devices` — the add-source flow (type picker → BLE scan/pair or HC
-  grant → save), the source list and the source detail (sync mode, user slot, remove).
+- `ui/` — the Compose UI (epics tefal2garmin-app-redesign-v3 + minimalist-ui-restructure; `ui/omron`
+  and `res/layout` are gone). `ui/kit/theme/EhgTheme` is the single design-token source (dynamic
+  color on Android 12+, a health-brand fallback palette, full dark scheme); `ui/kit/components` the
+  shared widgets (EhgButton with `destructive=`, HeroMetric, InfoNote, DestructiveRow, SectionCard,
+  SectionHeader with `subtle=`, StatusRow, EmptyState…). `ui/common/` is the shared mapper layer
+  (`hcStatusLineUi`/`garminStatusLineUi` returning `StatusLineUi` with a `StatusTone`,
+  `sourceDisplayName`, DateTimeFormat's date/time formatters) that Home and Settings render alike.
+  `ui/navigation/AppRoot` owns the Scaffold + bottom nav (Home / Measurements / Settings —
+  Measurements renders only while at least one BP source is connected, epic R8) and the app-level
+  Garmin login dialog (`GarminLoginDialog` + `LoginDialogVisibility`), opened over whichever tab is
+  active from the Settings sign-in entry or a LoginRequired pass. `ui/screens/home` — the data-first
+  dashboard: the last weigh-in as a bare `HeroMetric` (tabular figures, the read-only
+  `MainUiState.lastWeighIn` projection of `HealthSyncFacade.lastWeighIn`), one quiet status line
+  (ok nearly invisible, problems loud, via the shared mappers), a transient ~9 s upload outcome
+  (pure UI state) and "Sync now" (backed by `MainViewModel` at `ui/`); `ui/screens/measurements` —
+  the single BP page: one slim card per connected source (name, last-reading hero, "Read now",
+  transient read status) over the compact day-grouped readings list; `ui/screens/settings` —
+  exactly four groups: Connections (source rows inline + "Add source"), Garmin Connect,
+  Health Connect (permission launchers, backfill picker, bp/hydration notes as collapsible
+  InfoNotes whose tap-to-allow stays visible while ungranted) and About (version, diagnostics
+  behind a collapsed InfoNote); `ui/screens/devices` — the add-source flow (type picker → BLE
+  scan/pair or HC grant → save) and the source detail (sync mode, user slot, autosync toggle,
+  "Stored readings" deletes, remove) — the separate source-list screen is gone.
 - `devices/` — the vendor-neutral BP-source seam (epic R2: adding a source type = driver/adapter +
   one registration, no core surgery). `api/` holds the contracts (`BpSource` — never-throwing
   `read`, `BpSourceType` with Ble/Singleton shapes, `SourceCapabilities`, `SourceReadResult`
@@ -129,15 +138,19 @@ database in `omron/data/`.
    permission-usage rationale deep link opens the app-level privacy dialog.
 2. Weigh-ins: "Sync now" (Home) runs `HealthSyncFacade.sync()` directly so the UI gets instant
    `MainUiState` updates; the background worker runs the identical pass without touching UI state.
-   The backfill picker lives in Settings → Health Connect.
+   Home's hero is the read-only `HealthSyncFacade.lastWeighIn()` projection
+   (`MainUiState.lastWeighIn`), refreshed after every status refresh and sync pass. The backfill
+   picker lives in Settings → Health Connect.
 3. Garmin auth: with no valid token the flow surfaces `LoginRequired` and the app-level login
    dialog (`GarminAuthClient`, email + password + MFA — `ui/navigation`) runs before the next
    attempt; token refresh is automatic thereafter. Sign-out (Settings → Garmin Connect) clears
    only the tokens — a concurrently finishing upload pass cannot resurrect the session.
-4. Blood pressure: Settings → Connections → Add source runs the guided flow (scan → pair → save,
-   or the Health Connect grant). The Measurements tab reads each source via
-   `SourceReadUseCase.read` ("Read now") and, when that source's autosync is on, uploads its slot
-   right after a successful read (`BpSyncCoordinator`). There is no background BP work.
+4. Blood pressure: Settings → Connections lists the connected sources inline (each row opens its
+   detail — sync mode, user slot, autosync, "Stored readings" deletes, remove) and "Add source"
+   runs the guided flow (scan → pair → save, or the Health Connect grant). The Measurements tab
+   reads each source via `SourceReadUseCase.read` ("Read now") and, when that source's autosync is
+   on, uploads its slot right after a successful read (`BpSyncCoordinator`). There is no
+   background BP work.
 5. Failed records are never journaled — they stay retriable and ride with the next sync pass;
    a failed BP read advances no anchor.
 
