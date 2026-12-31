@@ -17,9 +17,10 @@ import com.zamotkin.extrahealthgarmin.ui.UploadSummary
  * The shared upload/sync outcome line (task
  * tefal2garmin-app-redesign-v3-xlg.7): resolves an [UploadSummary]'s
  * template with its arguments and appends the failure detail as a second,
- * quieter line. Home renders it centered inside its status card; the
- * Settings Garmin group renders it start-aligned as "last upload". Purely
- * presentational — the mapping onto [UploadSummary] lives in the UI state.
+ * quieter line. Home renders it centered as its transient sync outcome
+ * (epic minimalist-ui-restructure); Settings' Garmin group keeps its own
+ * "last upload" LabeledValue row. Purely presentational — the mapping onto
+ * [UploadSummary] lives in the UI state.
  */
 @Composable
 fun UploadSummaryText(
