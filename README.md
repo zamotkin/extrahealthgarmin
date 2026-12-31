@@ -56,7 +56,7 @@ One activity, one design system: the whole app is Jetpack Compose with Material 
 
 | Home | Settings |
 | :---: | :---: |
-| <img src="docs/screenshots/home.png" width="260" alt="Extra Health Garmin home — the last weigh-in as a large hero metric with fat and BMI, one quiet status line and the Sync now button"> | <img src="docs/screenshots/settings.png" width="260" alt="Extra Health Garmin settings — four groups: Connections with Add source, Garmin Connect, Health Connect and About"> |
+| <img src="docs/screenshots/home.png" width="260" alt="Extra Health Garmin home — the last weigh-in as a large hero metric with fat and BMI when present, one quiet status line and the Sync now button"> | <img src="docs/screenshots/settings.png" width="260" alt="Extra Health Garmin settings — four groups: Connections with Add source, Garmin Connect, Health Connect and About"> |
 
 *Home — the data-first dashboard: last weigh-in hero, one quiet status line, one Sync now action.*
 
@@ -66,7 +66,7 @@ The add-source flow, captured on a real phone with an Omron M7 Intelli IT runnin
 
 | Add source — type picker | Add source — BLE scanning |
 | :---: | :---: |
-| <img src="docs/images/screenshot-add-source-type-picker.png" width="260" alt="Add blood-pressure source — type picker with Omron M7 Intelli IT, standard BLE blood pressure monitor and Health Connect options"> | <img src="docs/images/screenshot-add-source-ble-scan.png" width="260" alt="Add blood-pressure source — Bluetooth LE scan finding blood-pressure monitors with signal strength"> |
+| <img src="docs/images/screenshot-add-source-type-picker.png" width="260" alt="Add blood-pressure source — type picker with Omron M7 Intelli IT, standard BLE blood pressure monitor and Health Connect options"> | <img src="docs/images/screenshot-add-source-ble-scan.png" width="260" alt="Add blood-pressure source — Bluetooth LE scan for blood-pressure monitors with a stop control"> |
 
 ## 🚀 Quick Start — install, link Garmin Connect, connect a monitor, sync
 
