@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -22,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -33,11 +30,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zamotkin.extrahealthgarmin.R
 import com.zamotkin.extrahealthgarmin.devices.api.SyncMode
 import com.zamotkin.extrahealthgarmin.devices.api.UserAttribution
+import com.zamotkin.extrahealthgarmin.ui.common.formatDate
+import com.zamotkin.extrahealthgarmin.ui.common.sourceDisplayName
+import com.zamotkin.extrahealthgarmin.ui.kit.components.EhgButton
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EmptyState
 import com.zamotkin.extrahealthgarmin.ui.kit.components.LabeledValue
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionCard
-import java.text.DateFormat
-import java.util.Date
 
 /**
  * One connected source (task tefal2garmin-app-redesign-v3-xlg.3): the
@@ -68,10 +66,9 @@ fun SourceDetailScreen(
 
     val title = when {
         source == null -> stringResource(R.string.source_detail_title)
-        source.address == null ->
-            // Singleton sources: the type's display name is the source name.
-            type?.let { stringResource(it.displayNameRes) } ?: source.name
-        else -> source.name
+        // The shared sources-list naming rule: the device name for BLE
+        // sources, the type's display name for singletons.
+        else -> sourceDisplayName(source.address, source.name, type?.displayNameRes)
     }
 
     Column(
@@ -134,7 +131,7 @@ fun SourceDetailScreen(
                 }
                 LabeledValue(
                     label = stringResource(R.string.source_detail_connected),
-                    value = remember(source.createdAt) { formatDate(source.createdAt) },
+                    value = formatDate(source.createdAt),
                 )
             }
             // Sync mode (task xlg.5): the segmented History/Current control
@@ -193,16 +190,12 @@ fun SourceDetailScreen(
                 SyncModeSection.None -> Unit
             }
             Spacer(modifier = Modifier.height(24.dp))
-            Button(
+            EhgButton(
+                text = stringResource(R.string.source_remove),
                 onClick = { confirmRemove = true },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                ),
+                destructive = true,
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(text = stringResource(R.string.source_remove))
-            }
+            )
         }
     }
 
@@ -227,10 +220,6 @@ fun SourceDetailScreen(
         )
     }
 }
-
-/** Epoch millis -> a medium localized date (screen-only formatting). */
-private fun formatDate(epochMs: Long): String =
-    DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(epochMs))
 
 /** Mode -> its short label: the segmented row's option / the detail value. */
 private fun SyncMode.labelRes(): Int = when (this) {

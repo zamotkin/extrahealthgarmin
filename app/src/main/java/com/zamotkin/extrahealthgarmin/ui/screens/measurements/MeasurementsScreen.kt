@@ -21,7 +21,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -30,17 +29,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.zamotkin.extrahealthgarmin.R
-import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSource
+import com.zamotkin.extrahealthgarmin.ui.common.formatDateFromEpochDay
+import com.zamotkin.extrahealthgarmin.ui.common.formatDateTimeSec
+import com.zamotkin.extrahealthgarmin.ui.common.formatTimeSec
+import com.zamotkin.extrahealthgarmin.ui.common.sourceDisplayName
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EhgButton
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EmptyState
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionCard
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionHeader
-import java.text.DateFormat
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
-import java.util.Date
-import java.util.Locale
 
 /**
  * The Measurements page (task tefal2garmin-app-redesign-v3-xlg.6, epic R6):
@@ -122,7 +118,11 @@ fun MeasurementsScreen(
 
                     is MeasurementsEntry.Reading -> ReadingRow(
                         entry = entry,
-                        sourceLabel = sourceLabel(entry.source, viewModel),
+                        sourceLabel = sourceDisplayName(
+                            entry.source.address,
+                            entry.source.name,
+                            viewModel.typeOf(entry.source.sourceTypeId)?.displayNameRes,
+                        ),
                     )
                 }
             }
@@ -150,7 +150,7 @@ private fun SourceCard(card: SourceCardState, viewModel: MeasurementsViewModel) 
     val type = viewModel.typeOf(source.sourceTypeId)
     SectionCard(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = sourceLabel(source, viewModel),
+            text = sourceDisplayName(source.address, source.name, type?.displayNameRes),
             style = MaterialTheme.typography.titleMedium,
         )
         type?.let {
@@ -162,9 +162,9 @@ private fun SourceCard(card: SourceCardState, viewModel: MeasurementsViewModel) 
         }
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = source.lastReadAnchor?.let { anchor ->
-                stringResource(R.string.measurement_source_last_reading, formatDateTime(anchor))
-            } ?: stringResource(R.string.measurement_source_never_read),
+            text = formatDateTimeSec(source.lastReadAnchor)
+                ?.let { stringResource(R.string.measurement_source_last_reading, it) }
+                ?: stringResource(R.string.measurement_source_never_read),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -285,7 +285,7 @@ private fun ReadingRow(entry: MeasurementsEntry.Reading, sourceLabel: String) {
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = formatTime(reading.timestampEpochSec) + "  ·  " + sourceLabel,
+                text = formatTimeSec(reading.timestampEpochSec) + "  ·  " + sourceLabel,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -346,45 +346,11 @@ private fun SyncStateBadge(synced: Boolean) {
 
 @Composable
 private fun DayHeaderText(epochDay: Long) {
-    val formatter = remember {
-        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
-            .withLocale(Locale.getDefault())
-    }
     Text(
-        text = remember(epochDay) { LocalDate.ofEpochDay(epochDay).format(formatter) },
+        text = formatDateFromEpochDay(epochDay),
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
     )
-}
-
-/**
- * The user-visible name of a source: BLE sources are named after their
- * device; singleton sources (Health Connect) take the type's display name
- * - the same resolution as the source detail screen.
- */
-@Composable
-private fun sourceLabel(source: ConnectedSource, viewModel: MeasurementsViewModel): String =
-    when {
-        source.address != null -> source.name
-        else -> viewModel.typeOf(source.sourceTypeId)
-            ?.let { type -> stringResource(type.displayNameRes) }
-            ?: source.name
-    }
-
-@Composable
-private fun formatDateTime(timestampEpochSec: Long): String {
-    val formatter = remember {
-        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.getDefault())
-    }
-    return remember(timestampEpochSec) { formatter.format(Date(timestampEpochSec * 1000L)) }
-}
-
-@Composable
-private fun formatTime(timestampEpochSec: Long): String {
-    val formatter = remember {
-        DateFormat.getTimeInstance(DateFormat.SHORT, Locale.getDefault())
-    }
-    return remember(timestampEpochSec) { formatter.format(Date(timestampEpochSec * 1000L)) }
 }
 
 /** Stable LazyColumn key of one entry: the row's unique (source, timestamp, slot). */

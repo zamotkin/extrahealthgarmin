@@ -26,6 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zamotkin.extrahealthgarmin.R
+import com.zamotkin.extrahealthgarmin.ui.common.sourceDisplayName
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EhgButton
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EmptyState
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionCard
@@ -75,14 +76,10 @@ fun SourceListScreen(
                 sources.forEach { source ->
                     val type = viewModel.typeOf(source.sourceTypeId)
                     StatusRow(
-                        // Singleton sources have no device name (their
-                        // stored name is the type id) - render the type's
-                        // display name instead.
-                        label = if (source.address == null) {
-                            type?.let { stringResource(it.displayNameRes) } ?: source.name
-                        } else {
-                            source.name
-                        },
+                        // The shared sources-list naming rule: the device
+                        // name for BLE sources, the type's display name for
+                        // singletons.
+                        label = sourceDisplayName(source.address, source.name, type?.displayNameRes),
                         value = type?.let { stringResource(it.displayNameRes) },
                         onClick = { onOpenSource(source.id) },
                     )

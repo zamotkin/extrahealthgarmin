@@ -18,10 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -32,12 +28,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
@@ -50,15 +44,18 @@ import com.zamotkin.extrahealthgarmin.BuildConfig
 import com.zamotkin.extrahealthgarmin.R
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSource
 import com.zamotkin.extrahealthgarmin.ui.MainViewModel
+import com.zamotkin.extrahealthgarmin.ui.common.formatDateTime
+import com.zamotkin.extrahealthgarmin.ui.common.formatDateTimeSec
+import com.zamotkin.extrahealthgarmin.ui.common.garminStatusLineUi
+import com.zamotkin.extrahealthgarmin.ui.common.hcStatusLineUi
+import com.zamotkin.extrahealthgarmin.ui.common.sourceDisplayName
+import com.zamotkin.extrahealthgarmin.ui.kit.components.DestructiveRow
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EhgButton
 import com.zamotkin.extrahealthgarmin.ui.kit.components.LabeledValue
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionCard
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionHeader
 import com.zamotkin.extrahealthgarmin.ui.kit.components.StatusRow
-import java.text.DateFormat
 import java.time.Duration
-import java.util.Date
-import java.util.Locale
 
 /** The app's public source repository — the About group's link target. */
 private const val SOURCE_URL = "https://github.com/zamotkin/extrahealthgarmin"
@@ -264,7 +261,7 @@ private fun ConnectionsGroup(
     onDeleteAll: () -> Unit,
 ) {
     val state = connections ?: ConnectionsGroupState(emptyList(), emptyList(), null)
-    GroupHeader(text = stringResource(R.string.settings_connections_title))
+    SectionHeader(text = stringResource(R.string.settings_connections_title), subtle = true)
     Spacer(modifier = Modifier.height(8.dp))
     SectionCard(modifier = Modifier.fillMaxWidth()) {
         if (state.sources.isEmpty()) {
@@ -331,7 +328,7 @@ private fun ConnectionsGroup(
     }
 }
 
-/** One connected source, named by the sources-list rule: device name for BLE sources, the type's display name otherwise. */
+/** One connected source, named by the shared sources-list rule ([sourceDisplayName]). */
 @Composable
 private fun SourceRow(
     viewModel: SettingsViewModel,
@@ -340,27 +337,9 @@ private fun SourceRow(
 ) {
     val type = viewModel.typeOf(source.sourceTypeId)
     StatusRow(
-        label = if (source.address == null) {
-            type?.let { stringResource(it.displayNameRes) } ?: source.name
-        } else {
-            source.name
-        },
+        label = sourceDisplayName(source.address, source.name, type?.displayNameRes),
         value = type?.let { stringResource(it.displayNameRes) },
         onClick = onClick,
-    )
-}
-
-/** One error-colored destructive row. */
-@Composable
-private fun DestructiveRow(text: String, onClick: () -> Unit) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.error,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
     )
 }
 
@@ -376,15 +355,13 @@ private fun GarminGroup(
     onTriggerAuthSpike: () -> Unit,
 ) {
     val state = garmin ?: GarminGroupState(signedIn = false, lastUpload = null)
-    GroupHeader(text = stringResource(R.string.settings_garmin_title))
+    SectionHeader(text = stringResource(R.string.settings_garmin_title), subtle = true)
     Spacer(modifier = Modifier.height(8.dp))
     SectionCard(modifier = Modifier.fillMaxWidth()) {
+        val status = garminStatusLineUi(state.signedIn)
         StatusRow(
-            label = stringResource(
-                if (state.signedIn) R.string.garmin_connected
-                else R.string.garmin_not_connected
-            ),
-            leadingIcon = if (state.signedIn) Icons.Filled.CheckCircle else Icons.Filled.Warning,
+            label = stringResource(status.labelRes),
+            leadingIcon = status.icon,
             // Debug builds keep the live Garmin auth spike reachable - the
             // long-press of the old Home status line, relocated with the
             // service entries (R7).
@@ -435,7 +412,7 @@ private fun HealthConnectGroup(
     onBackfill: () -> Unit,
     onOptionalPermission: () -> Unit,
 ) {
-    GroupHeader(text = stringResource(R.string.settings_hc_title))
+    SectionHeader(text = stringResource(R.string.settings_hc_title), subtle = true)
     Spacer(modifier = Modifier.height(8.dp))
     SectionCard(modifier = Modifier.fillMaxWidth()) {
         HcStatusRow(hc = hc)
@@ -495,14 +472,7 @@ private fun HealthConnectGroup(
  */
 @Composable
 private fun HcStatusRow(hc: HcGroupState) {
-    data class HcStatus(val labelRes: Int, val icon: ImageVector)
-
-    val status = when {
-        hc.checking -> HcStatus(R.string.hc_status_checking, Icons.Filled.Refresh)
-        !hc.available -> HcStatus(R.string.hc_status_unavailable, Icons.Filled.Warning)
-        !hc.granted -> HcStatus(R.string.hc_status_needs_permission, Icons.Filled.Warning)
-        else -> HcStatus(R.string.hc_status_ready, Icons.Filled.CheckCircle)
-    }
+    val status = hcStatusLineUi(checking = hc.checking, available = hc.available, granted = hc.granted)
     StatusRow(
         label = stringResource(status.labelRes),
         leadingIcon = status.icon,
@@ -571,7 +541,7 @@ private fun OptionalPermissionNote(
 private fun AboutGroup(viewModel: SettingsViewModel, about: AboutGroupState?) {
     val context = LocalContext.current
     val state = about ?: AboutGroupState("", 0, 0, null, emptyList())
-    GroupHeader(text = stringResource(R.string.settings_about_title))
+    SectionHeader(text = stringResource(R.string.settings_about_title), subtle = true)
     Spacer(modifier = Modifier.height(8.dp))
     SectionCard(modifier = Modifier.fillMaxWidth()) {
         LabeledValue(
@@ -604,8 +574,7 @@ private fun AboutGroup(viewModel: SettingsViewModel, about: AboutGroupState?) {
         Spacer(modifier = Modifier.height(12.dp))
         LabeledValue(
             label = stringResource(R.string.settings_diag_last_weighin_sync),
-            value = state.lastWeighInSyncEpochMs
-                ?.let { formatDateTime(it) }
+            value = formatDateTime(state.lastWeighInSyncEpochMs)
                 ?: stringResource(R.string.hc_never_synced),
         )
         state.readAnchors.forEach { anchor ->
@@ -615,38 +584,25 @@ private fun AboutGroup(viewModel: SettingsViewModel, about: AboutGroupState?) {
                     R.string.settings_diag_last_read,
                     anchorDisplayName(viewModel, anchor),
                 ),
-                value = anchor.anchorEpochSec
-                    ?.let { formatDateTime(it * 1000L) }
+                value = formatDateTimeSec(anchor.anchorEpochSec)
                     ?: stringResource(R.string.hc_never_synced),
             )
         }
     }
 }
 
-/** The anchor row's source name — the sources-list naming rule. */
+/** The anchor row's source name — the shared sources-list rule ([sourceDisplayName]). */
 @Composable
-private fun anchorDisplayName(viewModel: SettingsViewModel, anchor: SourceReadAnchor): String {
-    val type = viewModel.typeOf(anchor.sourceTypeId)
-    return if (anchor.address == null) {
-        type?.let { stringResource(it.displayNameRes) } ?: anchor.name
-    } else {
-        anchor.name
-    }
-}
+private fun anchorDisplayName(viewModel: SettingsViewModel, anchor: SourceReadAnchor): String =
+    sourceDisplayName(
+        anchor.address,
+        anchor.name,
+        viewModel.typeOf(anchor.sourceTypeId)?.displayNameRes,
+    )
 
 // --------------------------------------------------------------------- //
 //  Shared bits                                                          //
 // --------------------------------------------------------------------- //
-
-/** Group title within the Settings screen (the Connections style of task xlg.3). */
-@Composable
-private fun GroupHeader(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
 
 /**
  * Backfill window picker (relocated from Home - it belongs with the
@@ -722,11 +678,3 @@ private fun openHealthConnectInPlayStore(context: Context) {
     }
 }
 
-/** Epoch millis -> a short localized date-time (screen-only formatting). */
-@Composable
-private fun formatDateTime(epochMs: Long): String {
-    val formatter = remember {
-        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.getDefault())
-    }
-    return remember(epochMs) { formatter.format(Date(epochMs)) }
-}

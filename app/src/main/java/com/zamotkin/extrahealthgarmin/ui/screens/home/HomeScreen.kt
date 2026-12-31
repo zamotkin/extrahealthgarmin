@@ -8,19 +8,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -30,15 +24,15 @@ import com.zamotkin.extrahealthgarmin.R
 import com.zamotkin.extrahealthgarmin.ui.GarminUploadStatus
 import com.zamotkin.extrahealthgarmin.ui.MainUiState
 import com.zamotkin.extrahealthgarmin.ui.MainViewModel
+import com.zamotkin.extrahealthgarmin.ui.common.formatDateTime
+import com.zamotkin.extrahealthgarmin.ui.common.garminStatusLineUi
+import com.zamotkin.extrahealthgarmin.ui.common.hcStatusLineUi
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EhgButton
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionCard
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionHeader
 import com.zamotkin.extrahealthgarmin.ui.kit.components.StatusRow
 import com.zamotkin.extrahealthgarmin.ui.kit.components.UploadSummaryText
 import com.zamotkin.extrahealthgarmin.ui.uploadSummary
-import java.text.DateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Home tab (redesign v3; slimmed to weigh-in essentials by task
@@ -50,7 +44,10 @@ import java.util.Locale
  * grant, manage-access link, permission notes and the backfill picker
  * (Settings → Health Connect). The status rows are deliberately NOT
  * tappable — the screen exposes no action except Sync now. All logic stays
- * in [MainViewModel]; this file only renders [MainUiState].
+ * in [MainViewModel]; this file only renders [MainUiState]. The status
+ * presentations come from the shared mappers (task
+ * tefal2garmin-ui-shared-rendering-layer-ucq, epic
+ * minimalist-ui-restructure) — the same mapping Settings renders.
  *
  * [hcSyncError] is deliberately not rendered (as before); [uploadStatus]
  * keeps the existing overloaded Garmin-upload/HC-sync mapping via
@@ -100,34 +97,34 @@ fun HomeScreen(
 
 /**
  * Health Connect status line: checking / missing-or-outdated / needs
- * permissions / connected. Pure status — the install/grant actions live in
- * the Settings Health Connect group (R7: no actions on Home).
+ * permissions / connected — the shared [hcStatusLineUi] mapping (Settings'
+ * Health Connect group renders the same presentation). Pure status — the
+ * install/grant actions live in the Settings Health Connect group (R7: no
+ * actions on Home).
  */
 @Composable
 private fun HcStatusLine(s: MainUiState) {
-    data class HcStatus(val labelRes: Int, val icon: ImageVector)
-
-    val status = when {
-        s.hcAvailable == null -> HcStatus(R.string.hc_status_checking, Icons.Filled.Refresh)
-        !s.hcAvailable -> HcStatus(R.string.hc_status_unavailable, Icons.Filled.Warning)
-        !s.hcPermissionsGranted ->
-            HcStatus(R.string.hc_status_needs_permission, Icons.Filled.Warning)
-        else -> HcStatus(R.string.hc_status_ready, Icons.Filled.CheckCircle)
-    }
+    val status = hcStatusLineUi(
+        checking = s.hcAvailable == null,
+        available = s.hcAvailable == true,
+        granted = s.hcPermissionsGranted,
+    )
     StatusRow(
         label = stringResource(status.labelRes),
         leadingIcon = status.icon,
     )
 }
 
-/** Garmin account status line: connected / not signed in (actions live in Settings). */
+/**
+ * Garmin account status line: connected / not signed in (actions live in
+ * Settings) — the shared [garminStatusLineUi] mapping.
+ */
 @Composable
 private fun GarminStatusLine(s: MainUiState) {
+    val status = garminStatusLineUi(s.garminConnected)
     StatusRow(
-        label = stringResource(
-            if (s.garminConnected) R.string.garmin_connected else R.string.garmin_not_connected
-        ),
-        leadingIcon = if (s.garminConnected) Icons.Filled.CheckCircle else Icons.Filled.Warning,
+        label = stringResource(status.labelRes),
+        leadingIcon = status.icon,
     )
 }
 
@@ -157,11 +154,9 @@ private fun UploadStatusSection(s: MainUiState) {
 private fun LastSyncLine(s: MainUiState) {
     val text = buildString {
         append(
-            if (s.hcLastSyncEpochMs != null) {
-                stringResource(R.string.hc_last_sync, formatDateTime(s.hcLastSyncEpochMs))
-            } else {
-                stringResource(R.string.hc_never_synced)
-            }
+            formatDateTime(s.hcLastSyncEpochMs)
+                ?.let { stringResource(R.string.hc_last_sync, it) }
+                ?: stringResource(R.string.hc_never_synced)
         )
         if (s.hcPendingCount > 0) {
             append('\n')
@@ -175,12 +170,4 @@ private fun LastSyncLine(s: MainUiState) {
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),
     )
-}
-
-@Composable
-private fun formatDateTime(epochMs: Long): String {
-    val formatter = remember {
-        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.getDefault())
-    }
-    return remember(epochMs) { formatter.format(Date(epochMs)) }
 }
