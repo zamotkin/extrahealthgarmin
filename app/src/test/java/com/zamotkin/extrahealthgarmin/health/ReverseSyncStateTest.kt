@@ -9,6 +9,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.time.LocalDate
+import java.util.Collections
 
 /**
  * [ReverseSyncState] switches and [FileReverseSyncStateStore] persistence —
@@ -137,5 +138,43 @@ class ReverseSyncStateTest {
         val loaded = newStore().load()
         assertEquals(mapOf(ReverseMetric.RESPIRATION to day), loaded.anchors)
         assertNull(loaded.lastPassEpochMs)
+    }
+
+    /**
+     * Catches a read-modify-write that releases the lock between its load and
+     * its save: two updates of different fields would overwrite each other
+     * and one of them would be lost. Both threads share one store instance,
+     * as the wiring's memoized store does.
+     */
+    @Test
+    fun `file_store_update_holds_the_lock_across_load_and_save`() {
+        val store = newStore("update-race.json")
+        store.save(ReverseSyncState(enabled = true, metrics = setOf(ReverseMetric.HRV), lastPassEpochMs = 0L))
+        val rounds = 50
+        val failures = Collections.synchronizedList(mutableListOf<Throwable>())
+        val passTime = Thread {
+            try {
+                repeat(rounds) { store.update { it.copy(lastPassEpochMs = (it.lastPassEpochMs ?: 0L) + 1) } }
+            } catch (t: Throwable) {
+                failures += t
+            }
+        }
+        val journal = Thread {
+            try {
+                repeat(rounds) { n -> store.update { it.withJournaled(ReverseMetric.HRV, listOf(day.minusDays(n.toLong()))) } }
+            } catch (t: Throwable) {
+                failures += t
+            }
+        }
+        passTime.start()
+        journal.start()
+        passTime.join()
+        journal.join()
+
+        assertTrue("a thread died: $failures", failures.isEmpty())
+        val loaded = newStore("update-race.json").load()
+        assertEquals(rounds.toLong(), loaded.lastPassEpochMs)
+        assertEquals((0 until rounds).map { day.minusDays(it.toLong()) }.toSet(), loaded.journal[ReverseMetric.HRV])
+        assertEquals(setOf(ReverseMetric.HRV), loaded.metrics)
     }
 }

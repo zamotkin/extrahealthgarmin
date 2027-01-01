@@ -96,10 +96,10 @@ class ReverseSync(
         ReverseSyncState()
     }
 
-    /** Applies [change] to the stored state and saves it; neither [setEnabled] nor [setMetric] takes the pass mutex. */
+    /** Applies [change] to the stored state in one step and saves it; neither [setEnabled] nor [setMetric] takes the pass mutex. */
     private suspend fun saveSwitches(change: (ReverseSyncState) -> ReverseSyncState) {
         try {
-            store.save(change(store.load()))
+            store.update(change)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -114,19 +114,19 @@ class ReverseSync(
      * records' client ids land on the same Health Connect records.
      */
     private fun resetForBackfill(window: Duration) {
-        val state = store.load()
         val days = window.toDays().coerceIn(1L, BACKFILL_MAX_DAYS)
         val today = clock.instant().atZone(clock.zone).toLocalDate()
         // today - days + 1 + OVERLAP_DAYS: the window then starts exactly `days` back.
         val anchor = today.minusDays(days - 1L - OVERLAP_DAYS)
-        val selected = state.metrics
-        if (selected.isEmpty()) return
-        store.save(
-            state.copy(
+        // A failure here reaches the pass's outer guard: a backfill that could
+        // not reset must be reported, not run as an ordinary pass.
+        store.update { state ->
+            val selected = state.metrics
+            if (selected.isEmpty()) state else state.copy(
                 anchors = state.anchors.filterKeys { it !in selected } + selected.associateWith { anchor },
                 journal = state.journal.filterKeys { it !in selected }
             )
-        )
+        }
     }
 
     /** Runs [block]; an exception escaping it (other than cancellation) makes every selected metric retryable. */
@@ -486,22 +486,23 @@ class ReverseSync(
             due.forEach { handled(it, date, listOf(date), 0) }
 
         /**
-         * Saves the pass's state. The switches are re-read and carried over:
-         * [setEnabled] and [setMetric] do not take the pass mutex, and a
-         * change made during the pass must survive its saves so the next
-         * pass reads it.
+         * Saves the fields the pass owns — anchors, journal, stats and the
+         * pass time — onto the state as it is stored right now. [setEnabled]
+         * and [setMetric] do not take the pass mutex and own the switches,
+         * so a change made during the pass lands through the store's own
+         * update and is never overwritten with the switches this pass loaded.
          */
         private fun persist() {
-            val switches = try {
-                store.load()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null
-            }
-            val toSave = switches?.let { state.copy(enabled = it.enabled, metrics = it.metrics) } ?: state
+            val pass = state
             try {
-                store.save(toSave)
+                store.update { current ->
+                    current.copy(
+                        anchors = pass.anchors,
+                        journal = pass.journal,
+                        stats = pass.stats,
+                        lastPassEpochMs = pass.lastPassEpochMs
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

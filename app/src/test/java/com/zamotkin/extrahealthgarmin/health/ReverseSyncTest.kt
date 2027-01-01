@@ -16,7 +16,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -36,6 +39,9 @@ import java.time.format.DateTimeFormatter
  * Every value below is synthetic.
  */
 class ReverseSyncTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
 
     private val utc: ZoneId = ZoneOffset.UTC
     private var today: LocalDate = LocalDate.of(2026, 3, 10)
@@ -1002,7 +1008,11 @@ class ReverseSyncTest {
         assertEquals(setOf(ReverseMetric.HRV), sync.status().metrics)
     }
 
-    /** Catches a pass saving its stale copy of the switches over a change the user made while it ran. */
+    /**
+     * Catches a pass saving its stale copy of the switches over a change the
+     * user made while it ran, or the switches being read and written back in
+     * two separate lock steps. Runs on the real file store, as production does.
+     */
     @Test
     fun `a_switch_changed_during_a_pass_survives_its_saves`() = runTest {
         val rig = Rig()
@@ -1012,16 +1022,19 @@ class ReverseSyncTest {
             if (path.endsWith(today.toString())) sync.setEnabled(false)
             WellnessReply.Ok(nightBody(dateOf(path)))
         }
-        sync = ReverseSync(rig.remote, rig.sink, rig.store, clock(), pause = {})
+        val file = File(tmp.root, "reverse-sync-state.json")
+        sync = ReverseSync(rig.remote, rig.sink, FileReverseSyncStateStore(file), clock(), pause = {})
         sync.setMetric(ReverseMetric.SPO2, true)
 
         val result = sync.sync()
 
         assertEquals(ReverseMetricStatus.OK, result.outcomes.getValue(ReverseMetric.SPO2).status)
         // The pass finished its own work; the two switches made during it are what the next pass reads.
-        assertEquals(today, rig.store.state.anchors[ReverseMetric.SPO2])
-        assertFalse(rig.store.state.enabled)
-        assertEquals(setOf(ReverseMetric.SPO2, ReverseMetric.HRV), rig.store.state.metrics)
+        val saved = FileReverseSyncStateStore(file).load()
+        assertEquals(today, saved.anchors[ReverseMetric.SPO2])
+        assertEquals(dates(today.minusDays(29), today.minusDays(2)).toSet(), saved.journal[ReverseMetric.SPO2])
+        assertFalse(saved.enabled)
+        assertEquals(setOf(ReverseMetric.SPO2, ReverseMetric.HRV), saved.metrics)
     }
 
     /** Catches a Cloudflare page or malformed JSON being reported as a schema change, which nothing would ever fix. */

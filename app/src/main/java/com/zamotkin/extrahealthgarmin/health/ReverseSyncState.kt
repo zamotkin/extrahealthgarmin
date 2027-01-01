@@ -93,10 +93,20 @@ data class ReverseSyncState(
     }
 }
 
-/** Load/save seam for [ReverseSync] — faked in unit tests. */
+/**
+ * Load/save seam for [ReverseSync] — faked in unit tests. [update] is the
+ * way of the engine's saves and of the settings: a read-modify-write of the
+ * whole state, so a writer touches only the fields it owns and leaves the
+ * others as it found them.
+ */
 interface ReverseSyncStateStore {
     fun load(): ReverseSyncState
     fun save(state: ReverseSyncState)
+
+    /** [transform] applied to the stored state and saved back. */
+    fun update(transform: (ReverseSyncState) -> ReverseSyncState) {
+        save(transform(load()))
+    }
 }
 
 /**
@@ -149,6 +159,18 @@ class FileReverseSyncStateStore(private val file: File) : ReverseSyncStateStore 
             } catch (e: IOException) {
                 Log.e(TAG, "Failed to persist the reverse sync state to ${file.name}")
             }
+        }
+    }
+
+    /**
+     * Under the store's lock across the read and the write: the engine's
+     * per-date saves and the settings both come through here, and a switch
+     * change made between a pass's load and its save must land, not be
+     * overwritten with the switches the pass loaded.
+     */
+    override fun update(transform: (ReverseSyncState) -> ReverseSyncState) {
+        synchronized(lock) {
+            save(transform(load()))
         }
     }
 
