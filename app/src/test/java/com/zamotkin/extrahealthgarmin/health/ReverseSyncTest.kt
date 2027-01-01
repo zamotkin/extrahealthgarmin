@@ -73,6 +73,12 @@ class ReverseSyncTest {
         var refuseAll = false
         /** When set, only records with one of these ids are refused. */
         var refuseIds: Set<String> = emptySet()
+        /** When set, every record whose id starts with it is refused. */
+        var refusePrefix: String? = null
+        /** Records with one of these ids make the sink throw [insertException] instead of answering. */
+        var throwOnIds: Set<String> = emptySet()
+        var throwOnPrefix: String? = null
+        var insertException: Exception = SecurityException("denied")
         val inserts = mutableListOf<List<Record>>()
 
         override suspend fun grantedWritePermissions(): Set<String> {
@@ -84,15 +90,26 @@ class ReverseSyncTest {
 
         override suspend fun insert(records: List<Record>): Boolean {
             inserts += records
+            val ids = records.mapNotNull { it.metadata.clientRecordId }
+            if (ids.any { it in throwOnIds || throwOnPrefix?.let { p -> it.startsWith(p) } == true }) throw insertException
             if (refuseAll) return false
-            return records.none { it.metadata.clientRecordId in refuseIds }
+            return ids.none { it in refuseIds || refusePrefix?.let { p -> it.startsWith(p) } == true }
         }
     }
 
     private class MemoryStore : ReverseSyncStateStore {
         var state = ReverseSyncState()
         var saves = 0
-        override fun load(): ReverseSyncState = state
+        /** How many upcoming loads throw [loadException] instead of answering. */
+        var loadFailures = 0
+        var loadException: Exception = IllegalStateException("store down")
+        override fun load(): ReverseSyncState {
+            if (loadFailures > 0) {
+                loadFailures--
+                throw loadException
+            }
+            return state
+        }
         override fun save(state: ReverseSyncState) {
             saves++
             this.state = state
@@ -1056,5 +1073,132 @@ class ReverseSyncTest {
         assertEquals(ReverseMetricOutcome(ReverseMetricStatus.OK, written = 32), next.outcomes.getValue(ReverseMetric.HRV))
         assertEquals(60, (rig.store.state.journal.getValue(ReverseMetric.HRV) + setOf(today.minusDays(1), today)).size)
         assertEquals(today, rig.store.state.anchors[ReverseMetric.HRV])
+    }
+
+    // ------------------------------------------------------------------ //
+    //  One metric's refusal against the others, a throwing sink           //
+    // ------------------------------------------------------------------ //
+
+    /**
+     * Catches a refused insert ending the date for every metric sharing it,
+     * or journaling them all together: respiration would stop at SpO2's
+     * refusal, or SpO2 would be journaled past it.
+     */
+    @Test
+    fun `a_refused_insert_of_one_sleep_metric_leaves_the_others_of_that_date_untouched`() = runTest {
+        val rig = Rig().apply { answersNights() }
+        val refusedFrom = today.minusDays(10)
+        // Every SpO2 record from that night on is refused; respiration's never are.
+        rig.sink.refuseIds = dates(refusedFrom, today).map { id(ReverseMetric.SPO2, it) }.toSet()
+        val selected = setOf(ReverseMetric.SPO2, ReverseMetric.RESPIRATION)
+        val result = engine(rig, selected).sync()
+
+        // The walk went on to today: respiration was written and journaled on every date, the refused one included.
+        assertEquals(30, rig.remote.paths.size)
+        assertEquals(GarminWellnessPaths.sleepNight(today), rig.remote.paths.last())
+        assertEquals(ReverseMetricOutcome(ReverseMetricStatus.OK, written = 30), result.outcomes.getValue(ReverseMetric.RESPIRATION))
+        assertEquals(30, rig.ids(ReverseMetric.RESPIRATION).size)
+        assertEquals(today, rig.store.state.anchors[ReverseMetric.RESPIRATION])
+        assertEquals(dates(today.minusDays(29), today.minusDays(2)).toSet(), rig.store.state.journal[ReverseMetric.RESPIRATION])
+
+        // SpO2 stopped at its first refused night: the anchor names the night before it, nothing later is journaled.
+        assertEquals(ReverseMetricOutcome(ReverseMetricStatus.WRITE_FAILED, written = 19), result.outcomes.getValue(ReverseMetric.SPO2))
+        // The nineteenth night before it were written; the last record handed over is the refused one.
+        assertEquals(19, rig.ids(ReverseMetric.SPO2).dropLast(1).size)
+        assertEquals(id(ReverseMetric.SPO2, refusedFrom), rig.ids(ReverseMetric.SPO2).last())
+        assertEquals(today.minusDays(11), rig.store.state.anchors[ReverseMetric.SPO2])
+        assertEquals(dates(today.minusDays(29), today.minusDays(11)).toSet(), rig.store.state.journal[ReverseMetric.SPO2])
+        assertEquals(19L, rig.store.state.stats.getValue(ReverseMetric.SPO2).writtenTotal)
+        assertEquals(30L, rig.store.state.stats.getValue(ReverseMetric.RESPIRATION).writtenTotal)
+    }
+
+    /** The range-metric twin: a refused VO2 max chunk must not touch HRV's outcome, anchor or journal. */
+    @Test
+    fun `a_refused_vo2_chunk_leaves_hrv_untouched`() = runTest {
+        val rig = Rig()
+        rig.remote.script = { path ->
+            val (from, to) = rangeOf(path)
+            if (path.startsWith("/hrv-service")) WellnessReply.Ok(hrvBody(*(dates(from, to).map { it to 40.0 }.toTypedArray())))
+            else WellnessReply.Ok(vo2Body(*dates(from, to).map { vo2Element(it, 40.0, 38.0) }.toTypedArray()))
+        }
+        rig.sink.refusePrefix = ReverseMetric.VO2_MAX.idPrefix
+        val result = engine(rig, setOf(ReverseMetric.HRV, ReverseMetric.VO2_MAX)).sync()
+
+        assertEquals(ReverseMetricOutcome(ReverseMetricStatus.OK, written = 30), result.outcomes.getValue(ReverseMetric.HRV))
+        assertEquals(30, rig.ids(ReverseMetric.HRV).size)
+        assertEquals(today, rig.store.state.anchors[ReverseMetric.HRV])
+        assertEquals(dates(today.minusDays(29), today.minusDays(2)).toSet(), rig.store.state.journal[ReverseMetric.HRV])
+        assertEquals(ReverseMetricOutcome(ReverseMetricStatus.WRITE_FAILED), result.outcomes.getValue(ReverseMetric.VO2_MAX))
+        assertNull(rig.store.state.anchors[ReverseMetric.VO2_MAX])
+        assertTrue(rig.store.state.journal[ReverseMetric.VO2_MAX].orEmpty().isEmpty())
+        // HRV ran first and whole; VO2 max stopped at its first chunk.
+        assertEquals(3, rig.remote.paths.size)
+        assertEquals("WRITE_FAILED", rig.store.state.stats.getValue(ReverseMetric.VO2_MAX).lastError)
+        assertNull(rig.store.state.stats.getValue(ReverseMetric.HRV).lastError)
+    }
+
+    /** Catches a sink that throws (instead of answering false) crashing the pass, or moving the anchor past the night. */
+    @Test
+    fun `a_throwing_sink_is_a_write_failure_and_keeps_the_anchor`() = runTest {
+        val rig = Rig().apply { answersNights() }
+        val thrownOn = today.minusDays(10)
+        rig.sink.throwOnIds = setOf(id(ReverseMetric.SPO2, thrownOn))
+        val result = engine(rig, setOf(ReverseMetric.SPO2)).sync()
+
+        assertEquals(ReverseMetricOutcome(ReverseMetricStatus.WRITE_FAILED, written = 19), result.outcomes.getValue(ReverseMetric.SPO2))
+        assertEquals(today.minusDays(11), rig.store.state.anchors[ReverseMetric.SPO2])
+        assertEquals(dates(today.minusDays(29), today.minusDays(11)).toSet(), rig.store.state.journal[ReverseMetric.SPO2])
+        assertFalse(thrownOn in rig.store.state.journal.getValue(ReverseMetric.SPO2))
+        assertEquals(20, rig.remote.paths.size)
+        // Nineteen nights written, then the record the sink threw on.
+        assertEquals(19, rig.ids(ReverseMetric.SPO2).dropLast(1).size)
+        assertEquals(id(ReverseMetric.SPO2, thrownOn), rig.ids(ReverseMetric.SPO2).last())
+        assertEquals("WRITE_FAILED", rig.store.state.stats.getValue(ReverseMetric.SPO2).lastError)
+    }
+
+    /** Catches a cancellation from the sink being folded into a write failure: the caller must see it. */
+    @Test
+    fun `a_cancellation_from_the_sink_is_rethrown`() = runTest {
+        val rig = Rig().apply { answersNights() }
+        rig.sink.insertException = CancellationException("cancelled")
+        rig.sink.throwOnPrefix = ReverseMetric.SPO2.idPrefix
+        val sync = engine(rig, setOf(ReverseMetric.SPO2))
+
+        try {
+            sync.sync()
+            fail("CancellationException must propagate out of sync")
+        } catch (e: CancellationException) {
+            // expected: rethrown, never folded into WRITE_FAILED
+        }
+        // The first night's insert was attempted and nothing was journaled or marked as failed.
+        assertEquals(1, rig.remote.paths.size)
+        assertTrue(rig.store.state.anchors.isEmpty())
+        assertTrue(rig.store.state.stats.isEmpty())
+        assertNull(rig.store.state.lastPassEpochMs)
+    }
+
+    /**
+     * Catches an exception escaping the pass body past every inner guard
+     * (here the state read at the start of the pass) crashing the caller or
+     * leaving a metric unreported. A remote that throws is folded at the
+     * request seam instead - see `remote_exception_is_retryable_not_fatal`.
+     */
+    @Test
+    fun `an_exception_escaping_the_pass_makes_every_metric_retryable`() = runTest {
+        val rig = Rig().apply { answersNights() }
+        val selected = setOf(ReverseMetric.HRV, ReverseMetric.VO2_MAX, ReverseMetric.SPO2)
+        rig.store.state = ReverseSyncState(enabled = true, metrics = selected)
+        rig.store.loadFailures = 1
+        val sync = ReverseSync(rig.remote, rig.sink, rig.store, clock(), pause = {})
+
+        val result = sync.sync()
+
+        assertEquals(
+            selected.associateWith { ReverseMetricOutcome(ReverseMetricStatus.RETRYABLE, detail = "IllegalStateException") },
+            result.outcomes
+        )
+        assertNull(result.passEpochMs)
+        assertTrue(rig.remote.paths.isEmpty())
+        assertTrue(rig.sink.inserts.isEmpty())
     }
 }
