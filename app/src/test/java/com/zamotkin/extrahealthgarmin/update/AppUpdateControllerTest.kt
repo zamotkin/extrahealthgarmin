@@ -796,6 +796,32 @@ class AppUpdateControllerTest {
     }
 
     @Test
+    fun `a_confirmation_for_an_unknown_session_still_blocks_a_second_install`() = runTest {
+        // The process that committed died before the status arrived: neither the
+        // controller nor the installer knows the session.
+        val pending = UpdateTestSupport.release()
+        store.pending = pending
+        environment.canInstall = true
+        val controller = controller(io())
+        assertEquals(UpdateState.Available(pending), controller.state.value)
+
+        controller.onInstallResult(InstallOutcome.AwaitingUserConfirmation, sessionId = 7)
+
+        assertEquals(UpdateState.Installing, controller.state.value)
+        controller.userTappedUpdate()
+        controller.checkNow()
+        assertEquals("one confirmation is live: no second session", 0, installer.installed.size)
+        assertEquals(UpdateState.Installing, controller.state.value)
+        assertEquals(0, installer.abandons)
+
+        controller.onInstallResult(InstallOutcome.Failed("STATUS_FAILURE_ABORTED"), sessionId = 7)
+        assertEquals("the user's answer settles it", UpdateState.Failed("STATUS_FAILURE_ABORTED"), controller.state.value)
+        controller.userTappedUpdate()
+        assertEquals(UpdateState.Installing, controller.state.value)
+        assertEquals(1, installer.installed.size)
+    }
+
+    @Test
     fun `a_rate_limited_automatic_check_keeps_a_pending_release_available`() = runTest {
         val pending = UpdateTestSupport.release()
         store.pending = pending

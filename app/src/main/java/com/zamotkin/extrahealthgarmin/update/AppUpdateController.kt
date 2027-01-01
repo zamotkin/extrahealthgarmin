@@ -340,9 +340,14 @@ class AppUpdateController(
                 installer.abandon()
                 publish(UpdateState.Idle)
             }
-            InstallOutcome.AwaitingUserConfirmation ->
-                // Not terminal: the session stays committed and is not given up.
+            InstallOutcome.AwaitingUserConfirmation -> {
+                // Not terminal: the session stays live and is not given up - also when
+                // this process did not commit it and the installer knows no id (the
+                // committing process died before the status arrived). The user's answer,
+                // a terminal status, or a restart clears the flag.
+                sessionCommitted = true
                 publish(UpdateState.Installing)
+            }
             is InstallOutcome.Failed -> {
                 Log.w(TAG, "Update install failed: ${outcome.reason}")
                 deleteDownloadsBlocking(keep = null)
