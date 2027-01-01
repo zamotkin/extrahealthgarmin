@@ -26,8 +26,9 @@ data class ReverseSyncResult(val outcomes: Map<ReverseMetric, ReverseMetricOutco
 
     /**
      * True when at least one metric was active — enabled, permitted and
-     * available, so it got as far as a request. A metric turned away by a
-     * gate is not active; the pass time is null when nothing ran.
+     * available, so the pass ran it. A metric turned away by its permission
+     * or by its record support is not active; the pass time is null when
+     * nothing ran.
      */
     val isActive: Boolean
         get() = outcomes.values.any { it.status !in INACTIVE_STATUSES }
@@ -200,6 +201,8 @@ class ReverseSync(
                 return ReverseSyncResult(outcomes, null)
             }
             gate()
+            // Nothing passed its gates: no request ran, so the pass time stays as it was.
+            if (active.isEmpty()) return gatedOut()
             // Range metrics first, HRV before VO2 max; then the shared sleep walk.
             if (ReverseMetric.HRV in active) range(ReverseMetric.HRV, GarminHrvDaily::parse, ::hrvRecord)
             if (passEnd == null && ReverseMetric.VO2_MAX in active) range(ReverseMetric.VO2_MAX, GarminVo2MaxDaily::parse, ::vo2MaxRecord)
@@ -336,6 +339,24 @@ class ReverseSync(
             }
         }
 
+        /**
+         * No metric passed its gates. Like the switched-off path, nothing ran
+         * and the pass time is left alone; the gate outcomes still reach the
+         * stats, so the interface reads the latest reason and not a stale
+         * success.
+         */
+        private fun gatedOut(): ReverseSyncResult {
+            val stats = endStats()
+            try {
+                store.update { it.copy(stats = stats) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Saving the reverse export gate outcomes failed: ${e.javaClass.simpleName}")
+            }
+            return ReverseSyncResult(outcomes, null)
+        }
+
         /** The outcomes of the metrics the pass did not reach, then the stats of every selected metric, then the final save. */
         private fun finish(): ReverseSyncResult {
             val end = passEnd
@@ -348,6 +369,13 @@ class ReverseSync(
                     else -> ReverseMetricOutcome(ReverseMetricStatus.NO_DATA)
                 }
             }
+            state = state.copy(stats = endStats(), lastPassEpochMs = nowEpochMs)
+            persist()
+            return ReverseSyncResult(outcomes, nowEpochMs)
+        }
+
+        /** Every selected metric's stats after this pass: a success is stamped and clears the error, a failure is labelled. */
+        private fun endStats(): Map<ReverseMetric, ReverseMetricStats> {
             val stats = state.stats.toMutableMap()
             for (metric in selected) {
                 val outcome = outcomes.getValue(metric)
@@ -359,9 +387,7 @@ class ReverseSync(
                     else -> before.copy(lastError = label(outcome), lastDigest = null)
                 }
             }
-            state = state.copy(stats = stats, lastPassEpochMs = nowEpochMs)
-            persist()
-            return ReverseSyncResult(outcomes, nowEpochMs)
+            return stats
         }
 
         // ---------------------------------------------------------------- //

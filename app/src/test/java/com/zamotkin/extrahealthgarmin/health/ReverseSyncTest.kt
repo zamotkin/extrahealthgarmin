@@ -1214,4 +1214,38 @@ class ReverseSyncTest {
         assertTrue(rig.remote.paths.isEmpty())
         assertTrue(rig.sink.inserts.isEmpty())
     }
+
+    /**
+     * Catches a pass where every metric was turned away by a gate stamping
+     * the pass time as if it had run: the interface would show a fresh pass
+     * over the earlier one that really made requests.
+     */
+    @Test
+    fun `a_pass_where_every_metric_is_gated_out_leaves_the_pass_time_alone`() = runTest {
+        val rig = Rig().apply { answersNights() }
+        val earlier = 1_000L
+        rig.sink.granted = ReverseMetric.ALL_WRITE_PERMISSIONS - ReverseMetric.HRV.writePermission
+        rig.sink.unavailable = setOf(ReverseMetric.SKIN_TEMPERATURE)
+        rig.store.state = ReverseSyncState(
+            enabled = true,
+            metrics = setOf(ReverseMetric.HRV, ReverseMetric.SKIN_TEMPERATURE),
+            lastPassEpochMs = earlier
+        )
+        rig.store.saves = 0
+
+        val result = engine(rig).sync()
+
+        assertEquals(ReverseMetricOutcome(ReverseMetricStatus.PERMISSION_MISSING), result.outcomes.getValue(ReverseMetric.HRV))
+        assertEquals(ReverseMetricOutcome(ReverseMetricStatus.UNAVAILABLE), result.outcomes.getValue(ReverseMetric.SKIN_TEMPERATURE))
+        assertFalse(result.isActive)
+        assertNull(result.passEpochMs)
+        assertTrue(rig.remote.paths.isEmpty())
+        assertTrue(rig.sink.inserts.isEmpty())
+        // Nothing ran: the pass time of the earlier pass stays; only the gate outcomes reach the stats.
+        assertEquals(earlier, rig.store.state.lastPassEpochMs)
+        assertEquals("PERMISSION_MISSING", rig.store.state.stats.getValue(ReverseMetric.HRV).lastError)
+        assertEquals("UNAVAILABLE", rig.store.state.stats.getValue(ReverseMetric.SKIN_TEMPERATURE).lastError)
+        assertEquals(1, rig.store.saves)
+        assertTrue(rig.store.state.anchors.isEmpty())
+    }
 }
