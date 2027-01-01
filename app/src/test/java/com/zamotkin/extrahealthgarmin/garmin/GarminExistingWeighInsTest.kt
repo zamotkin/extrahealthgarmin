@@ -2,6 +2,7 @@ package com.zamotkin.extrahealthgarmin.garmin
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -54,6 +55,23 @@ class GarminExistingWeighInsTest {
             fail("expected GarminConnectionError")
         } catch (e: GarminConnectionError) {
             // expected
+        }
+    }
+
+    /**
+     * Catches the JSON error being re-attached as the cause: on Android its
+     * message ends with the whole response text, and a malformed weight
+     * service body can still carry weigh-ins that a logged stack trace would
+     * print (task tefal2garmin-reverse-export-l9k.4).
+     */
+    @Test
+    fun `malformed_json_error_carries_no_cause`() {
+        try {
+            GarminExistingWeighIns.parse("""{"dailyWeightSummaries":[{"allWeightMetrics":[{"weight":80""")
+            fail("expected GarminConnectionError")
+        } catch (e: GarminConnectionError) {
+            assertEquals("Weight range: malformed JSON response", e.message)
+            assertNull("the JSON error quotes the body - it must not ride along as the cause", e.cause)
         }
     }
 

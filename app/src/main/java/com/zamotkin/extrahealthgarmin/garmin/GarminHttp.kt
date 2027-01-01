@@ -63,8 +63,10 @@ internal object GarminHttp {
         return try {
             JSONObject(call.bodyText)
         } catch (e: JSONException) {
+            // No cause: on Android the JSON error's message ends with the
+            // whole response, and a malformed body can still carry measurements.
             throw GarminConnectionError(
-                "$stage: malformed JSON response (HTTP ${call.code})", e
+                "$stage: malformed JSON response (HTTP ${call.code})"
             )
         }
     }

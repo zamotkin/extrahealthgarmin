@@ -7,6 +7,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -450,8 +451,35 @@ class GarminAuthClientTest {
         } catch (e: GarminConnectionError) {
             assertTrue("message must say the JSON is malformed: ${e.message}",
                 e.message!!.contains("malformed"))
+            // The client wraps the parser's error as its cause; what must be
+            // gone is the JSON error itself, whose message quotes the body.
+            assertTrue(
+                "no JSONException may ride along the cause chain: ${generateSequence<Throwable>(e) { it.cause }.toList()}",
+                generateSequence<Throwable>(e) { it.cause }.none { it is org.json.JSONException }
+            )
         }
         assertEquals(2, server.requestCount)
+    }
+
+    /**
+     * Catches the JSON error being re-attached as the cause of
+     * [GarminHttp.parseJsonBody]'s error (task
+     * tefal2garmin-reverse-export-l9k.4): on Android a JSONException's
+     * message ends with the whole response text, and a malformed body of the
+     * weight service can still carry weigh-ins that SyncWorker's logged
+     * stack trace would print.
+     */
+    @Test
+    fun `malformed_json_error_carries_no_cause`() {
+        val call = GarminHttp.HttpCallResult(code = 200, contentType = "application/json", bodyText = "{\"weight\":80")
+
+        try {
+            GarminHttp.parseJsonBody("Weight range", call)
+            fail("expected GarminConnectionError")
+        } catch (e: GarminConnectionError) {
+            assertEquals("Weight range: malformed JSON response (HTTP 200)", e.message)
+            assertNull("the JSON error quotes the body - it must not ride along as the cause", e.cause)
+        }
     }
 
     // ------------------------------------------------------------------ //

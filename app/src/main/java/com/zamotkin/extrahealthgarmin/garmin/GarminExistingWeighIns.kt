@@ -56,7 +56,9 @@ object GarminExistingWeighIns {
         val root = try {
             JSONObject(body)
         } catch (e: JSONException) {
-            throw GarminConnectionError("Weight range: malformed JSON response", e)
+            // No cause: on Android the JSON error's message ends with the
+            // whole response, and a malformed body can still carry weigh-ins.
+            throw GarminConnectionError("Weight range: malformed JSON response")
         }
         val summaries = root.optJSONArray("dailyWeightSummaries") ?: return emptyList()
         val result = mutableListOf<GarminExistingWeighIn>()

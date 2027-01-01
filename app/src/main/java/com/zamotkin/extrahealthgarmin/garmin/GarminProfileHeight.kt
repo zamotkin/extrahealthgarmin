@@ -25,7 +25,9 @@ object GarminProfileHeight {
         val root = try {
             JSONObject(body)
         } catch (e: JSONException) {
-            throw GarminConnectionError("User settings: malformed JSON response", e)
+            // No cause: on Android the JSON error's message ends with the
+            // whole response, and a malformed profile body carries the height.
+            throw GarminConnectionError("User settings: malformed JSON response")
         }
         val cm = root.optJSONObject("userData")?.optDouble("height", Double.NaN) ?: return null
         val meters = cm / CM_PER_M

@@ -33,6 +33,22 @@ class GarminProfileHeightTest {
         }
     }
 
+    /**
+     * Catches the JSON error being re-attached as the cause: on Android its
+     * message ends with the whole response text, and a malformed profile
+     * body carries the user's height (task tefal2garmin-reverse-export-l9k.4).
+     */
+    @Test
+    fun `malformed_json_error_carries_no_cause`() {
+        try {
+            GarminProfileHeight.parseMeters("""{"userData":{"height":18""")
+            fail("expected GarminConnectionError")
+        } catch (e: GarminConnectionError) {
+            assertEquals("User settings: malformed JSON response", e.message)
+            assertNull("the JSON error quotes the body - it must not ride along as the cause", e.cause)
+        }
+    }
+
     @Test
     fun `withBmi_fillsOnlyMissingBmi`() {
         val bare = GarminWeighInRecord(1L, weightKg = 110.0f, percentFat = null, bmi = null)
