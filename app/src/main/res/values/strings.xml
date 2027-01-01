@@ -92,12 +92,17 @@
     <string name="measurement_readings_count">Measurements: %1$d</string>
     <string name="measurement_readings_empty_text">Read a source to collect measurements.</string>
     <string name="measurement_show_more">Show more (%1$d)</string>
-    <string name="measurement_reading_sys_dia">%1$d/%2$d mmHg</string>
     <string name="measurement_reading_pulse">%1$d bpm</string>
     <string name="measurement_badge_mov">MOV</string>
     <string name="measurement_badge_ihb">IHB</string>
-    <string name="measurement_state_synced">Synced</string>
-    <string name="measurement_state_unsynced">Not synced</string>
+    <!-- AHA/ACC 2017 category of one reading (owner request): the
+         Measurements readings-list row's colored dot encodes the category;
+         these are its content descriptions, never rendered as text. -->
+    <string name="measurement_bp_category_normal">Normal blood pressure</string>
+    <string name="measurement_bp_category_elevated">Elevated blood pressure</string>
+    <string name="measurement_bp_category_stage_1">Hypertension stage 1</string>
+    <string name="measurement_bp_category_stage_2">Hypertension stage 2</string>
+    <string name="measurement_bp_category_crisis">Hypertensive crisis</string>
 
     <!-- minimalist-ui: measurements (task ui-measurements-slim, epic
          minimalist-ui-restructure): the slim daily-reading page - the

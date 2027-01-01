@@ -91,12 +91,18 @@
     <string name="measurement_readings_count">Измерений: %1$d</string>
     <string name="measurement_readings_empty_text">Нажмите «Прочитать сейчас», чтобы собрать измерения из источников.</string>
     <string name="measurement_show_more">Показать ещё (%1$d)</string>
-    <string name="measurement_reading_sys_dia">%1$d/%2$d мм рт. ст.</string>
     <string name="measurement_reading_pulse">%1$d уд/мин</string>
     <string name="measurement_badge_mov">движ.</string>
     <string name="measurement_badge_ihb">аритмия</string>
-    <string name="measurement_state_synced">Синхронизировано</string>
-    <string name="measurement_state_unsynced">Не синхронизировано</string>
+    <!-- Категория измерения по AHA/ACC 2017 (запрос владельца): цветной
+         кружок в строке журнала измерений на вкладке «Измерений» кодирует
+         категорию; эти строки — его описания для доступности, текстом они
+         не выводятся. -->
+    <string name="measurement_bp_category_normal">Нормальное давление</string>
+    <string name="measurement_bp_category_elevated">Повышенное давление</string>
+    <string name="measurement_bp_category_stage_1">Гипертония 1 стадии</string>
+    <string name="measurement_bp_category_stage_2">Гипертония 2 стадии</string>
+    <string name="measurement_bp_category_crisis">Гипертонический криз</string>
 
     <!-- minimalist-ui: measurements (задача ui-measurements-slim, эпик
          minimalist-ui-restructure): стройная страница дневных измерений —

@@ -1,7 +1,8 @@
 package com.zamotkin.extrahealthgarmin.ui.screens.measurements
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,10 +10,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -22,12 +25,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.zamotkin.extrahealthgarmin.R
+import com.zamotkin.extrahealthgarmin.ui.common.BloodPressureCategory
 import com.zamotkin.extrahealthgarmin.ui.common.formatDateFromEpochDay
 import com.zamotkin.extrahealthgarmin.ui.common.formatDateTimeSec
 import com.zamotkin.extrahealthgarmin.ui.common.formatTimeSec
@@ -37,15 +44,19 @@ import com.zamotkin.extrahealthgarmin.ui.kit.components.EmptyState
 import com.zamotkin.extrahealthgarmin.ui.kit.components.HeroMetric
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionCard
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionHeader
+import com.zamotkin.extrahealthgarmin.ui.kit.theme.LocalEhgBpCategoryColors
 
 /**
  * The Measurements page (task tefal2garmin-app-redesign-v3-xlg.6, epic R6):
  * one blood-pressure page absorbing the old Omron dashboard - one slim
  * card per connected source (name, the source's last reading as a hero,
  * Read now; task ui-measurements-slim, epic minimalist-ui-restructure)
- * over the day-grouped readings of every source (date/time, sys/dia,
- * pulse, synced-to-Garmin state, source attribution, MOV/IHB badges).
- * Large histories open on a capped window with "show more".
+ * over the day-grouped readings of every source. Each reading row is one
+ * line by owner request: the AHA/ACC 2017 category dot, unit-less sys/dia
+ * plus pulse, the time right-aligned, MOV/IHB badges - no per-row source
+ * attribution or sync state (the source cards above carry both stories;
+ * the sync DATA is untouched). Large histories open on a capped window
+ * with "show more".
  *
  * The page exists only while a source is connected (epic R8): the scaffold
  * hides the tab when [MeasurementsViewModel.tabVisible] is false, so the
@@ -117,14 +128,7 @@ fun MeasurementsScreen(
                 when (entry) {
                     is MeasurementsEntry.DayHeader -> DayHeaderText(entry.epochDay)
 
-                    is MeasurementsEntry.Reading -> ReadingRow(
-                        entry = entry,
-                        sourceLabel = sourceDisplayName(
-                            entry.source.address,
-                            entry.source.name,
-                            viewModel.typeOf(entry.source.sourceTypeId)?.displayNameRes,
-                        ),
-                    )
+                    is MeasurementsEntry.Reading -> ReadingRow(entry = entry)
                 }
             }
             if (records.hiddenReadingsCount > 0) {
@@ -272,42 +276,46 @@ private fun StatusLine(status: ReadNowState) {
 }
 
 /**
- * One compact reading line (absorbed from the old dashboard's ReadingRow,
- * tightened by task ui-measurements-slim): the prominent sys/dia + pulse
- * headline and the small time + source-attribution line on the left,
- * MOV/IHB badges and the Garmin sync state on the right - compact badges
- * that carry TEXT labels, never color alone (WCAG 1.4.1; MOV/IHB render
- * only when true but stay compiled-in and semantically labeled).
+ * One compact reading line (owner request, folded into the category-dot
+ * work): the reading's AHA/ACC 2017 category as a leading [CategoryDot],
+ * ONE primary line - unit-less sys/dia (the hero and the source cards
+ * carry mmHg; a list of dozens of rows does not) plus the pulse when
+ * present - and the time right-aligned on that same line in quiet
+ * secondary styling. The per-row source attribution and Garmin sync-state
+ * chip are gone by owner decision: the source cards above name the
+ * sources, and sync state stays in the data (uploads are unchanged) -
+ * this is a presentation change only. MOV/IHB badges keep their place at
+ * the right edge: compact TEXT labels, never color alone (WCAG 1.4.1;
+ * they render only when true but stay compiled-in and semantically
+ * labeled).
  */
 @Composable
-private fun ReadingRow(entry: MeasurementsEntry.Reading, sourceLabel: String) {
+private fun ReadingRow(entry: MeasurementsEntry.Reading) {
     val reading = entry.reading
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            val headline = stringResource(
-                R.string.measurement_reading_sys_dia,
-                reading.systolic,
-                reading.diastolic
-            )
-            Text(
-                text = if (reading.pulse > 0) {
-                    headline + " · " +
-                        stringResource(R.string.measurement_reading_pulse, reading.pulse)
-                } else {
-                    headline
-                },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = formatTimeSec(reading.timestampEpochSec) + " · " + sourceLabel,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        CategoryDot(
+            category = BloodPressureCategory.classify(reading.systolic, reading.diastolic)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        val values = stringResource(
+            R.string.measurement_bp_value,
+            reading.systolic,
+            reading.diastolic
+        )
+        Text(
+            text = if (reading.pulse > 0) {
+                values + " · " +
+                    stringResource(R.string.measurement_reading_pulse, reading.pulse)
+            } else {
+                values
+            },
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
         if (reading.mov) {
             ReadingBadge(R.string.measurement_badge_mov)
             Spacer(modifier = Modifier.width(4.dp))
@@ -316,7 +324,43 @@ private fun ReadingRow(entry: MeasurementsEntry.Reading, sourceLabel: String) {
             ReadingBadge(R.string.measurement_badge_ihb)
             Spacer(modifier = Modifier.width(4.dp))
         }
-        SyncStateBadge(synced = reading.synced)
+        Text(
+            text = formatTimeSec(reading.timestampEpochSec),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * The reading's AHA/ACC 2017 category as a small quiet circle (owner
+ * request): 10 dp of the theme's fixed category palette (light and dark
+ * variants side by side in EhgTheme), vertically centered against the
+ * reading's values. Color never carries the meaning alone (WCAG 1.4.1) -
+ * the dot names the category through its content description, as the row's
+ * badges do for MOV/IHB.
+ */
+@Composable
+private fun CategoryDot(category: BloodPressureCategory, modifier: Modifier = Modifier) {
+    val description = stringResource(category.labelRes)
+    Box(
+        modifier = modifier
+            .size(CATEGORY_DOT_SIZE)
+            .background(category.dotColor(), CircleShape)
+            .semantics { contentDescription = description }
+    )
+}
+
+/** The category's dot color - the fixed semantic palette, never wallpaper tones. */
+@Composable
+private fun BloodPressureCategory.dotColor(): Color {
+    val colors = LocalEhgBpCategoryColors.current
+    return when (this) {
+        BloodPressureCategory.NORMAL -> colors.normal
+        BloodPressureCategory.ELEVATED -> colors.elevated
+        BloodPressureCategory.STAGE_1 -> colors.stage1
+        BloodPressureCategory.STAGE_2 -> colors.stage2
+        BloodPressureCategory.CRISIS -> colors.crisis
     }
 }
 
@@ -330,33 +374,6 @@ private fun ReadingBadge(labelRes: Int) {
             text = stringResource(labelRes),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-        )
-    }
-}
-
-/** The Garmin upload state of one reading - text-labeled, color-supported. */
-@Composable
-private fun SyncStateBadge(synced: Boolean) {
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = if (synced) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant
-        }
-    ) {
-        Text(
-            text = stringResource(
-                if (synced) R.string.measurement_state_synced
-                else R.string.measurement_state_unsynced
-            ),
-            style = MaterialTheme.typography.labelSmall,
-            color = if (synced) {
-                MaterialTheme.colorScheme.onSecondaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }
@@ -396,3 +413,6 @@ private const val CONTENT_TYPE_SOURCE_CARD = "source-card"
 private const val CONTENT_TYPE_DAY_HEADER = "day-header"
 private const val CONTENT_TYPE_READING_ROW = "reading-row"
 private const val CONTENT_TYPE_SHOW_MORE = "show-more"
+
+/** Diameter of the reading row's AHA/ACC 2017 category dot (owner request). */
+private val CATEGORY_DOT_SIZE = 10.dp

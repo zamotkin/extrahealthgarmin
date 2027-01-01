@@ -11,6 +11,8 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -24,7 +26,9 @@ import androidx.compose.ui.unit.dp
  *
  * Semantic tokens that must never follow the wallpaper stay FIXED: the error
  * roles keep their baseline values in both fallback schemes and dynamic
- * color supplies Material-certified error tones on 12+.
+ * color supplies Material-certified error tones on 12+. The AHA/ACC 2017
+ * blood-pressure category palette ([EhgBpCategoryColors]) stays fixed in
+ * dynamic color too - health-category colors, not decoration.
  *
  * The "2026 expressive" styling comes from stable material3 1.4.0 APIs only
  * (color + generous shapes + the default spring motion) — no experimental
@@ -47,12 +51,16 @@ fun EhgTheme(
         darkTheme -> EhgDarkColors
         else -> EhgLightColors
     }
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = EhgTypography,
-        shapes = EhgShapes,
-        content = content,
-    )
+    CompositionLocalProvider(
+        LocalEhgBpCategoryColors provides if (darkTheme) EhgBpCategoryColorsDark else EhgBpCategoryColorsLight
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = EhgTypography,
+            shapes = EhgShapes,
+            content = content,
+        )
+    }
 }
 
 /** Brand fallback, light scheme (teal seed, Material 3 tonal palette). */
@@ -123,6 +131,47 @@ private val EhgDarkColors = darkColorScheme(
     surfaceContainer = Color(0xFF1A2120),
     surfaceContainerHigh = Color(0xFF242B29),
     surfaceContainerHighest = Color(0xFF2F3634),
+)
+
+/**
+ * The AHA/ACC 2017 blood-pressure category palette (owner request: the
+ * Measurements readings-list category dot) - the guideline's green /
+ * yellow / amber / red ladder as semantic tokens, read through
+ * [LocalEhgBpCategoryColors]. Like the error roles these must never follow
+ * the wallpaper (a dynamic tonal palette has no certified health-category
+ * semantics), so [EhgTheme] supplies the light/dark pair regardless of
+ * dynamic color. Both variants keep roughly 3:1 or more against their
+ * scheme's surface (WCAG 1.4.11 non-text contrast) - and the dot is never
+ * the only carrier of the meaning: it exposes the category's label as its
+ * content description.
+ */
+data class EhgBpCategoryColors(
+    val normal: Color,
+    val elevated: Color,
+    val stage1: Color,
+    val stage2: Color,
+    val crisis: Color,
+)
+
+/** The category palette [composable][androidx.compose.runtime.Composable]s read. */
+val LocalEhgBpCategoryColors = staticCompositionLocalOf { EhgBpCategoryColorsLight }
+
+/** Category palette, light scheme (deep tones on the near-white surface). */
+private val EhgBpCategoryColorsLight = EhgBpCategoryColors(
+    normal = Color(0xFF1E8E3E),   // green 600
+    elevated = Color(0xFFA16207), // yellow 700 - dark enough to hold 3:1 on white
+    stage1 = Color(0xFFE65100),   // orange 900
+    stage2 = Color(0xFFE53935),   // red 600
+    crisis = Color(0xFFB71C1C),   // red 900 - the stronger red
+)
+
+/** Category palette, dark scheme (bright tones on the near-black surface). */
+private val EhgBpCategoryColorsDark = EhgBpCategoryColors(
+    normal = Color(0xFF81C994),   // green 300
+    elevated = Color(0xFFFACC15), // yellow 400
+    stage1 = Color(0xFFFB8C00),   // orange 600
+    stage2 = Color(0xFFE57373),   // red 300
+    crisis = Color(0xFFFF1745),   // red A400 - the stronger red
 )
 
 /**
