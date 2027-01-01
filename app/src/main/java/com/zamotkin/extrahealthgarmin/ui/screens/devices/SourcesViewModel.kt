@@ -14,8 +14,8 @@ import com.zamotkin.extrahealthgarmin.devices.api.SyncMode
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSource
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSourceStore
 import com.zamotkin.extrahealthgarmin.health.HealthSyncWiring
+import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureDatabase
 import com.zamotkin.extrahealthgarmin.omron.data.OmronBpRepository
-import com.zamotkin.extrahealthgarmin.ui.screens.measurements.MeasurementsViewModelFactory
 import kotlinx.coroutines.launch
 
 /** Outcome of a confirmed delete-readings action. */
@@ -187,7 +187,7 @@ class SourcesViewModelFactory(
                 registry = HealthSyncWiring.sourceRegistry(),
                 store = HealthSyncWiring.connectedSourceStore(application),
                 bpRepository = OmronBpRepository(
-                    dao = MeasurementsViewModelFactory.database(application).dao(),
+                    dao = BloodPressureDatabase.get(application).dao(),
                     onError = { e -> Log.w(TAG, "BP repository failure: ${e.message}") },
                 ),
                 // Owner request (bug tefal2garmin-20e follow-up): removing a

@@ -708,6 +708,46 @@ class SourceReadUseCaseTest {
         second.join()
     }
 
+    /**
+     * Task tefal2garmin-szf: the SAME serialization must hold when two
+     * separate use case instances read one source - the production shape
+     * before the fix, where the Measurements tab and the background BLE
+     * phase each built their own [SourceReadUseCase] over the same store
+     * and repository. A per-INSTANCE lock map let a manual "Read now" run a
+     * second discovery scan against the monitor a worker session was
+     * already reading (spurious Timeout; on the clock-less 0x1810 path two
+     * reads could store one measurement twice), so the lock map is
+     * process-wide: a physical monitor serves one pass at a time no matter
+     * which instance orchestrates it.
+     */
+    @Test
+    fun `concurrent reads of one source serialize across two use case instances`() = runTest {
+        val events = mutableListOf<String>()
+        val gate = CompletableDeferred<Unit>()
+        val gated = GatedSource(SLOTS_TYPE, SLOTS_CAPABILITIES, gate, events, label = "read")
+        // Two instances exactly as the two callers built them: same registry,
+        // same repository, same store - only the orchestrator differs.
+        val tabUseCase = newUseCase(sourceFor = { gated })
+        val workerUseCase = newUseCase(sourceFor = { gated })
+        val source = aSlotsSource(userSlot = 1)
+
+        val workerPass = launch { workerUseCase.read(source) }
+        advanceUntilIdle()
+        val manualRead = launch { tabUseCase.read(source) }
+        advanceUntilIdle()
+
+        // The manual read must wait for the worker's session to finish: the
+        // monitor is busy, and a second scan against it is the defect.
+        assertEquals(listOf("read:start"), events)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf("read:start", "read:end", "read:start", "read:end"), events)
+        workerPass.join()
+        manualRead.join()
+    }
+
     @Test
     fun `reads of different sources run in parallel`() = runTest {
         val events = mutableListOf<String>()

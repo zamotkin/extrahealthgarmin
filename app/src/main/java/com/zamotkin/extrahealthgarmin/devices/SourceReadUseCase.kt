@@ -115,8 +115,14 @@ interface DeferredCommitSource {
  *
  * Concurrency: reads of one source serialize on a per-source mutex — a
  * physical monitor serves one pass at a time — while different sources read
- * in parallel. Sync-state writes go through [ConnectedSourceStore.update],
- * which the file store makes atomic against the mode toggle in the UI.
+ * in parallel. The lock map is PROCESS-WIDE (task tefal2garmin-szf, epic
+ * tefal2garmin-rgu review): the Measurements tab and the background BLE
+ * phase each build their own use case instance, and a per-instance map let
+ * a manual read run a second session against a monitor the worker was
+ * already reading - a spurious Timeout, and on the clock-less 0x1810 path
+ * one measurement stored twice. Sync-state writes go through
+ * [ConnectedSourceStore.update], which the file store makes atomic against
+ * the mode toggle in the UI.
  *
  * Never throws: [BpSource.read] guarantees a terminal result, and the
  * use case's own I/O (source construction, the store call) gets the same
@@ -131,13 +137,11 @@ class SourceReadUseCase(
 ) {
 
     /**
-     * One read lock per source id — created on first use. The map only
-     * grows (a handful of sources), which is cheaper than locking every
-     * read behind one global mutex.
+     * Runs one read pass of [source]; see the class KDoc for the shape.
+     * Serialization is by source id across the WHOLE PROCESS (the companion
+     * [locks]), so two use case instances - the tab's and the background
+     * pass's - still serve one monitor one session at a time.
      */
-    private val locks = ConcurrentHashMap<String, Mutex>()
-
-    /** Runs one read pass of [source]; see the class KDoc for the shape. */
     suspend fun read(source: ConnectedSource): SourceReadOutcome {
         val lock = locks.computeIfAbsent(source.id) { Mutex() }
         return lock.withLock { readLocked(source) }
@@ -307,6 +311,18 @@ class SourceReadUseCase(
 
     companion object {
         private const val TAG = "SourceReadUseCase"
+
+        /**
+         * One read lock per source id — created on first use, PROCESS-WIDE
+         * (task tefal2garmin-szf): the tab and the background BLE phase hold
+         * separate use case instances by design (the class is stateless
+         * besides this map), so the map must live at class level to keep one
+         * physical monitor serving one session at a time for every caller.
+         * The map only grows (a handful of sources), which is cheaper than
+         * locking every read behind one global mutex; it carries no data, so
+         * sharing it cannot leak state between instances or tests.
+         */
+        private val locks = ConcurrentHashMap<String, Mutex>()
 
         /**
          * Production wiring (manual, no DI framework): resolves the stored

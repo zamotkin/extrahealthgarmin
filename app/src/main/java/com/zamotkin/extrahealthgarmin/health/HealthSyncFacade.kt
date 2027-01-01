@@ -205,6 +205,10 @@ class RealHealthSyncFacade(
  * provided lazily because this is also the MainViewModel constructor
  * default — constructing [GarminRepository] eagerly would pull the
  * AndroidKeyStore-backed token store into JVM unit tests that never sync.
+ * Since task tefal2garmin-szf this is also the home of the process-wide
+ * shared instances whose guards are instance- or class-scoped: the
+ * [connectedSourceStore] memo and the [garminRepository] memo — no caller
+ * can construct its own by accident anymore.
  */
 object HealthSyncWiring {
 
@@ -235,9 +239,49 @@ object HealthSyncWiring {
         listOf(OmronBleSourceType, Ble1810BpSourceType, HealthConnectBpSourceType)
     )
 
-    /** Persistence for connected blood-pressure sources (atomic JSON). */
+    /**
+     * Persistence for connected blood-pressure sources (atomic JSON).
+     * MEMOIZED process-wide (task tefal2garmin-szf, the epic
+     * tefal2garmin-rgu review): every caller - the Settings, Measurements
+     * and devices ViewModels on the UI side, the background BLE phase's
+     * anchor writer on the worker side - must hold ONE store, because
+     * [FileConnectedSourceStore]'s row-atomic update/remove/add serialize
+     * on their lock and a second instance over the same file could lose a
+     * row-level write against a UI write (the store's lock is class-level
+     * too, so this memo is the wiring guarantee, the class lock the
+     * safety net). Same pattern as
+     * [com.zamotkin.extrahealthgarmin.omron.data.BloodPressureDatabase.get]:
+     * @Volatile + double-checked, and the memo holds the APPLICATION
+     * context, never an Activity.
+     */
     fun connectedSourceStore(context: Context): ConnectedSourceStore =
-        FileConnectedSourceStore(File(context.filesDir, BP_SOURCES_FILE_NAME))
+        connectedSourceStore ?: synchronized(this) {
+            connectedSourceStore ?: FileConnectedSourceStore(
+                File(context.applicationContext.filesDir, BP_SOURCES_FILE_NAME)
+            ).also { connectedSourceStore = it }
+        }
+
+    /**
+     * The process-wide [GarminRepository] (task tefal2garmin-szf, the epic
+     * tefal2garmin-rgu review). The repository's single-flight BP-upload
+     * mutex, its in-memory [BpUploadJournal] cache and its sign-out gate
+     * (`signedOut`) are all INSTANCE state, and its own KDoc contract says
+     * same-process callers must share one instance - before this memo the
+     * production wiring did not: the Measurements tab, the background BLE
+     * phase and the worker's facade each built their own, so the tab's
+     * stale journal could re-upload a reading the worker had just uploaded,
+     * and a sign-out on the MainViewModel's instance could not stop the
+     * worker's instance from persisting rotated tokens (session
+     * resurrection). Lazy on FIRST CALL, not on object init: JVM unit tests
+     * that never sync must not pull the AndroidKeyStore-backed token store
+     * into construction (the same reason [facade] takes its uploader
+     * lazily). Holds the APPLICATION context, never an Activity.
+     */
+    fun garminRepository(context: Context): GarminRepository =
+        garminRepository ?: synchronized(this) {
+            garminRepository ?: GarminRepository(context.applicationContext)
+                .also { garminRepository = it }
+        }
 
     fun facade(context: Context, uploader: GarminUploadOrchestrator? = null): HealthSyncFacade =
         RealHealthSyncFacade(
@@ -246,7 +290,13 @@ object HealthSyncWiring {
             // worker passes the application context explicitly.
             context = context,
             stateStore = FileSyncStateStore(File(context.filesDir, STATE_FILE_NAME)),
-            uploaderProvider = { uploader ?: GarminRepository(context) },
+            uploaderProvider = { uploader ?: garminRepository(context) },
             lockFile = File(context.filesDir, LOCK_FILE_NAME)
         )
+
+    @Volatile
+    private var connectedSourceStore: ConnectedSourceStore? = null
+
+    @Volatile
+    private var garminRepository: GarminRepository? = null
 }

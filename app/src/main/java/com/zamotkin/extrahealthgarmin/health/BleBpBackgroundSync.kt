@@ -11,19 +11,27 @@ import com.zamotkin.extrahealthgarmin.devices.api.BleBpSourceType
 import com.zamotkin.extrahealthgarmin.devices.api.BpReading
 import com.zamotkin.extrahealthgarmin.devices.api.SourceReadResult
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSource
+import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureDatabase
 import com.zamotkin.extrahealthgarmin.omron.data.BpSyncCoordinator
 import com.zamotkin.extrahealthgarmin.omron.data.OmronBpRepository
-import com.zamotkin.extrahealthgarmin.ui.screens.measurements.MeasurementsViewModelFactory
 import kotlinx.coroutines.CancellationException
 
 /**
  * The BLE blood-pressure phase of the periodic [SyncWorker] (task
  * tefal2garmin-3uq, epic tefal2garmin-rgu "Omron auto-read Phase 1"):
  * every connected BLE source ([BleBpSourceType]) whose stored row has
- * autosync on and a picked user slot is read unattended - no "Read now"
- * tap - and its new readings ride the SAME production path the
- * Measurements tab uses: [SourceReadUseCase.read], then one
- * [BpSyncCoordinator.syncOnce] upload of that source's slot.
+ * autosync on is read unattended - no "Read now" tap - and its new
+ * readings ride the SAME production path the Measurements tab uses:
+ * [SourceReadUseCase.read], then one [BpSyncCoordinator.syncOnce] upload
+ * of that source's slot. The slot is OPTIONAL in the selection (task
+ * tefal2garmin-szf): a standard 0x1810 source is NONE-attribution and its
+ * row can never carry a user slot (the add flow stores null), so a slot
+ * requirement would exclude it from every background pass while its
+ * detail screen carries the same autosync toggle - its readings are stored
+ * and uploaded under [BpReading.APP_OWNER_SLOT]. Health Connect stays out
+ * by type shape, not by the slot clause: it is a
+ * [com.zamotkin.extrahealthgarmin.devices.api.SingletonBpSourceType], not
+ * a [BleBpSourceType].
  *
  * Research verdict this rides on: the monitor advertises on its own after
  * each measurement, and the 20-s discovery scan inside
@@ -51,10 +59,10 @@ import kotlinx.coroutines.CancellationException
  *
  * Every environment dependency is a constructor-injected seam, so the
  * whole policy is plain-JVM unit-testable (BleBpBackgroundSyncTest);
- * [create] builds the production instances exactly like the Measurements
- * tab's MeasurementsViewModelFactory.createInstance - the shared Room
- * database, the never-throws repository, the same read use case, the same
- * slot-scoped upload coordinator. No new singletons, no DI framework.
+ * [create] wires the SAME shared state the Measurements tab and the rest
+ * of the process hold - one Room database, one ConnectedSourceStore, one
+ * GarminRepository - through the process-wide accessors (see [create] for
+ * exactly what is shared and what is per-pass). No DI framework.
  */
 class BleBpBackgroundSync(
     private val sources: suspend () -> List<ConnectedSource>,
@@ -63,12 +71,10 @@ class BleBpBackgroundSync(
     private val upload: suspend (userSlot: Int) -> UploadOutcome,
 ) {
 
-    /** Runs one background pass over every autosync BLE source with a slot. */
+    /** Runs one background pass over every autosync BLE source. */
     suspend fun runPass() {
         val candidates = sources().filter { source ->
-            registry.type(source.sourceTypeId) is BleBpSourceType &&
-                source.autoSync &&
-                source.userSlot != null
+            registry.type(source.sourceTypeId) is BleBpSourceType && source.autoSync
         }
         for (source in candidates) {
             try {
@@ -145,17 +151,33 @@ class BleBpBackgroundSync(
         private const val TAG = "BleBpBackgroundSync"
 
         /**
-         * Production wiring (manual, no DI framework): the same instances
-         * the Measurements tab builds in
-         * [MeasurementsViewModelFactory.createInstance] - the shared Room
-         * database (one SQLite connection per process, memoized by the
-         * factory), the never-throws [OmronBpRepository], the same
-         * [SourceReadUseCase] and the same slot-scoped [BpSyncCoordinator]
-         * over one [GarminRepository].
+         * Production wiring (manual, no DI framework). Exactly what is
+         * SHARED with the Measurements tab and the rest of the process
+         * (task tefal2garmin-szf, the epic tefal2garmin-rgu review - the
+         * old claim that this built "the same instances" was only true of
+         * the database):
+         *  - the Room database, via [BloodPressureDatabase.get] - one
+         *    SQLite connection per process;
+         *  - the [ConnectedSourceStore], via
+         *    [HealthSyncWiring.connectedSourceStore] - one instance, so the
+         *    anchor/fallback writes of this pass serialize with UI writes;
+         *  - the [GarminRepository], via [HealthSyncWiring.garminRepository]
+         *    - one instance, so this pass's uploads share the single-flight
+         *    BP mutex and journal cache with the tab's "Read now" uploads,
+         *    and a sign-out on the MainViewModel's instance gates this
+         *    pass's token saves too.
+         *
+         * What is NOT shared (built per pass, deliberately): the
+         * [OmronBpRepository] (a stateless never-throws wrapper over the
+         * shared DAO), the [SourceReadUseCase] (stateless besides its
+         * PROCESS-WIDE per-source lock map, so a per-pass instance still
+         * serializes reads of one monitor against the tab's use case) and
+         * the [BpSyncCoordinator] (stateless). No UI imports: the health
+         * wiring reaches omron/data and devices/ directly.
          */
         fun create(context: Context): BleBpBackgroundSync {
             val repository = OmronBpRepository(
-                dao = MeasurementsViewModelFactory.database(context).dao(),
+                dao = BloodPressureDatabase.get(context).dao(),
                 onError = { e -> Log.w(TAG, "BP repository failure: ${e.message}") }
             )
             val registry = HealthSyncWiring.sourceRegistry()
@@ -166,7 +188,7 @@ class BleBpBackgroundSync(
                 repository = repository,
                 store = store,
             )
-            val garminRepository = GarminRepository(context)
+            val garminRepository = HealthSyncWiring.garminRepository(context)
             val coordinator = BpSyncCoordinator(
                 repository = repository,
                 upload = { garminRepository.uploadBloodPressure(it) },

@@ -1,7 +1,6 @@
 package com.zamotkin.extrahealthgarmin.ui.screens.measurements
 
 import android.app.Application
-import android.content.Context
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.lifecycle.LiveData
@@ -9,7 +8,6 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.room.Room
 import com.zamotkin.extrahealthgarmin.R
 import com.zamotkin.extrahealthgarmin.data.GarminRepository
 import com.zamotkin.extrahealthgarmin.data.UploadOutcome
@@ -559,10 +557,15 @@ internal fun lastReadingsPerSource(
  * Manual wiring for [MeasurementsViewModel] (no DI framework - same style
  * as ui.MainViewModelFactory / SourcesViewModelFactory): the app's shared
  * connected-source store and registry, the never-throws repository over
- * the process-wide Room database (memoized here since this factory took
- * over the pre-redesign Omron ViewModel factory's role as its owner - one
- * SQLite connection must serve every caller), the read orchestrator
- * ([SourceReadUseCase.create]) and the slot-scoped upload coordinator.
+ * the process-wide Room database (memoized in
+ * [BloodPressureDatabase.get] since task tefal2garmin-szf - one SQLite
+ * connection must serve every caller), the read orchestrator
+ * ([SourceReadUseCase.create]) and the slot-scoped upload coordinator over
+ * the process-wide [GarminRepository] (HealthSyncWiring.garminRepository,
+ * task tefal2garmin-szf: its single-flight BP-upload mutex, BP journal
+ * cache and sign-out gate are instance state, so every BP-upload caller -
+ * this tab, the background BLE phase, the MainViewModel's sign-out - must
+ * hold the ONE instance).
  */
 @Suppress("UNCHECKED_CAST")
 class MeasurementsViewModelFactory(
@@ -579,35 +582,9 @@ class MeasurementsViewModelFactory(
     companion object {
         private const val TAG = "MeasurementsViewModelFactory"
 
-        /** The one Room database of the app (omron/data), memoized process-wide. */
-        @Volatile
-        private var database: BloodPressureDatabase? = null
-
-        /**
-         * The memoized database accessor, shared with the Settings wiring
-         * (task xlg.7) and the SyncWorker's BLE BP phase (epic
-         * tefal2garmin-rgu): one SQLite connection must serve every caller,
-         * so every ViewModel factory and the worker reach the database
-         * through here. Takes a plain [Context] so the worker's
-         * applicationContext shares the same instance.
-         */
-        internal fun database(context: Context): BloodPressureDatabase =
-            database ?: synchronized(this) {
-                database ?: Room.databaseBuilder(
-                    context,
-                    BloodPressureDatabase::class.java,
-                    BloodPressureDatabase.DATABASE_NAME
-                )
-                    // Schema v2 (task tefal2garmin-app-redesign-v3-xlg.2) has
-                    // no migration path by product-owner decision: BP data is
-                    // re-read from sources, legacy rows are not preserved.
-                    .fallbackToDestructiveMigration(dropAllTables = false)
-                    .build().also { database = it }
-            }
-
         fun createInstance(application: Application): MeasurementsViewModel {
             val repository = OmronBpRepository(
-                dao = database(application).dao(),
+                dao = BloodPressureDatabase.get(application).dao(),
                 onError = { e -> Log.w(TAG, "BP repository failure: ${e.message}") }
             )
             val registry = HealthSyncWiring.sourceRegistry()
@@ -618,10 +595,12 @@ class MeasurementsViewModelFactory(
                 repository = repository,
                 store = store,
             )
-            // One GarminRepository instance for the BP upload, mirroring the
-            // old OmronViewModelFactory wiring; the file-backed BP journal
-            // defuses cross-instance concurrency (merge-on-save).
-            val garminRepository = GarminRepository(application)
+            // The process-wide GarminRepository (task tefal2garmin-szf): the
+            // BP journal's merge-on-save defuses cross-instance FILE damage,
+            // but only the shared instance closes the double upload and
+            // keeps this tab's uploads under the same sign-out gate as the
+            // MainViewModel's signOut().
+            val garminRepository = HealthSyncWiring.garminRepository(application)
             val coordinator = BpSyncCoordinator(
                 repository = repository,
                 upload = { garminRepository.uploadBloodPressure(it) },

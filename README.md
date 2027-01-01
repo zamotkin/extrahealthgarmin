@@ -163,7 +163,7 @@ Sync state is deliberately plain JSON in `filesDir` (no DataStore): weigh-in boo
 # Release build (needs local app/release.keystore — gitignored)
 ./gradlew assembleRelease
 
-# Run tests (750 unit tests)
+# Run tests (761 unit tests)
 ./gradlew testDebugUnitTest
 
 # Lint check

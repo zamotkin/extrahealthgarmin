@@ -29,7 +29,11 @@ Garmin Connect as one `blood_pressure.fit` batch. Single activity, no fragments,
 the whole UI is Jetpack Compose under the shared `EhgTheme`: `MainActivity.setContent` →
 `ui/navigation/AppRoot`. MVVM: ViewModels own the logic (LiveData bridged via `observeAsState`),
 Composables render and forward taps. No DI framework — wiring is manual in `HealthSyncWiring.facade` /
-`*ViewModelFactory`.
+`*ViewModelFactory`. The stateful collaborators whose guards are instance- or class-scoped are shared
+process-wide through memoized accessors and must never be constructed directly: the Room database
+(`BloodPressureDatabase.get`), the connected-source store and the `GarminRepository`
+(`HealthSyncWiring.connectedSourceStore` / `HealthSyncWiring.garminRepository`) — a second instance
+of any of them silently disables its lock (bug tefal2garmin-szf).
 
 Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
 
@@ -72,10 +76,13 @@ Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
   variants incl. the terminal `KeyRejected`, and `BleSourceScanner` — the add-source scan seam);
   `SourceRegistry` is a plain map (no reflection); `store/ConnectedSourceStore`
   persists `bp-sources.json` (one row per source: type, name/address, pairing-key ref, user slot,
-  sync mode, autosync, last-read anchor, full-read-fallback flag) with row-atomic `update`;
+  sync mode, autosync, last-read anchor, full-read-fallback flag) with row-atomic `update` under a
+  class-level file lock;
   `omron/OmronBleSource`, `ble1810/` (standard 0x1810 driver + fingerprint journal for clock-less
   records) and `healthconnect/HcBpSource` (wraps the existing `BloodPressureSync` pass) are the
-  three registered types. `SourceReadUseCase.read` is the production caller: per-source mutex,
+  three registered types. `SourceReadUseCase.read` is the production caller: a process-wide
+  per-source mutex (the lock map lives in the companion, so the tab's and the background pass's use
+  case instances still serve one monitor one session at a time),
   plan from the stored row, the epic-R4 user-slot ingestion filter, idempotent store via
   `OmronBpRepository` (insert-ignore). Stabilized read protocol: a Current plan is flagged
   `fullReadFallbackPending` BEFORE it runs (a pass killed by cancellation or process death gets
@@ -119,7 +126,8 @@ Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
   AES-encrypted by `KeystoreAesPairingKeyCrypto` (Android Keystore, alias
   `extrahealthgarmin_omron_pairing_key` — the `TokenCrypto` counterpart).
 - `omron/data/` — the only Room in the app (vendor-scoped, but its DAO/repository are shared by
-  every BP source). `BloodPressureRecordEntity` carries the unique (timestamp, userSlot, sourceId)
+  every BP source; `BloodPressureDatabase.get(context)` is the process-wide memoized instance that
+  the UI, the ViewModels and the background worker all go through). `BloodPressureRecordEntity` carries the unique (timestamp, userSlot, sourceId)
   index that makes device re-reads idempotent (schema v2 — destructive migration by product-owner
   decision, BP data is re-read from sources); `BloodPressureDao` is the interface seam unit tests
   fake; `OmronBpRepository` is the never-throws gateway; `BpSyncCoordinator` marks records synced
@@ -135,7 +143,10 @@ Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
 - `data/` — `GarminRepository` (`GarminUploadOrchestrator`): the UI-facing gateway that dedups
   against the journal, uploads new records as one batch and reports `UploadOutcome`; never throws.
   `uploadBloodPressure` is the BP-sources entry point — a single-flight `Mutex` serializes
-  filter → upload → journal so concurrent callers cannot double-upload. `signOut` clears only the
+  filter → upload → journal so concurrent callers cannot double-upload; that mutex and the sign-out
+  gate are instance state, so every production caller (MainViewModel, the Measurements tab, the
+  background BLE phase) shares the one memoized `HealthSyncWiring.garminRepository` instance.
+  `signOut` clears only the
   tokens; token saves of in-flight upload passes are suppressed until the next successful login.
 - `ui/MainViewModel` (+ factory) — the shared weigh-in/account state machine both Home and
   Settings render.

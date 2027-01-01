@@ -1,6 +1,8 @@
 package com.zamotkin.extrahealthgarmin.omron.data
 
+import android.content.Context
 import androidx.room.Database
+import androidx.room.Room
 import androidx.room.RoomDatabase
 
 /**
@@ -36,5 +38,35 @@ abstract class BloodPressureDatabase : RoomDatabase() {
          * actual file: medical rows stay out of cloud backup by design.
          */
         const val DATABASE_NAME = "blood_pressure.db"
+
+        /** The one Room database of the app, memoized process-wide. */
+        @Volatile
+        private var instance: BloodPressureDatabase? = null
+
+        /**
+         * The memoized database accessor (task tefal2garmin-szf; previously
+         * MeasurementsViewModelFactory.database): one SQLite connection must
+         * serve every caller — the Measurements tab, the MainViewModel's BP
+         * gateway, the Settings/devices wiring and the SyncWorker's BLE BP
+         * phase — so every construction site reaches the database through
+         * here. Living in omron/data (next to the schema it owns) rather
+         * than a UI factory means the worker and the health wiring do not
+         * import UI classes for it. The [MeasurementsViewModelFactory]
+         * .database() pattern: @Volatile + double-checked, and the memo
+         * holds the APPLICATION context, never an Activity.
+         */
+        fun get(context: Context): BloodPressureDatabase =
+            instance ?: synchronized(this) {
+                instance ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    BloodPressureDatabase::class.java,
+                    DATABASE_NAME
+                )
+                    // Schema v2 (task tefal2garmin-app-redesign-v3-xlg.2) has
+                    // no migration path by product-owner decision: BP data is
+                    // re-read from sources, legacy rows are not preserved.
+                    .fallbackToDestructiveMigration(dropAllTables = false)
+                    .build().also { instance = it }
+            }
     }
 }

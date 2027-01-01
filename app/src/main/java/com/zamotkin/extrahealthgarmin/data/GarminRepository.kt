@@ -450,8 +450,13 @@ class GarminRepository internal constructor(
      * uploaded twice. Cross-process or cross-instance concurrency (two
      * repositories over one journal file) is NOT serialized by this mutex;
      * it is defused at the persistence layer by [BpUploadJournal]'s
-     * merge-on-save. Same-process callers should share one repository
-     * instance (the manual wiring does) — mirroring
+     * merge-on-save — which protects the journal FILE but not the upload
+     * flow (a stale second instance still answers filterNew from its
+     * in-memory cache). Same-process callers therefore share one repository
+     * instance: since task tefal2garmin-szf every production construction
+     * site goes through
+     * [com.zamotkin.extrahealthgarmin.health.HealthSyncWiring]
+     * .garminRepository, the process-wide memo — mirroring
      * [com.zamotkin.extrahealthgarmin.health.SyncEngine]'s same-process
      * serialization contract.
      */

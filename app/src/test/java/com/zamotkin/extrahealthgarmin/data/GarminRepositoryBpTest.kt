@@ -16,8 +16,10 @@ import com.zamotkin.extrahealthgarmin.garmin.UploadJournal
 import com.zamotkin.extrahealthgarmin.garmin.UploadResult
 import com.zamotkin.extrahealthgarmin.garmin.bpJournalKey
 import com.zamotkin.extrahealthgarmin.omron.BloodPressureReading
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,6 +78,15 @@ class GarminRepositoryBpTest {
         var bpUploadException: Exception? = null
         var bpUploadDelayMs = 0L
 
+        /**
+         * Sign-out race hooks (task tefal2garmin-szf, the RecordsTest
+         * pattern): when set, [uploadBloodPressure] signals [bpUploadReached]
+         * and then suspends until [releaseBpUpload] completes - the pass is
+         * in flight with its tokens loaded, exactly when a signOut() lands.
+         */
+        var bpUploadReached: CompletableDeferred<Unit>? = null
+        var releaseBpUpload: CompletableDeferred<Unit>? = null
+
         var bpUploadCalls = 0
             private set
         var lastBpRecords: List<BloodPressureReading>? = null
@@ -111,6 +122,8 @@ class GarminRepositoryBpTest {
             }
             lastBpRecords = records
             lastBpTokens = tokens
+            bpUploadReached?.complete(Unit)
+            releaseBpUpload?.await()
             if (bpUploadDelayMs > 0) delay(bpUploadDelayMs)
             bpUploadException?.let { throw it }
             return bpUploadResult
@@ -430,6 +443,42 @@ class GarminRepositoryBpTest {
     // ------------------------------------------------------------------ //
     //  Concurrency: single-flight (task tefal2garmin-n3q)                 //
     // ------------------------------------------------------------------ //
+
+    /**
+     * Task tefal2garmin-szf: the sign-out gate (xlg.8) pinned on the BP
+     * path - the one the background BLE phase and the Measurements tab
+     * ride. A BP pass that loaded its tokens before the user signed out
+     * finishes and would persist its rotated tokens, flipping
+     * hasStoredToken() true again on the next start. The gate must hold
+     * HERE (single instance: the pass and the signOut() land on the same
+     * repository) - and the production wiring that guarantees they do is
+     * pinned by HealthSyncWiringTest (one process-wide GarminRepository for
+     * the MainViewModel's signOut and the worker's uploads alike).
+     */
+    @Test
+    fun `signOut during an in-flight BP upload does not resurrect the session`() = runTest {
+        tokenStore.save(TOKENS)
+        val rotated = GarminTokens("jwt-late", "rt-late", TOKENS.diClientId)
+        remote.bpUploadResult = UploadResult.Success(1, rotated)
+        val uploadReached = CompletableDeferred<Unit>()
+        val releaseUpload = CompletableDeferred<Unit>()
+        remote.bpUploadReached = uploadReached
+        remote.releaseBpUpload = releaseUpload
+
+        var outcome: UploadOutcome? = null
+        val pass = launch { outcome = repository.uploadBloodPressure(listOf(reading(E1))) }
+        uploadReached.await() // the pass is mid-upload, its tokens loaded
+        repository.signOut()
+        assertFalse("sign-out clears the stored session", repository.hasStoredToken())
+
+        releaseUpload.complete(Unit) // the pass finishes with rotated tokens
+        pass.join()
+
+        assertTrue("the pass itself still succeeds", outcome is UploadOutcome.BpUploaded)
+        assertNull("the late token save must not resurrect the session", tokenStore.load())
+        assertFalse(repository.hasStoredToken())
+        assertEquals("the upload's journaling is untouched", 1, bpJournal.uploadedCount())
+    }
 
     /**
      * Task tefal2garmin-n3q: two CONCURRENT uploadBloodPressure calls over

@@ -136,10 +136,23 @@ interface ConnectedSourceStore {
  * rename, serialized on an internal lock). A missing, unreadable or
  * corrupted file loads as an empty list with a log - the worst case is the
  * user reconnecting a source, never a crash.
+ *
+ * The lock is CLASS-LEVEL, not per instance (task tefal2garmin-szf, epic
+ * tefal2garmin-rgu review): production builds this store through
+ * [com.zamotkin.extrahealthgarmin.health.HealthSyncWiring]
+ * .connectedSourceStore, and before that accessor memoized its instance the
+ * UI ViewModels and the background BLE phase each held their own - two
+ * locks over one file, so the background writer's row-level update (anchor
+ * advance, fullReadFallbackPending set/clear) could load its rows, let a UI
+ * write save, and save the stale list back over it. One monitor for the
+ * whole class serializes every instance over the same file (and different
+ * files too - harmlessly: writes are tiny and rare). The nesting of
+ * [update]/[remove]/[add] over [load]/[save] stays reentrant because the
+ * nested blocks run on the same thread.
  */
 class FileConnectedSourceStore(private val file: File) : ConnectedSourceStore {
 
-    private val lock = Any()
+    private val lock = FILE_LOCK
 
     override fun load(): List<ConnectedSource> = synchronized(lock) {
         val text = try {
@@ -275,6 +288,9 @@ class FileConnectedSourceStore(private val file: File) : ConnectedSourceStore {
 
     private companion object {
         const val TAG = "FileConnectedSourceStore"
+
+        /** The one lock of every [FileConnectedSourceStore] - see the class KDoc. */
+        val FILE_LOCK = Any()
         const val KEY_SOURCES = "sources"
         const val KEY_ID = "id"
         const val KEY_SOURCE_TYPE_ID = "sourceTypeId"

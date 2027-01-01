@@ -14,7 +14,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import com.zamotkin.extrahealthgarmin.R
-import com.zamotkin.extrahealthgarmin.data.GarminRepository
 import com.zamotkin.extrahealthgarmin.data.GarminUploadOrchestrator
 import com.zamotkin.extrahealthgarmin.data.LoginStatus
 import com.zamotkin.extrahealthgarmin.data.UploadOutcome
@@ -25,8 +24,8 @@ import com.zamotkin.extrahealthgarmin.health.HealthSyncFacade
 import com.zamotkin.extrahealthgarmin.health.HealthSyncWiring
 import com.zamotkin.extrahealthgarmin.health.SyncResult
 import com.zamotkin.extrahealthgarmin.omron.BloodPressureReading
+import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureDatabase
 import com.zamotkin.extrahealthgarmin.omron.data.OmronBpRepository
-import com.zamotkin.extrahealthgarmin.ui.screens.measurements.MeasurementsViewModelFactory
 import java.time.Duration
 
 /**
@@ -664,12 +663,18 @@ class MainViewModelFactory(
         private const val TAG = "MainViewModelFactory"
 
         fun createInstance(application: Application): MainViewModel {
-            val garminRepository = GarminRepository(application)
+            // The process-wide GarminRepository (task tefal2garmin-szf): the
+            // login dialog, this ViewModel's signOut() and the worker's BLE
+            // BP uploads must sit on ONE instance so the MFA/token session
+            // state, the BP single-flight mutex and the sign-out gate are
+            // shared - a sign-out here must suppress the token saves of an
+            // in-flight background upload.
+            val garminRepository = HealthSyncWiring.garminRepository(application)
             // The never-throws BP gateway over the process-wide Room database
-            // (MeasurementsViewModelFactory owns the memoized instance — one
-            // SQLite connection must serve every caller).
+            // (BloodPressureDatabase owns the memoized instance — one SQLite
+            // connection must serve every caller).
             val bpRepository = OmronBpRepository(
-                dao = MeasurementsViewModelFactory.database(application).dao(),
+                dao = BloodPressureDatabase.get(application).dao(),
                 onError = { e -> Log.w(TAG, "BP repository failure: ${e.message}") }
             )
             return MainViewModel(

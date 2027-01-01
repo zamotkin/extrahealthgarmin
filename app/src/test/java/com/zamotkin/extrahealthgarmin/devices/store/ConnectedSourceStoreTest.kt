@@ -376,6 +376,65 @@ class ConnectedSourceStoreTest {
         )
     }
 
+    /**
+     * Task tefal2garmin-szf: the same no-lost-write guarantee ACROSS TWO
+     * STORE INSTANCES over one file - the production shape before the fix,
+     * where every [com.zamotkin.extrahealthgarmin.health.HealthSyncWiring]
+     * .connectedSourceStore() caller (the Settings/Measurements/devices
+     * ViewModels AND the background BLE phase's anchor writer) built a fresh
+     * instance. A per-instance lock let the background writer's row-level
+     * update (anchor advance, fullReadFallbackPending set/clear) load its
+     * rows before a UI write saved and then save them back, silently
+     * reverting it. The lock is class-level, so ANY two instances over one
+     * file serialize - instance A's update holds the lock with its lambda
+     * parked inside, and instance B's update must not even ENTER its
+     * load-modify-save until A is done.
+     */
+    @Test
+    fun `an update holds off another instance's update over the same file`() {
+        val file = File(tmp.root, "bp-sources.json")
+        val storeA = FileConnectedSourceStore(file)
+        val storeB = FileConnectedSourceStore(file)
+        storeA.save(listOf(omronSource(), healthConnectSource()))
+        val updateAStarted = CountDownLatch(1)
+        val letAFinish = CountDownLatch(1)
+        val bEntered = CountDownLatch(1)
+        val updaterA = thread {
+            storeA.update("uuid-1") {
+                updateAStarted.countDown()
+                letAFinish.await(5, TimeUnit.SECONDS)
+                it.copy(lastReadAnchor = 99L)
+            }
+        }
+        assertTrue(updateAStarted.await(5, TimeUnit.SECONDS)) // A is mid-update, rows loaded
+        val updaterB = thread {
+            storeB.update("uuid-2") {
+                bEntered.countDown()
+                it.copy(syncMode = SyncMode.CURRENT)
+            }
+        }
+        // B must be kept out of its load-modify-save while A holds: a B that
+        // loaded now and saved before A finished would take A's rows stale.
+        assertTrue(
+            "a second instance's update must wait for the in-flight one",
+            !bEntered.await(300, TimeUnit.MILLISECONDS)
+        )
+        letAFinish.countDown()
+        updaterA.join(TimeUnit.SECONDS.toMillis(5))
+        updaterB.join(TimeUnit.SECONDS.toMillis(5))
+        assertFalse(updaterA.isAlive)
+        assertFalse(updaterB.isAlive)
+
+        // Neither writer's row change was lost.
+        assertEquals(
+            listOf(
+                omronSource().copy(lastReadAnchor = 99L),
+                healthConnectSource().copy(syncMode = SyncMode.CURRENT),
+            ),
+            FileConnectedSourceStore(file).load()
+        )
+    }
+
     @Test
     fun `a row update landing while add runs survives it`() {
         // The add-source counterpart of the remove test: the append must
