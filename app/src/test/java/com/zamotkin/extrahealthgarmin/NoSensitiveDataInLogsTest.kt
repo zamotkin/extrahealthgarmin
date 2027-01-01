@@ -24,10 +24,10 @@ import java.nio.file.Files
  *  - Rule 1 — inside every `Log.[vdiwe](..)` call, no interpolated
  *    expression may name an address/mac, a measurement field of the
  *    weigh-in or blood-pressure models (`.systolic`/`.diastolic`/`.pulse`/
- *    `.height`/`.weight`/`.percentFat`/`.bmi`/... - renames like
+ *    `.heartRate`/`.height`/`.weight`/`.percentFat`/`.bmi`/... - renames like
  *    `.systolicMmHg` covered by prefix matching), a bare reading
- *    collection, or a bare sensitive object (`$source`, `$device`, ...)
- *    whose default `toString()` carries values or an address; and no
+ *    collection, or a bare sensitive object (`$source`, `$device`, `$this`,
+ *    ...) whose default `toString()` carries values or an address; and no
  *    non-literal operand of a `+`-concatenated message may name an address
  *    or a measurement field.
  *  - Rule 2 — NO string template anywhere in the scanned sources may
@@ -35,7 +35,10 @@ import java.nio.file.Files
  *    addresses out of exception messages and any future reason/detail text
  *    that may end up logged.
  *  - Rule 3 — no `XxxException(`/`XxxError(` message template may
- *    interpolate an address or a measurement field.
+ *    interpolate an address, a measurement field, a bare reading
+ *    collection, a bare sensitive object or a bare `$this` - the same
+ *    expression checks Rule 1 applies to Log calls, because a thrown
+ *    message reaches the logs verbatim.
  *
  * The scanned source roots (all three mandatory, see [sourceRootSpecs]):
  * `src/main/java`, `src/debug/java` and `src/release/java`, with a
@@ -51,6 +54,8 @@ import java.nio.file.Files
  *    measurement fields only);
  *  - values passed through a locally renamed variable without a member
  *    path (`val v = r.systolic; "$v"`);
+ *  - values inside a message string built outside the Log call and passed
+ *    as a variable (`val m = "w $weight"; Log.w(TAG, m)`);
  *  - messages assembled with `buildString`/`append`;
  *  - text inside exception messages thrown by platform or third-party code
  *    and logged through the throwable argument of `Log.x`;
@@ -80,13 +85,14 @@ class NoSensitiveDataInLogsTest {
     /**
      * Measurement fields of the weigh-in and blood-pressure models as
      * property accesses, with prefix matching so renamed units stay covered
-     * (`.systolicMmHg`, `.pulseBpm`, `.heightMeters`, `.weightKg`,
+     * (`.systolicMmHg`, `.pulseBpm`, `.heartRateBpm` - heart rate IS the
+     * pulse of a blood-pressure reading, `.heightMeters`, `.weightKg`,
      * `.boneMassKg`, ...). `pulse(?!less)` keeps the UI counter
      * `.pulselessCount` out, `hydration(?!Granted)` keeps the permission
      * flag `.hydrationGranted` out.
      */
     private val measurementField = Regex(
-        "\\.(systolic|diastolic|pulse(?!less)|height|weight|percentFat|bmi|boneMass|leanBodyMass|bodyWater|water|" +
+        "\\.(systolic|diastolic|pulse(?!less)|heartRate|height|weight|percentFat|bmi|boneMass|leanBodyMass|bodyWater|water|" +
             "basalMetabolicRate|hydration(?!Granted)|volumeMl|valueMl)\\w*\\b"
     )
 
@@ -141,23 +147,33 @@ class NoSensitiveDataInLogsTest {
     }
 
     /**
+     * Rule 1/Rule 3 core for one interpolation expression: every reason it
+     * trips - an address, a measurement field, a bare sensitive object, a
+     * bare reading collection, or a bare `this` (the whole receiver's
+     * toString(), which for a reading-bearing object carries every value).
+     */
+    private fun interpolationViolationReason(expression: String): String? = when {
+        addressWord.containsMatchIn(expression) ->
+            "an address ($expression)"
+        measurementField.containsMatchIn(expression) ->
+            "a measurement value ($expression)"
+        bareSensitiveName.containsMatchIn(expression.trim()) ->
+            "a bare sensitive object ($expression) - log one of its fields or a count instead"
+        bareReadingCollection.containsMatchIn(expression) ->
+            "a bare reading collection ($expression) - log its .size instead"
+        expression.trim() == "this" ->
+            "a bare \$this ($expression) - the whole object's toString()"
+        else -> null
+    }
+
+    /**
      * Rule 1 core, shared with its scanner tests: every reason the given
      * Log call trips, each with the precise line inside the call.
      */
     private fun logCallViolationReasons(call: KotlinSourceScanner.LogCall): List<String> = buildList {
         for (interpolation in call.interpolations) {
-            val reason = when {
-                addressWord.containsMatchIn(interpolation.expression) ->
-                    "an address (${interpolation.expression})"
-                measurementField.containsMatchIn(interpolation.expression) ->
-                    "a measurement value (${interpolation.expression})"
-                bareSensitiveName.containsMatchIn(interpolation.expression.trim()) ->
-                    "a bare sensitive object (${interpolation.expression}) - log one of its fields or a count instead"
-                bareReadingCollection.containsMatchIn(interpolation.expression) ->
-                    "a bare reading collection (${interpolation.expression}) - log its .size instead"
-                else -> null
-            }
-            reason?.let { add("line ${interpolation.line}: interpolates $it") }
+            interpolationViolationReason(interpolation.expression)
+                ?.let { add("line ${interpolation.line}: interpolates $it") }
         }
         for (operand in call.concatOperands) {
             val trimmed = operand.trim()
@@ -198,27 +214,29 @@ class NoSensitiveDataInLogsTest {
     //  Rule 3 — throwable messages                                        //
     // ------------------------------------------------------------------ //
 
+    /**
+     * Rule 3 core, shared with its scanner tests: every reason the given
+     * throwable constructor's message trips, each with the precise line.
+     */
+    private fun throwableViolationReasons(call: KotlinSourceScanner.ThrowableCall): List<String> =
+        call.interpolations.mapNotNull { interpolation ->
+            interpolationViolationReason(interpolation.expression)
+                ?.let { "line ${interpolation.line}: interpolates $it" }
+        }
+
     @Test
     fun throwableMessagesMustNotInterpolateAnAddressOrMeasurementValue() {
         val violations = allSources().flatMap { (path, file, text) ->
             KotlinSourceScanner.analyze(path, text).throwableCalls.flatMap { call ->
-                call.interpolations.mapNotNull { interpolation ->
-                    val reason = when {
-                        addressWord.containsMatchIn(interpolation.expression) ->
-                            "an address (${interpolation.expression})"
-                        measurementField.containsMatchIn(interpolation.expression) ->
-                            "a measurement value (${interpolation.expression})"
-                        else -> null
-                    }
-                    reason?.let {
-                        "$file:${interpolation.line}: throwable message interpolates $it${callSnippet(call.span)}"
-                    }
+                throwableViolationReasons(call).map { reason ->
+                    "$file:$reason${callSnippet(call.span)}"
                 }
             }
         }
         assertTrue(
-            "Exception/Error messages must never embed a device address or a measurement value - " +
-                "they reach the logs verbatim:\n${violations.joinToString("\n")}",
+            "Exception/Error messages must never embed a device address, a measurement value, " +
+                "a whole reading/collection or the whole receiver - they reach the logs verbatim:\n" +
+                violations.joinToString("\n"),
             violations.isEmpty()
         )
     }
@@ -461,6 +479,32 @@ class NoSensitiveDataInLogsTest {
     }
 
     @Test
+    fun throwableRuleFlagsBareObjectsCollectionsAndThisButNotCounts() {
+        fun reasonsFor(src: String) =
+            KotlinSourceScanner.analyze("t.kt", kt(src)).throwableCalls
+                .flatMap { throwableViolationReasons(it) }
+        // A bare collection or receiver in a message prints every reading /
+        // the whole object's toString():
+        listOf(
+            """throw ExampleException("read pass died: §readings")""",
+            """throw ExampleException("read pass died: §{readings}")""",
+            """throw ExampleException("confirm failed: §confirmedRecords")""",
+            """throw ExampleError("state: §this")""",
+            """throw ExampleError("state: §{this}")""",
+        ).forEach { src ->
+            assertTrue("the throwable rule must flag: $src", reasonsFor(src).isNotEmpty())
+        }
+        // Counts and member accesses stay allowed:
+        listOf(
+            """throw ExampleException("read pass died: §{readings.size}")""",
+            """throw ExampleException("no key for §{source.name}")""",
+            """throw ExampleException("slot §{record.userSlot} rejected")""",
+        ).forEach { src ->
+            assertTrue("the throwable rule must not flag: $src", reasonsFor(src).isEmpty())
+        }
+    }
+
+    @Test
     fun scannerDoesNotMistakeOtherCallsForLogCalls() {
         val src = kt("""logger.log(TAG, "not a Log call §address")""")
         val analysis = KotlinSourceScanner.analyze("t.kt", src)
@@ -475,6 +519,7 @@ class NoSensitiveDataInLogsTest {
             "reading.systolicMmHg",
             "reading.diastolicMmHg",
             "it.pulseBpm",
+            "it.heartRateBpm",
             "weighIn.heightMeters",
             "profile.height",
             "hero.weightKg",
@@ -497,7 +542,6 @@ class NoSensitiveDataInLogsTest {
         listOf(
             "result.pulselessCount",
             "snapshot.hydrationGranted",
-            "it.heartRateBpm",
         ).forEach { expression ->
             assertTrue(
                 "the measurement field rule must not flag $expression",
@@ -520,6 +564,8 @@ class NoSensitiveDataInLogsTest {
             """Log.i(TAG, "n §measurement")""",
             """Log.i(TAG, "n §weighIn")""",
             """Log.i(TAG, "n §entity")""",
+            """Log.i(TAG, "state §this")""",
+            """Log.i(TAG, "state §{this}")""",
         ).forEach { src ->
             assertTrue("the bare-name rule must flag: $src", reasonsFor(src).isNotEmpty())
         }

@@ -152,10 +152,12 @@ object OmronBleSourceType : BleBpSourceType {
     }
 
     /**
-     * Pairing-key file in filesDir - the same name the pre-sources
-     * OmronViewModelFactory wiring uses, so the stored key is shared.
+     * Pairing-key file in filesDir - the single source of truth for the
+     * name (epic tefal2garmin-gar R2): the add-source factory's guided
+     * pairing and the debug receiver's key import/export reference this
+     * constant, so a key stored by any code path is found by every other.
      */
-    private const val PAIRING_KEY_FILE_NAME = "omron-pairing-key"
+    internal const val PAIRING_KEY_FILE_NAME = "omron-pairing-key"
 }
 
 /** Domain record -> seam record: a plain field-by-field copy. */

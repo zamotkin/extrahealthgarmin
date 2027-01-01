@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.zamotkin.extrahealthgarmin.devices.omron.OmronBleSourceType
 import com.zamotkin.extrahealthgarmin.omron.ble.FileKeyPersistence
 import com.zamotkin.extrahealthgarmin.omron.ble.KeystoreAesPairingKeyCrypto
 import com.zamotkin.extrahealthgarmin.omron.ble.OmronBleClient
@@ -175,7 +176,9 @@ class OmronDevReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "OmronDevReceiver"
-        private const val KEY_FILE = "omron-pairing-key"
+
+        /** The shared key-file constant - one name for every code path (epic tefal2garmin-gar R2). */
+        private val KEY_FILE = OmronBleSourceType.PAIRING_KEY_FILE_NAME
         private val AddressPattern = Regex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
         const val ACTION_PROGRAM_KEY = "com.zamotkin.extrahealthgarmin.debug.PROGRAM_PAIRING_KEY"
         const val ACTION_EXPORT_KEY = "com.zamotkin.extrahealthgarmin.debug.EXPORT_PAIRING_KEY"

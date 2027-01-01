@@ -184,6 +184,9 @@ class AddSourceViewModelTest {
     /** What the guided pairing seam answers; null (default) = success. */
     private var guidedPairingResult: String? = null
 
+    /** What the guided pairing seam throws; set = the stack died mid-pass. */
+    private var guidedPairingThrows: Exception? = null
+
     private fun newViewModel(
         types: List<BpSourceType> = listOf(autoKeyType, keylessBleType, hcType),
     ): TestableViewModel = TestableViewModel(
@@ -199,6 +202,7 @@ class AddSourceViewModelTest {
         },
         guidedPairing = { typeId ->
             guidedCalls += typeId
+            guidedPairingThrows?.let { throw it }
             guidedPairingResult
         },
         clock = { nowMs },
@@ -611,6 +615,28 @@ class AddSourceViewModelTest {
         assertEquals(R.string.add_source_pairing_failed, error.messageRes)
         assertEquals("program mode not entered", error.detail)
         assertTrue(store.added.isEmpty()) // no row without a paired device
+        assertEquals(listOf("auto-ble"), guidedCalls)
+    }
+
+    @Test
+    fun `throwing guided pairing seam lands in an error state and saves nothing`() {
+        // The seam promises no throws, but a broken pairing stack must not
+        // crash the flow or persist a row for an unpaired monitor.
+        guidedPairingThrows = IllegalStateException("pairing stack crashed")
+        val vm = newViewModel()
+        inPairingWithDevice(vm, "auto-ble")
+        vm.selectUserSlot(1)
+        vm.saveSource()
+        // In flight while the seam runs; nothing persisted yet.
+        assertTrue(vm.uiState.value is AddSourceUiState.PairingDevice)
+        assertTrue(store.added.isEmpty())
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val error = vm.uiState.value as AddSourceUiState.Error
+        assertEquals(R.string.add_source_pairing_failed, error.messageRes)
+        assertEquals("pairing stack crashed", error.detail)
+        assertTrue(store.added.isEmpty()) // no row without a paired device
+        assertTrue(store.saved.isEmpty())
         assertEquals(listOf("auto-ble"), guidedCalls)
     }
 

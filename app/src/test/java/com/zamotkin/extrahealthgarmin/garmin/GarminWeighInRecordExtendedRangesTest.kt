@@ -110,6 +110,50 @@ class GarminWeighInRecordExtendedRangesTest {
     }
 
     // ------------------------------------------------------------------ //
+    //  Message privacy (epic tefal2garmin-gar R1)                        //
+    // ------------------------------------------------------------------ //
+
+    /**
+     * What a validation message must look like (epic tefal2garmin-gar, audit
+     * fix 1): [field] the message names, [bounds] the accepted-range limits
+     * it names, [secret] the distinctive out-of-range value it must NOT
+     * print (a value flows into failure details and logs verbatim).
+     */
+    private data class MessageShape(val field: String, val bounds: List<String>, val secret: String)
+
+    @Test
+    fun `validation messages name the field and range but never the value`() {
+        val cases = listOf(
+            rec(weightKg = 67_890f) to MessageShape("Weight", listOf("0", "500"), "67890"),
+            rec(percentFat = 12_345f) to MessageShape("fat", listOf("0", "100"), "12345"),
+            rec(bmi = 67_890f) to MessageShape("BMI", listOf("0", "100"), "67890"),
+            rec(boneMassKg = 12_345f) to MessageShape("bone", listOf("0", "50"), "12345"),
+            rec(leanBodyMassKg = 67_890f) to MessageShape("lean", listOf("0", "300"), "67890"),
+            rec(bodyWaterPercent = 12_345f) to MessageShape("water", listOf("0", "100"), "12345"),
+            rec(basalMetabolicRateKcal = 67_890f) to MessageShape("BMR", listOf("500", "10000"), "67890"),
+        )
+        cases.forEach { (record, expected) ->
+            val thrown = runCatching { record.validateRanges() }.exceptionOrNull()
+            assertTrue(
+                "expected GarminValidationError for ${expected.field}, got: $thrown",
+                thrown is GarminValidationError
+            )
+            val message = (thrown as GarminValidationError).message!!
+            assertTrue(
+                "the message must name the field '${expected.field}': $message",
+                message.contains(expected.field, ignoreCase = true)
+            )
+            expected.bounds.forEach { bound ->
+                assertTrue("the message must name the bound $bound: $message", message.contains(bound))
+            }
+            assertTrue(
+                "the message must not carry the measurement value ${expected.secret}: $message",
+                !message.contains(expected.secret)
+            )
+        }
+    }
+
+    // ------------------------------------------------------------------ //
     //  Helpers                                                            //
     // ------------------------------------------------------------------ //
 

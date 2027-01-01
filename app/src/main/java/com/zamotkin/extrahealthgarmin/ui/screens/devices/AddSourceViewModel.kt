@@ -558,10 +558,12 @@ class AddSourceViewModelFactory(
                         OmronBleSource.TYPE_ID -> {
                             val keyStore = OmronKeyStore(
                                 crypto = KeystoreAesPairingKeyCrypto(),
-                                // The same key file OmronBleSourceType reads
-                                // (private constant there).
+                                // The same key file OmronBleSourceType reads:
+                                // the shared constant, so a key stored by any
+                                // code path is found by every other (epic
+                                // tefal2garmin-gar R2).
                                 persistence = FileKeyPersistence(
-                                    File(application.filesDir, "omron-pairing-key")
+                                    File(application.filesDir, OmronBleSourceType.PAIRING_KEY_FILE_NAME)
                                 ),
                             )
                             when (val r = OmronBleClient.programPairingKey(

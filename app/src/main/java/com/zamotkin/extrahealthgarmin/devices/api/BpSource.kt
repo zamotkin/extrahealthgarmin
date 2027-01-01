@@ -127,7 +127,19 @@ sealed class SourceReadResult {
     data class Success(
         val readings: List<BpReading>,
         val counters: SourceCounters = SourceCounters()
-    ) : SourceReadResult()
+    ) : SourceReadResult() {
+
+        /**
+         * Counts only: a result interpolated into a log line or a failure
+         * detail must never print the readings themselves (epic
+         * tefal2garmin-gar R1 - the backstop UploadOutcome.BpUploaded
+         * carries; enforced by NoSensitiveDataInLogsTest).
+         * equals/hashCode/copy stay generated.
+         */
+        override fun toString(): String =
+            "Success(readings=${readings.size}, uploaded=${counters.uploaded}, " +
+                "waiting=${counters.waiting}, dropped=${counters.dropped})"
+    }
 
     /**
      * The connect step is missing and only a user action fixes it: BLE
