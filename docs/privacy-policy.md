@@ -1,5 +1,6 @@
 ---
 title: Privacy Policy
+canonical_url: https://zamotkin.github.io/extrahealthgarmin/privacy-policy
 ---
 
 # Privacy Policy — Extra Health Garmin
