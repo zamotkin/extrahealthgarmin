@@ -29,32 +29,40 @@ import kotlinx.coroutines.delay
 object OmronPairingSession {
 
     /**
-     * Programs [key] into the device and verifies it unlocks. Throws
+     * Programs [key] into the device and verifies it unlocks. [programModeAttempts]
+     * widens the spec §3.2 retry budget: the onboarding flow passes a larger
+     * one, because the user reads the instruction, picks up the monitor and
+     * holds its Bluetooth button WHILE the loop runs - 10 x 1 s is too tight
+     * for that, ~30 attempts (~45 s) is comfortable. Throws
      * [OmronSessionException] on every failed step (the BLE layer folds it
      * onto `OmronBleResult.Failed`); a failed post-programming unlock throws
      * the typed [UnlockRejectedException] (`AuthFailed`).
      */
-    suspend fun registerKey(transport: OmronTransport, key: ByteArray) {
+    suspend fun registerKey(
+        transport: OmronTransport,
+        key: ByteArray,
+        programModeAttempts: Int = OmronProtocol.UNLOCK_PROGRAM_MODE_MAX_ATTEMPTS,
+    ) {
         require(key.size == OmronProtocol.PAIRING_KEY_BYTES) {
             "pairing key must be ${OmronProtocol.PAIRING_KEY_BYTES} bytes, is ${key.size}"
         }
-        enterProgramMode(transport)
+        enterProgramMode(transport, programModeAttempts)
         programKey(transport, key)
         startEndCycle(transport)
         verifyUnlock(transport, key)
     }
 
     /** Spec §3.2 step 3: retry loop until the answer is `8200`. */
-    private suspend fun enterProgramMode(transport: OmronTransport) {
+    private suspend fun enterProgramMode(transport: OmronTransport, attempts: Int) {
         val request = UnlockCodec.programModeRequest()
         var last: UnlockCodec.Response? = null
-        for (attempt in 0 until OmronProtocol.UNLOCK_PROGRAM_MODE_MAX_ATTEMPTS) {
+        for (attempt in 0 until attempts) {
             if (attempt > 0) delay(OmronProtocol.UNLOCK_PROGRAM_MODE_RETRY_DELAY_MS)
             last = UnlockCodec.classify(transport.writeUnlock(request))
             if (last == UnlockCodec.Response.ProgramModeEntered) return
         }
         throw OmronSessionException(
-            "program mode not entered after ${OmronProtocol.UNLOCK_PROGRAM_MODE_MAX_ATTEMPTS} attempts " +
+            "program mode not entered after $attempts attempts " +
                 "(last: $last) - put the monitor in transfer mode (-P-) and try again",
         )
     }

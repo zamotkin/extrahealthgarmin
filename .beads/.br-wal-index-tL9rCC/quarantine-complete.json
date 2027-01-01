@@ -1,0 +1,5 @@
+{
+  "schema_version": "br.wal_index.quarantine.v1",
+  "stage": "complete",
+  "retained_index": "/Users/dz/WebstormProjects/tefal2garmin/.beads/.br-wal-index-tL9rCC/poisoned-shm"
+}

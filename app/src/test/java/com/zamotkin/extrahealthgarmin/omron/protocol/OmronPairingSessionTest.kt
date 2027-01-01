@@ -116,6 +116,25 @@ class OmronPairingSessionTest {
     }
 
     @Test
+    fun `wider program mode budget spans the onboarding window`() = runTest {
+        // Bug tefal2garmin-20e: the onboarding pass gives the user ~45 s to
+        // hold the monitor's button - the budget is a parameter and the loop
+        // honors it (the spec's default 10 stays untouched).
+        val transport = FakeTransport(
+            unlockResponses = ArrayDeque(List(30) { unexpected() }),
+            commandResponses = ArrayDeque(),
+        )
+
+        try {
+            OmronPairingSession.registerKey(transport, key, programModeAttempts = 30)
+            fail("expected OmronSessionException when the wide budget also exhausts")
+        } catch (e: OmronSessionException) {
+            assertTrue(e.message!!, e.message!!.contains("after 30 attempts"))
+        }
+        assertEquals(30, transport.unlockWrites.size)
+    }
+
+    @Test
     fun `key programming rejected fails`() = runTest {
         val transport = FakeTransport(
             unlockResponses = ArrayDeque(listOf(programModeOk(), unexpected())),

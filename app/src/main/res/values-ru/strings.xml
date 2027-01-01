@@ -153,7 +153,7 @@
     <string name="add_source_key_label">Ключ сопряжения</string>
     <!-- Задача xlg.17: на шаге сопряжения с Omron ничего вводить не нужно (приложение создаст
          свой ключ); ручной ввод остался свёрнутым дополнением ниже. -->
-    <string name="add_source_auto_key_hint">Вводить ничего не нужно — приложение создаст свой ключ сопряжения и разблокирует тонометр при первом чтении. Держите тонометр включённым и рядом при подключении.</string>
+    <string name="add_source_auto_key_hint">Перед нажатием «Сохранить»: удерживайте кнопку Bluetooth на тонометре, пока не появится «-P-», и держите его рядом. После нажатия «Сохранить» подтвердите запрос сопряжения на этом телефоне — дальше приложение настроит тонометр само. Это нужно только один раз.</string>
     <string name="add_source_key_advanced">Ввести ключ сопряжения вручную</string>
     <string name="add_source_key_use_manual">Использовать этот ключ</string>
     <string name="add_source_key_hint">Дополнительно: нужно, только если тонометр уже сопряжён с другим приложением, задавшим свой ключ. Введите ровно 16 символов — приложение будет использовать этот ключ вместо своего.</string>
@@ -174,7 +174,7 @@
          transfer mode and the OS pairing confirmation while the app programs
          its key - the pass runs right before the source is saved. -->
     <string name="add_source_pairing_title">Настройка тонометра</string>
-    <string name="add_source_pairing_instruction">Удерживайте кнопку Bluetooth на тонометре, пока не появится «-P-», держите его рядом и подтвердите запрос сопряжения на этом телефоне. Это нужно только один раз.</string>
+    <string name="add_source_pairing_instruction">Держите тонометр рядом с активным «-P-» и подтвердите запрос сопряжения, когда он появится, — он может появиться не сразу и более одного раза.</string>
     <string name="add_source_pairing_failed">Не удалось сопрячь тонометр. Введите его в режим передачи («-P-»), держите рядом и попробуйте ещё раз — запрос сопряжения нужно подтвердить на телефоне.</string>
     <string name="add_source_done_title">Источник добавлен</string>
     <string name="add_source_done_text">Источник готов к чтению.</string>

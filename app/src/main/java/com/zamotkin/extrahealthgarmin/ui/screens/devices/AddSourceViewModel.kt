@@ -622,7 +622,15 @@ class AddSourceViewModelFactory(
                                     File(application.filesDir, "omron-pairing-key")
                                 ),
                             )
-                            when (val r = OmronBleClient.programPairingKey(application, keyStore.getOrCreate())) {
+                            when (val r = OmronBleClient.programPairingKey(
+                                application,
+                                keyStore.getOrCreate(),
+                                // The onboarding window: the user holds the
+                                // monitor's Bluetooth button while the loop
+                                // runs - the spec's 10 x 1 s budget is too
+                                // tight for that (bug tefal2garmin-20e).
+                                programModeAttempts = 30,
+                            )) {
                                 is OmronBleResult.Success -> null
                                 is OmronBleResult.BondingRequired -> r.reason
                                 is OmronBleResult.AuthFailed -> r.reason

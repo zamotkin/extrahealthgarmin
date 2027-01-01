@@ -154,7 +154,7 @@
     <string name="add_source_key_label">Pairing key</string>
     <!-- Task xlg.17: the Omron pair step asks for nothing (the app generates its own key);
          manual entry survives as the collapsed advanced fallback below. -->
-    <string name="add_source_auto_key_hint">Nothing to enter — the app creates its own pairing key and unlocks the monitor on the first read. Keep the monitor awake and close while connecting.</string>
+    <string name="add_source_auto_key_hint">Before tapping Save: press and hold the monitor’s Bluetooth button until “-P-” appears, and keep it close. After tapping Save, confirm the pairing request on this phone — the app sets the monitor up by itself. This is needed only once.</string>
     <string name="add_source_key_advanced">Enter pairing key manually</string>
     <string name="add_source_key_use_manual">Use this key</string>
     <string name="add_source_key_hint">Advanced: only needed when the monitor was paired to another app that set its own key. Enter exactly 16 characters — the app will use this key instead of its own.</string>
@@ -174,7 +174,7 @@
          transfer mode and the OS pairing confirmation while the app programs
          its key - the pass runs right before the source is saved. -->
     <string name="add_source_pairing_title">Setting up the monitor</string>
-    <string name="add_source_pairing_instruction">Press and hold the Bluetooth button on the monitor until “-P-” appears, keep it close, and confirm the pairing request on this phone. This is needed only once.</string>
+    <string name="add_source_pairing_instruction">Keep the monitor close with “-P-” active and confirm the pairing request when it appears — it may take a moment and show up more than once.</string>
     <string name="add_source_pairing_failed">Could not pair with the monitor. Put it in transfer mode (“-P-”), keep it close, and try again — the pairing request must be confirmed on the phone.</string>
     <string name="add_source_done_title">Source added</string>
     <string name="add_source_done_text">The source is ready to read.</string>

@@ -7,6 +7,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.zamotkin.extrahealthgarmin.omron.protocol.OmronPairingSession
+import com.zamotkin.extrahealthgarmin.omron.protocol.OmronProtocol
 import com.zamotkin.extrahealthgarmin.omron.protocol.OmronSession
 import com.zamotkin.extrahealthgarmin.omron.protocol.OmronSessionException
 import com.zamotkin.extrahealthgarmin.omron.protocol.UnlockRejectedException
@@ -71,6 +72,7 @@ object OmronBleClient {
     suspend fun programPairingKey(
         context: Context,
         key: ByteArray,
+        programModeAttempts: Int = OmronProtocol.UNLOCK_PROGRAM_MODE_MAX_ATTEMPTS,
     ): OmronBleResult = withContext(Dispatchers.IO) {
         val missing = missingPermissions(context)
         if (missing.isNotEmpty()) {
@@ -83,7 +85,7 @@ object OmronBleClient {
             connection = OmronGattConnection.connect(context)
             val transport = GattChannelTransport(connection)
             transport.initialize()
-            OmronPairingSession.registerKey(transport, key)
+            OmronPairingSession.registerKey(transport, key, programModeAttempts)
             OmronBleResult.Success(emptyList())
         } catch (e: Exception) {
             if (e !is CancellationException) log("programPairingKey", labelFor(e), e)
