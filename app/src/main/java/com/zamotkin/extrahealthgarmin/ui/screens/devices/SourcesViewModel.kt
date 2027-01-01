@@ -202,9 +202,9 @@ class SourcesViewModelFactory(
                         val device = adapter.getRemoteDevice(address)
                         val removeBond = device.javaClass.getMethod("removeBond")
                         val ok = removeBond.invoke(device) as? Boolean ?: true
-                        Log.i(TAG, "removeBond($address) -> $ok")
+                        Log.i(TAG, "removeBond -> $ok")
                     } catch (e: Exception) {
-                        Log.w(TAG, "removeBond($address) failed: ${e.message}")
+                        Log.w(TAG, "removeBond failed: ${e.javaClass.simpleName}")
                     }
                 },
             ) as T

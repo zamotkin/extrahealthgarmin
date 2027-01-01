@@ -35,7 +35,8 @@ unchanged.
 - **Privacy policy describes the automatic reads**: the bilingual policy and
   the in-app privacy dialog now state that monitors with automatic upload on
   are read without any tap (once per app open, plus the ~3-hourly background
-  pass) and that pairing creates the monitor's Bluetooth bond
+  pass); the policy document also covers the Bluetooth bond that pairing
+  creates and that removing the source drops
 
 ## Version 3.2.0 — Google Play Release
 

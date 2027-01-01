@@ -45,8 +45,8 @@ import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionHeader
  * card per connected source (name, the source's last reading as a hero,
  * Read now; task ui-measurements-slim, epic minimalist-ui-restructure)
  * over the day-grouped readings of every source. Each reading row is one
- * line by owner request: the AHA/ACC 2017 category dot, unit-less sys/dia
- * plus pulse, the time right-aligned, MOV/IHB badges - no per-row source
+ * line by owner request: the AHA/ACC 2017 category dot, the time beside it,
+ * unit-less sys/dia plus pulse, MOV/IHB badges - no per-row source
  * attribution or sync state (the source cards above carry both stories;
  * the sync DATA is untouched). Large histories open on a capped window
  * with "show more".
