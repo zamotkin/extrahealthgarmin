@@ -1,5 +1,6 @@
 package com.zamotkin.extrahealthgarmin.garmin
 
+import org.json.JSONException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -20,6 +21,9 @@ class GarminTokenStoreTest {
     private class FakeCrypto : TokenCrypto {
         var failing = false
 
+        /** Thrown for [CORRUPTED_BLOB] when set, in place of the unparseable text. */
+        var failureOnCorrupted: Exception? = null
+
         override fun encrypt(plaintext: String): String {
             if (failing) throw TokenCryptoException("keystore unavailable (test)")
             return "enc($plaintext)"
@@ -27,7 +31,10 @@ class GarminTokenStoreTest {
 
         override fun decrypt(stored: String): String {
             if (failing) throw TokenCryptoException("keystore unavailable (test)")
-            if (stored == CORRUPTED_BLOB) return "not-json-at-all{{{"
+            if (stored == CORRUPTED_BLOB) {
+                failureOnCorrupted?.let { throw it }
+                return "not-json-at-all{{{"
+            }
             return stored.removePrefix("enc(").removeSuffix(")")
         }
     }
@@ -88,6 +95,39 @@ class GarminTokenStoreTest {
         assertNull("corrupted blob must read as absent, was $loaded", loaded)
     }
 
+    /**
+     * Catches an exception's message reaching the log while the blob is read
+     * (RS-4 review): on Android a JSONException's message ends with the text
+     * being parsed - the DECRYPTED token blob - and a crypto layer's or any
+     * other exception's message may quote it as well. A corrupt blob carrying
+     * a sentinel must never see that sentinel logged, whichever of the three
+     * catches handles it; what is logged is the exception's simple class name.
+     */
+    @Test
+    fun `a_corrupt_blob_is_logged_by_exception_class_only`() {
+        val warnings = mutableListOf<String>()
+        val store = GarminTokenStore(persistence, crypto) { warnings += it }
+        persistence.stored = CORRUPTED_BLOB
+
+        // The parser quoting the text it was given, the way Android's does:
+        crypto.failureOnCorrupted = JSONException("Unterminated object at 60 [character 61 line 1] of $SENTINEL")
+        assertNull("a blob the parser rejects reads as absent", store.load())
+        // The crypto layer's own message may quote the blob too:
+        crypto.failureOnCorrupted = TokenCryptoException("Tag mismatch near $SENTINEL")
+        assertNull("a blob the crypto layer rejects reads as absent", store.load())
+        // ...and so may any other exception:
+        crypto.failureOnCorrupted = IllegalStateException("bad tag in $SENTINEL")
+        assertNull("a blob an unexpected error rejects reads as absent", store.load())
+
+        assertEquals("one warning per failed load", 3, warnings.size)
+        warnings.forEach { line ->
+            assertFalse("the blob must never reach the log: $line", line.contains(SENTINEL))
+        }
+        assertTrue("the parser's failure is logged by class: ${warnings[0]}", warnings[0].contains("JSONException"))
+        assertTrue("the crypto failure is logged by class: ${warnings[1]}", warnings[1].contains("TokenCryptoException"))
+        assertTrue("an unexpected failure is logged by class: ${warnings[2]}", warnings[2].contains("IllegalStateException"))
+    }
+
     @Test
     fun `crypto_failure_treated_as_absent_and_save_fail_safe`() {
         // Loading through a broken keystore degrades to "no tokens"...
@@ -114,5 +154,8 @@ class GarminTokenStoreTest {
 
     companion object {
         private const val CORRUPTED_BLOB = "!!!not-base64-ciphertext!!!"
+
+        /** Stands in for a token value inside the decrypted text; it must never reach a log line. */
+        private const val SENTINEL = "eyJhbGciOiJSUzI1NiJ9.SENTINEL-DI-TOKEN"
     }
 }

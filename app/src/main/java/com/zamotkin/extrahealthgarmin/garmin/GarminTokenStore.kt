@@ -46,10 +46,14 @@ class SharedPreferencesTokenPersistence(context: Context) : TokenPersistence {
  * plus a Log.w — the app then simply requires a fresh login. It never throws
  * and never crashes on corrupted state. Only DI tokens are stored here;
  * email/password are never persisted anywhere.
+ *
+ * [warn] is the warning seam: production logs through `Log.w`, tests capture
+ * it to prove nothing from the stored blob reaches a log.
  */
 class GarminTokenStore(
     private val persistence: TokenPersistence,
-    private val crypto: TokenCrypto
+    private val crypto: TokenCrypto,
+    private val warn: (String) -> Unit = { Log.w(TAG, it) }
 ) {
 
     /** Encrypts and persists [tokens]. Crypto failures are logged and swallowed. */
@@ -67,7 +71,11 @@ class GarminTokenStore(
 
     /**
      * Returns the stored tokens, or null when nothing is stored, the blob is
-     * corrupted, or the crypto layer is unavailable. Never throws.
+     * corrupted, or the crypto layer is unavailable. Never throws. A failure
+     * is logged by the exception's simple class name ONLY: a message read on
+     * the DECRYPTED blob quotes it - on Android a JSONException's message
+     * ends with the text being parsed, the DI tokens - and a crypto layer's
+     * or any other exception's message may quote it too (RS-4 review).
      */
     fun load(): GarminTokens? {
         val blob = persistence.read() ?: return null
@@ -79,14 +87,14 @@ class GarminTokenStore(
                 diClientId = json.optString(JSON_KEY_DI_CLIENT_ID)
             )
         } catch (e: TokenCryptoException) {
-            Log.w(TAG, "DI tokens unreadable (crypto failure); treating as absent: ${e.message}")
+            warn("DI tokens unreadable (crypto failure); treating as absent: ${e.javaClass.simpleName}")
             null
         } catch (e: JSONException) {
-            Log.w(TAG, "DI token blob corrupted; treating as absent: ${e.message}")
+            warn("DI token blob corrupted; treating as absent: ${e.javaClass.simpleName}")
             null
         } catch (e: Exception) {
             // Defensive last resort: no crash paths from stored data, ever.
-            Log.w(TAG, "DI token blob unreadable; treating as absent: ${e.message}")
+            warn("DI token blob unreadable; treating as absent: ${e.javaClass.simpleName}")
             null
         }
     }
