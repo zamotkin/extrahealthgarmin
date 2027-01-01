@@ -74,6 +74,18 @@
          install-time permission. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- GitHub self-update (epic "Self-update from GitHub Releases", R8):
+         the two install permissions and the status receiver exist only in a
+         build with the ehg.selfUpdate switch on (app/build.gradle). A
+         Google Play build MUST pass -Pehg.selfUpdate=false - Play forbids an
+         app to update itself outside Play, and both permissions are
+         restricted there. The switch cannot ride on a tools:node marker
+         here (the merger validates the marker before it substitutes
+         placeholders), so build.gradle strips all three from the merged
+         manifest of an off build instead: StripSelfUpdateManifestTask. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
     <!-- The companion-device stack gates associate/observation calls behind
          this uses-feature on Android 12 (AOSP checkUsesFeature throws
          IllegalStateException without it; Android 13+ dropped the check).
@@ -153,6 +165,17 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- Install-session status of the GitHub self-update (epic
+             "Self-update from GitHub Releases", R4/R8): PackageInstaller
+             reports the verdict of a committed session through the status
+             PendingIntent, which names this component explicitly - hence no
+             intent filter. Not exported: only the system's PendingIntent
+             reaches it. Stripped from the merged manifest of an off build
+             together with the two install permissions above. -->
+        <receiver
+            android:name=".update.UpdateStatusReceiver"
+            android:exported="false" />
 
         <!-- Health Connect permission-usage rationale (task 2b): the system
              entry point behind Health Connect's "see how this app uses your

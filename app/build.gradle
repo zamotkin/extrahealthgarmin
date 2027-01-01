@@ -1,3 +1,14 @@
+import com.android.build.api.artifact.SingleArtifact
+import com.android.build.api.variant.ApplicationVariant
+import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.TaskAction
+
+import java.util.regex.Pattern
+
 plugins {
     id 'com.android.application'
     id 'com.google.devtools.ksp'
@@ -5,6 +16,58 @@ plugins {
     // compiler behind AGP 9's built-in Kotlin (KGP 2.2.10). No
     // org.jetbrains.kotlin.android here — AGP 9 provides Kotlin compilation.
     id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+// GitHub self-update. On for the APK published on GitHub Releases. A Google
+// Play build MUST pass -Pehg.selfUpdate=false: Play forbids an app to update
+// itself outside Play, and the two install permissions are restricted there.
+def ehgSelfUpdate = (project.findProperty('ehg.selfUpdate') ?: 'true').toBoolean()
+
+/**
+ * The manifest half of the ehg.selfUpdate switch (epic "Self-update from
+ * GitHub Releases", R8): removes the two install permissions, the install
+ * status receiver and their comments from the merged manifest. The manifest
+ * merger validates a tools:node marker before it substitutes placeholders,
+ * so a marker cannot carry the switch; the transform of the merged manifest
+ * is AGP's supported way instead. Fails the build when any of it survives -
+ * a Play build must never ship the updater silently.
+ */
+abstract class StripSelfUpdateManifestTask extends DefaultTask {
+
+    @InputFile
+    abstract RegularFileProperty getMergedManifest()
+
+    @OutputFile
+    abstract RegularFileProperty getStrippedManifest()
+
+    @TaskAction
+    void strip() {
+        String text = mergedManifest.get().asFile.getText('UTF-8')
+        String stripped = SELF_UPDATE_ELEMENTS.inject(text) { current, element -> element.matcher(current).replaceAll('') }
+        if (SURVIVORS.any { stripped =~ it }) {
+            throw new GradleException(
+                'The ehg.selfUpdate=false build still carries a self-update element in its merged manifest; ' +
+                    'update StripSelfUpdateManifestTask.SELF_UPDATE_ELEMENTS to match AndroidManifest.xml')
+        }
+        strippedManifest.get().asFile.setText(stripped, 'UTF-8')
+    }
+
+    /** The elements as the merged manifest spells them: permissions on one line, the receiver self-closing or with children, and every comment that mentions the self-update. */
+    private static final List<Pattern> SELF_UPDATE_ELEMENTS = [
+        ~/<uses-permission\s[^>]*android:name="android\.permission\.REQUEST_INSTALL_PACKAGES"[^>]*\/>/,
+        ~/<uses-permission\s[^>]*android:name="android\.permission\.UPDATE_PACKAGES_WITHOUT_USER_ACTION"[^>]*\/>/,
+        ~/<receiver\s[^>]*android:name="com\.zamotkin\.extrahealthgarmin\.update\.[A-Za-z0-9_.]*"[^>]*\/>/,
+        ~/<receiver\s[^>]*android:name="com\.zamotkin\.extrahealthgarmin\.update\.[A-Za-z0-9_.]*"[^>]*(?<!\/)>[\s\S]*?<\/receiver>/,
+        ~/<!--(?:(?!-->)[\s\S])*self-update(?:(?!-->)[\s\S])*-->/,
+    ]
+
+    /** What must be gone afterwards: either permission, any component of the update package, or a comment still mentioning the self-update. */
+    private static final List<String> SURVIVORS = [
+        'android.permission.REQUEST_INSTALL_PACKAGES',
+        'android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION',
+        'com.zamotkin.extrahealthgarmin.update.',
+        'self-update',
+    ]
 }
 
 android {
@@ -23,6 +86,13 @@ android {
         versionCode 11
         versionName "3.4.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // The self-update's distribution switch (epic "Self-update from
+        // GitHub Releases", R8): this field is the code gate - every entry
+        // point (UpdateWiring.updates, the worker phase) reads it. The
+        // manifest gate is StripSelfUpdateManifestTask below: a Play build
+        // (-Pehg.selfUpdate=false) loses the two install permissions and the
+        // status receiver from its merged manifest.
+        buildConfigField 'boolean', 'GITHUB_SELF_UPDATE', ehgSelfUpdate.toString()
     }
 
     buildFeatures {
@@ -93,6 +163,23 @@ android {
 
     // Kotlin is compiled by AGP 9's built-in Kotlin support; its jvmTarget
     // defaults to compileOptions.targetCompatibility above.
+}
+
+// The manifest half of the ehg.selfUpdate switch: every app variant of an
+// off build runs its merged manifest through the stripper before it is
+// packaged, so the APK carries neither permission nor receiver. An on build
+// registers nothing and the manifest stays as written.
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        if (!ehgSelfUpdate && variant instanceof ApplicationVariant) {
+            def variantName = variant.name
+            def capitalized = variantName.substring(0, 1).toUpperCase() + variantName.substring(1)
+            def strip = tasks.register("strip${capitalized}SelfUpdateManifest", StripSelfUpdateManifestTask)
+            variant.artifacts.use(strip)
+                .wiredWithFiles({ it.mergedManifest }, { it.strippedManifest })
+                .toTransform(SingleArtifact.MERGED_MANIFEST.INSTANCE)
+        }
+    }
 }
 
 // The log-privacy guard (NoSensitiveDataInLogsTest) reads these source roots
