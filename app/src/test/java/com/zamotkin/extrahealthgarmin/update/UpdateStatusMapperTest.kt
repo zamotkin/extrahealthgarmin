@@ -12,12 +12,14 @@ import org.junit.Test
  */
 class UpdateStatusMapperTest {
 
-    private val failureConstants = listOf(
+    /** Every `STATUS_FAILURE*` constant the platform publishes, paired with the name it must map to. */
+    private val failures = listOf(
         PackageInstaller.STATUS_FAILURE to "STATUS_FAILURE",
         PackageInstaller.STATUS_FAILURE_ABORTED to "STATUS_FAILURE_ABORTED",
         PackageInstaller.STATUS_FAILURE_BLOCKED to "STATUS_FAILURE_BLOCKED",
         PackageInstaller.STATUS_FAILURE_INVALID to "STATUS_FAILURE_INVALID",
         PackageInstaller.STATUS_FAILURE_CONFLICT to "STATUS_FAILURE_CONFLICT",
+        PackageInstaller.STATUS_FAILURE_INCOMPATIBLE to "STATUS_FAILURE_INCOMPATIBLE",
         PackageInstaller.STATUS_FAILURE_STORAGE to "STATUS_FAILURE_STORAGE",
         PackageInstaller.STATUS_FAILURE_TIMEOUT to "STATUS_FAILURE_TIMEOUT"
     )
@@ -36,11 +38,13 @@ class UpdateStatusMapperTest {
     }
 
     @Test
-    fun `every_failure_constant_maps_to_its_name`() {
-        assertEquals("the mapper knows every STATUS_FAILURE* constant", 7, failureConstants.size)
+    fun `every_failure_constant_maps_to_its_own_name`() {
+        assertEquals("the platform publishes eight STATUS_FAILURE* constants", 8, failures.size)
+        assertEquals("eight distinct constants", 8, failures.map { it.first }.toSet().size)
+        assertEquals("eight distinct names", 8, failures.map { it.second }.toSet().size)
 
-        for ((status, name) in failureConstants) {
-            assertEquals("status $status", InstallOutcome.Failed(name), UpdateStatusMapper.outcomeOf(status))
+        for ((status, name) in failures) {
+            assertEquals("status $status must map to $name", InstallOutcome.Failed(name), UpdateStatusMapper.outcomeOf(status))
         }
     }
 

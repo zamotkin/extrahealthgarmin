@@ -25,6 +25,7 @@ object UpdateStatusMapper {
         PackageInstaller.STATUS_FAILURE_BLOCKED -> InstallOutcome.Failed("STATUS_FAILURE_BLOCKED")
         PackageInstaller.STATUS_FAILURE_INVALID -> InstallOutcome.Failed("STATUS_FAILURE_INVALID")
         PackageInstaller.STATUS_FAILURE_CONFLICT -> InstallOutcome.Failed("STATUS_FAILURE_CONFLICT")
+        PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> InstallOutcome.Failed("STATUS_FAILURE_INCOMPATIBLE")
         PackageInstaller.STATUS_FAILURE_STORAGE -> InstallOutcome.Failed("STATUS_FAILURE_STORAGE")
         PackageInstaller.STATUS_FAILURE_TIMEOUT -> InstallOutcome.Failed("STATUS_FAILURE_TIMEOUT")
         else -> InstallOutcome.Failed(UNKNOWN_STATUS)
