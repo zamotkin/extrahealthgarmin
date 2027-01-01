@@ -396,7 +396,7 @@ DataStore — the only Room in the app is the Omron blood-pressure database in `
   never logged — its class name is. The updater logs version tags, HTTP codes and byte counts
   only. `NoSensitiveDataInLogsTest` scans the sources and fails the build on a violation.
 - No DI framework — wiring stays manual and explicit.
-- The toolchain is Gradle 9.9.4 / JDK 25 (`JAVA_HOME`) with a single AGP version (9.5.3) declared only in the
+- The toolchain is Gradle 9.9.4 / JDK 25 or newer (`JAVA_HOME` locally; CI builds on Temurin 26) with a single AGP version (9.5.3) declared only in the
   root `build.gradle` `plugins {}` block — no `buildscript {}` classpath. AGP 9 compiles Kotlin via
   its built-in Kotlin support, so `org.jetbrains.kotlin.android` is not applied anywhere and
   Kotlin's `jvmTarget` defaults to `compileOptions.targetCompatibility` (Java 11, required by

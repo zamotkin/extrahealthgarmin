@@ -81,10 +81,10 @@ Garmin Connect shares steps, pulse, sleep, weight and workouts with Health Conne
 
 The APK published on GitHub Releases keeps itself current — no third-party library, no Play in-app update path:
 
-- **The check**: on every app open and in every background sync pass, at most one request per 12 hours across both, to `api.github.com` for the project's latest release — unauthenticated, no credentials, nothing about you; a "Check now" button bypasses the throttle. A release is offered only when its tag is a strict `vMAJOR.MINOR.PATCH` newer than the running version
+- **The check**: on every app open and in every background sync pass, at most one request per 12 hours across both, to `api.github.com` for the project's latest release — unauthenticated, no credentials, nothing about you; a "Check for updates" button bypasses the throttle. A release is offered only when its tag is a strict `vMAJOR.MINOR.PATCH` newer than the running version
 - **Integrity first**: the release's single `.apk` asset is downloaded from `github.com` over HTTPS into app-private storage and its SHA-256 must equal the digest GitHub publishes for that asset — a missing digest or a mismatch deletes the file and reports a failed update without any install attempt. Android's own signature check stays the trust anchor of the install
 - **One-time permission, then by itself**: before you have allowed the app to install apps (Android's `REQUEST_INSTALL_PACKAGES` — the "allow from this source" screen), an update is only announced (one line on Home, one notification when notifications are allowed) and your tap opens that screen after a one-sentence explanation; returning from it continues straight into the install. Once that permission exists, a found update is downloaded and installed without further input — from the background only, never while the app is in the foreground (a silent install would kill the running app). On Android 8–11 the system's confirmation always appears, which is expected
-- **Where it lives**: Settings → About → **App updates** — the current version, an automatic-updates switch (on by default), **Check now** and a status line; Diagnostics shows when the last automatic check ran and the last error. A failed check, download or install never crashes the app and never fails a sync pass
+- **Where it lives**: Settings → About → **App updates** — the current version, an automatic-updates switch (on by default), **Check for updates** and a status line; Diagnostics shows when the last automatic check ran and the last error. A failed check, download or install never crashes the app and never fails a sync pass
 - **Not in a Google Play build**: every Play build is compiled with `-Pehg.selfUpdate=false`, which strips the two install permissions and the status receiver from the APK's manifest and turns every updater entry point off — Play forbids an app to update itself outside Play's mechanism (see Limitations below)
 
 ### 🎨 Unified Material 3 interface
@@ -210,7 +210,7 @@ Sync state is deliberately plain JSON in `filesDir` (no DataStore): weigh-in boo
 
 #### Prerequisites
 - Android Studio with AGP 9 support (a current version)
-- JDK 25 at `JAVA_HOME` (project toolchain: Gradle 9.9.4 / AGP 9.5.3)
+- JDK 25 or newer at `JAVA_HOME` (CI builds on Temurin 26; project toolchain: Gradle 9.9.4 / AGP 9.5.3)
 - Android SDK API 36
 
 #### Build Commands

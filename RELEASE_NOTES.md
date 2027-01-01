@@ -61,7 +61,7 @@ of writing and stays green.
   further input — from the background only, never while the app is in the
   foreground; on Android 8–11 the system's confirmation always appears,
   which is expected. Settings → About gains an "App updates" block
-  (automatic-updates switch on by default, "Check now", a status line), and
+  (automatic-updates switch on by default, "Check for updates", a status line), and
   Diagnostics shows the last automatic check and the last error. A failed
   check, download or install never crashes the app and never fails a sync
   pass. A Google Play build carries none of it (see the upgrade notes)

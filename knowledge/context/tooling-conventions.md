@@ -41,7 +41,7 @@ documents and the test together).
 installs and launches the debug APK; `adb logcat -s MainActivity
 MainViewModel SyncWorker` for runtime logs (plus `ReverseSync`,
 `AppUpdateController`, `UpdateStatusReceiver` for the new phases). Toolchain:
-Gradle 9.9.4 / JDK 25 (`JAVA_HOME`) / AGP 9.5.3 (built-in Kotlin, no
+Gradle 9.9.4 / JDK 25 or newer (`JAVA_HOME` locally; CI on Temurin 26) / AGP 9.5.3 (built-in Kotlin, no
 `org.jetbrains.kotlin.android`), KSP 2.3.16 for Room, compose plugin 2.5.0 =
 AGP's embedded KGP, compose-bom 2026.06.01, material3 1.4.0 stable,
 kotlinx-coroutines 1.11.0, mockito-core 5.25.0.

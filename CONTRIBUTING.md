@@ -5,7 +5,7 @@ Thanks for your interest in contributing! This document covers the essentials.
 ## Project setup
 
 1. Fork and clone the repository
-2. Open in a current Android Studio (AGP 9 support) — JDK 25 at `JAVA_HOME` and Android SDK API 36 are expected (project toolchain: Gradle 9.9.4 / AGP 9.5.3, see [CLAUDE.md](CLAUDE.md))
+2. Open in a current Android Studio (AGP 9 support) — JDK 25 or newer at `JAVA_HOME` (CI builds on Temurin 26) and Android SDK API 36 are expected (project toolchain: Gradle 9.9.4 / AGP 9.5.3, see [CLAUDE.md](CLAUDE.md))
 3. Build a debug APK to verify the toolchain:
 
 ```bash
