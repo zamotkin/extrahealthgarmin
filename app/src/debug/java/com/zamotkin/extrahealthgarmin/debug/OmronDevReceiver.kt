@@ -1,12 +1,15 @@
 package com.zamotkin.extrahealthgarmin.debug
 
-import android.annotation.SuppressLint
+import android.Manifest
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.zamotkin.extrahealthgarmin.omron.ble.FileKeyPersistence
 import com.zamotkin.extrahealthgarmin.omron.ble.KeystoreAesPairingKeyCrypto
 import com.zamotkin.extrahealthgarmin.omron.ble.OmronBleClient
@@ -38,11 +41,10 @@ class OmronDevReceiver : BroadcastReceiver() {
 
     /**
      * Debug-only tooling driven by the owner over adb (never compiled into
-     * release): createBond()/device.name need BLUETOOTH_CONNECT, which the
-     * operator's shell session holds - same suppression stance as the two
-     * GATT connection classes.
+     * release): the receiver runs as the debug app, so the app's own runtime
+     * Bluetooth permission (BLUETOOTH_CONNECT on API 31+, BLUETOOTH below)
+     * is what its bond branch checks before touching the device.
      */
-    @SuppressLint("MissingPermission")
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext
         when (intent.action) {
@@ -68,20 +70,45 @@ class OmronDevReceiver : BroadcastReceiver() {
                     Log.w(TAG, "BOND failed: malformed extra")
                     return@runAsync
                 }
+                if (!hasBluetoothConnectPermission(app)) {
+                    Log.w(TAG, "BOND failed: Bluetooth connect permission not granted")
+                    return@runAsync
+                }
                 val adapter = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
                 val device = adapter.getRemoteDevice(address)
+                // One state change is all the tool needs - the receiver
+                // unregisters itself so no receiver leaks per invocation.
                 app.registerReceiver(
                     object : BroadcastReceiver() {
                         override fun onReceive(ctx: Context, i: Intent) {
                             val state = i.getIntExtra(android.bluetooth.BluetoothDevice.EXTRA_BOND_STATE, -1)
                             val prev = i.getIntExtra(android.bluetooth.BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, -1)
                             Log.i(TAG, "BOND state: $prev -> $state (12=BONDED)")
+                            try {
+                                ctx.unregisterReceiver(this)
+                            } catch (_: IllegalArgumentException) {
+                                // Already unregistered (a duplicate broadcast was
+                                // still queued) - the first event was logged.
+                            }
                         }
                     },
                     IntentFilter(android.bluetooth.BluetoothDevice.ACTION_BOND_STATE_CHANGED),
                 )
-                val started = device.createBond()
-                Log.i(TAG, "BOND createBond() started=$started for '${device.name ?: "unnamed device"}'")
+                // Lint cannot see the runtime check above, so the two
+                // framework calls also handle the permission being revoked
+                // mid-run (a SecurityException, never a suppression).
+                val started = try {
+                    device.createBond()
+                } catch (e: SecurityException) {
+                    Log.w(TAG, "BOND failed: SecurityException from createBond - permission revoked mid-run")
+                    return@runAsync
+                }
+                val name = try {
+                    device.name
+                } catch (e: SecurityException) {
+                    null
+                }
+                Log.i(TAG, "BOND createBond() started=$started for '${name ?: "unnamed device"}'")
             }
             ACTION_IMPORT_KEY -> runAsync(app) { keyStore ->
                 val hex = intent.getStringExtra(EXTRA_KEY)?.trim().orEmpty()
@@ -115,6 +142,21 @@ class OmronDevReceiver : BroadcastReceiver() {
                 pendingResult.finish()
             }
         }
+    }
+
+    /**
+     * The runtime permission createBond()/device.name need: BLUETOOTH_CONNECT
+     * on API 31+, BLUETOOTH below. The receiver never requests a permission;
+     * it just refuses to act without one.
+     */
+    @Suppress("DEPRECATION") // BLUETOOTH is the pre-31 name, deprecated on API 31+
+    private fun hasBluetoothConnectPermission(app: Context): Boolean {
+        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Manifest.permission.BLUETOOTH_CONNECT
+        } else {
+            Manifest.permission.BLUETOOTH
+        }
+        return ContextCompat.checkSelfPermission(app, permission) == PackageManager.PERMISSION_GRANTED
     }
 
     companion object {

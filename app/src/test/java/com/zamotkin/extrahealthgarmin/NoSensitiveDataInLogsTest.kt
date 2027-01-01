@@ -7,13 +7,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
+import java.nio.file.Files
 
 /**
  * Guard test of epic tefal2garmin-gar (release 3.4.0), requirement R1: no
  * log statement in ANY build variant may print a Bluetooth device address
- * or a measurement value (blood pressure, body height) — readings are
- * logged as counts. Release builds strip nothing (minify keeps Log calls),
- * so the rules below hold for debug and release alike.
+ * or a measurement value (blood pressure, weigh-in composition) — readings
+ * are logged as counts. Release builds strip nothing (minify keeps Log
+ * calls), so the rules below hold for debug and release alike.
  *
  * Plain JUnit on purpose (the module's unit tests run with
  * `returnDefaultValues = true`, no Robolectric): the sources are scanned
@@ -21,14 +22,35 @@ import java.io.File
  * further down this file. The rules:
  *
  *  - Rule 1 — inside every `Log.[vdiwe](..)` call, no interpolated
- *    expression may name an address/mac, a `.systolic`/`.diastolic`/
- *    `.pulse` field, or a bare reading collection.
- *  - Rule 2 — NO string template anywhere in main sources may interpolate
- *    an address outside [addressAllowlist]. This is what keeps addresses
- *    out of exception messages and any future reason/detail text that may
- *    end up logged.
+ *    expression may name an address/mac, a measurement field of the
+ *    weigh-in or blood-pressure models (`.systolic`/`.diastolic`/`.pulse`/
+ *    `.height`/`.weight`/`.percentFat`/`.bmi`/... - renames like
+ *    `.systolicMmHg` covered by prefix matching), a bare reading
+ *    collection, or a bare sensitive object (`$source`, `$device`, ...)
+ *    whose default `toString()` carries values or an address; and no
+ *    non-literal operand of a `+`-concatenated message may name an address
+ *    or a measurement field.
+ *  - Rule 2 — NO string template anywhere in the scanned sources may
+ *    interpolate an address outside [addressAllowlist]. This is what keeps
+ *    addresses out of exception messages and any future reason/detail text
+ *    that may end up logged.
  *  - Rule 3 — no `XxxException(`/`XxxError(` message template may
- *    interpolate an address or a blood-pressure field.
+ *    interpolate an address or a measurement field.
+ *
+ * The scanned source roots (all three mandatory, see [sourceRootSpecs]):
+ * `src/main/java`, `src/debug/java` and `src/release/java`, with a
+ * "enough Log calls found" floor per root so the scanner can never silently
+ * scan nothing.
+ *
+ * ### What this guard does not catch
+ *
+ *  - values passed through a locally renamed variable without a member
+ *    path (`val v = r.systolic; "$v"`);
+ *  - messages assembled with `buildString`/`append`;
+ *  - text inside exception messages thrown by platform or third-party code
+ *    and logged through the throwable argument of `Log.x`;
+ *  - data classes outside the sensitive-name lists interpolated whole
+ *    (`$user`, `$profile`).
  *
  * Plus the structural backstop for the routine leak path:
  * [UploadOutcome.BpUploaded.toString] prints counts, never the readings.
@@ -47,8 +69,18 @@ class NoSensitiveDataInLogsTest {
     /** `address` / `mac` as whole words, case-insensitive (`\b` keeps `dialog` and `machine` out). */
     private val addressWord = Regex("(?i)\\baddress\\b|\\bmac\\b")
 
-    /** `.systolic` / `.diastolic` / `.pulse` as property accesses (`\b` keeps `.pulselessCount` out). */
-    private val measurementField = Regex("\\.(systolic|diastolic|pulse)\\b")
+    /**
+     * Measurement fields of the weigh-in and blood-pressure models as
+     * property accesses, with prefix matching so renamed units stay covered
+     * (`.systolicMmHg`, `.pulseBpm`, `.heightMeters`, `.weightKg`,
+     * `.boneMassKg`, ...). `pulse(?!less)` keeps the UI counter
+     * `.pulselessCount` out, `hydration(?!Granted)` keeps the permission
+     * flag `.hydrationGranted` out.
+     */
+    private val measurementField = Regex(
+        "\\.(systolic|diastolic|pulse(?!less)|height|weight|percentFat|bmi|boneMass|leanBodyMass|bodyWater|water|" +
+            "basalMetabolicRate|hydration(?!Granted)|volumeMl|valueMl)\\w*\\b"
+    )
 
     /**
      * A bare collection of readings (`confirmedRecords`, `.readings`, `.records`,
@@ -57,6 +89,15 @@ class NoSensitiveDataInLogsTest {
      */
     private val bareReadingCollection =
         Regex("(?i)(?:\\b|\\.)(confirmedRecords|readings|records|measurements)\\b(?!\\.(size|count\\(\\)))")
+
+    /**
+     * A bare identifier interpolation (no member access, no call) whose
+     * name is one of the sensitive objects - their default `toString()`
+     * carries values or a Bluetooth address. `${source.name}` and
+     * `${records.size}` are member accesses and stay allowed.
+     */
+    private val bareSensitiveName =
+        Regex("^(readings?|records?|measurements?|sources?|devices?|weighIns?|entit(y|ies))$")
 
     /**
      * Files whose string templates may interpolate an address without it ever
@@ -77,21 +118,10 @@ class NoSensitiveDataInLogsTest {
 
     @Test
     fun logCallsMustNotInterpolateAnAddressOrMeasurementValue() {
-        val violations = mainSources().flatMap { (path, file, text) ->
+        val violations = allSources().flatMap { (path, file, text) ->
             KotlinSourceScanner.analyze(path, text).logCalls.flatMap { call ->
-                call.interpolations.mapNotNull { interpolation ->
-                    val reason = when {
-                        addressWord.containsMatchIn(interpolation.expression) ->
-                            "an address/mac (${interpolation.expression})"
-                        measurementField.containsMatchIn(interpolation.expression) ->
-                            "a measurement value (${interpolation.expression})"
-                        bareReadingCollection.containsMatchIn(interpolation.expression) ->
-                            "a bare reading collection (${interpolation.expression}) - log its .size instead"
-                        else -> null
-                    }
-                    reason?.let {
-                        "$file:${interpolation.line}: Log call interpolates $it${callSnippet(call.span)}"
-                    }
+                logCallViolationReasons(call).map { reason ->
+                    "$file:$reason${callSnippet(call.span)}"
                 }
             }
         }
@@ -102,13 +132,45 @@ class NoSensitiveDataInLogsTest {
         )
     }
 
+    /**
+     * Rule 1 core, shared with its scanner tests: every reason the given
+     * Log call trips, each with the precise line inside the call.
+     */
+    private fun logCallViolationReasons(call: KotlinSourceScanner.LogCall): List<String> = buildList {
+        for (interpolation in call.interpolations) {
+            val reason = when {
+                addressWord.containsMatchIn(interpolation.expression) ->
+                    "an address (${interpolation.expression})"
+                measurementField.containsMatchIn(interpolation.expression) ->
+                    "a measurement value (${interpolation.expression})"
+                bareSensitiveName.containsMatchIn(interpolation.expression.trim()) ->
+                    "a bare sensitive object (${interpolation.expression}) - log one of its fields or a count instead"
+                bareReadingCollection.containsMatchIn(interpolation.expression) ->
+                    "a bare reading collection (${interpolation.expression}) - log its .size instead"
+                else -> null
+            }
+            reason?.let { add("line ${interpolation.line}: interpolates $it") }
+        }
+        for (operand in call.concatOperands) {
+            val trimmed = operand.trim()
+            val reason = when {
+                addressWord.containsMatchIn(trimmed) ->
+                    "an address in a concatenated operand (${trimmed.take(80)})"
+                measurementField.containsMatchIn(trimmed) ->
+                    "a measurement value in a concatenated operand (${trimmed.take(80)})"
+                else -> null
+            }
+            reason?.let { add("line ${call.span.line}: concatenates $it") }
+        }
+    }
+
     // ------------------------------------------------------------------ //
     //  Rule 2 — address in any string template                            //
     // ------------------------------------------------------------------ //
 
     @Test
     fun noStringTemplateMayInterpolateAnAddressOutsideTheAllowlist() {
-        val violations = mainSources().flatMap { (path, file, text) ->
+        val violations = allSources().flatMap { (path, file, text) ->
             if (path in addressAllowlist) return@flatMap emptyList()
             KotlinSourceScanner.analyze(path, text).interpolations.mapNotNull { interpolation ->
                 if (addressWord.containsMatchIn(interpolation.expression)) {
@@ -130,7 +192,7 @@ class NoSensitiveDataInLogsTest {
 
     @Test
     fun throwableMessagesMustNotInterpolateAnAddressOrMeasurementValue() {
-        val violations = mainSources().flatMap { (path, file, text) ->
+        val violations = allSources().flatMap { (path, file, text) ->
             KotlinSourceScanner.analyze(path, text).throwableCalls.flatMap { call ->
                 call.interpolations.mapNotNull { interpolation ->
                     val reason = when {
@@ -200,8 +262,8 @@ class NoSensitiveDataInLogsTest {
     @Test
     fun allowlistEntriesAreStillNeeded() {
         val stale = addressAllowlist.keys.filter { path ->
-            val source = mainSources().firstOrNull { it.path == path }
-                ?: throw AssertionError("allowlisted file not found under src/main/java: $path")
+            val source = allSources().firstOrNull { it.path == path }
+                ?: throw AssertionError("allowlisted file not found under the scanned source roots: $path")
             KotlinSourceScanner.analyze(path, source.text).interpolations
                 .none { addressWord.containsMatchIn(it.expression) }
         }
@@ -209,6 +271,102 @@ class NoSensitiveDataInLogsTest {
             "Stale address-allowlist entries (no address template left in them) - remove them: $stale",
             stale.isEmpty()
         )
+    }
+
+    // ------------------------------------------------------------------ //
+    //  The scanned roots (main / debug / release)                         //
+    // ------------------------------------------------------------------ //
+
+    private data class SourceRootSpec(val relativePath: String, val minLogCalls: Int)
+
+    private data class RootSources(val spec: SourceRootSpec, val sources: List<ScannedSource>)
+
+    /**
+     * Every build-variant source set this guard scans, each with its own
+     * "enough Log calls found" floor. Release carries no Log calls today,
+     * so it has no floor - but the root must exist and be scanned.
+     */
+    private val sourceRootSpecs = listOf(
+        SourceRootSpec("src/main/java", minLogCalls = 100),
+        SourceRootSpec("src/debug/java", minLogCalls = 5),
+        SourceRootSpec("src/release/java", minLogCalls = 0),
+    )
+
+    /**
+     * Scans every build-variant source set: `app/src/main/java`,
+     * `app/src/debug/java` and `app/src/release/java` - R1 holds for debug
+     * and release alike. Fails loudly when a root directory is missing or
+     * when a root holds fewer Log calls than its floor in
+     * [sourceRootSpecs] (the scanner would be broken, not the sources).
+     */
+    private fun scannedRoots(moduleDir: File): List<RootSources> =
+        sourceRootSpecs.map { spec ->
+            val dir = File(moduleDir, spec.relativePath)
+            if (!dir.isDirectory) {
+                fail("source root ${spec.relativePath} not found at $dir - the guard needs every build-variant source set present")
+            }
+            val sources = scanDir(dir)
+            val logCallCount = sources.sumOf { KotlinSourceScanner.analyze(it.path, it.text).logCalls.size }
+            if (logCallCount < spec.minLogCalls) {
+                fail(
+                    "only $logCallCount Log calls found under ${spec.relativePath} " +
+                        "(expected at least ${spec.minLogCalls}) - the scanner is broken, not the sources"
+                )
+            }
+            RootSources(spec, sources)
+        }
+
+    private fun scanDir(dir: File): List<ScannedSource> =
+        dir.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".kt") }
+            .sortedBy { it.path }
+            .map { ScannedSource(it.relativeTo(dir).invariantSeparatorsPath, it, it.readText()) }
+            .toList()
+
+    private fun allSources(): List<ScannedSource> =
+        scannedRoots(File(requireNotNull(System.getProperty("user.dir")))).flatMap { it.sources }
+
+    @Test
+    fun scannedRootsMustExistAndMeetTheirFloors() {
+        val module = Files.createTempDirectory("guard-roots").toFile()
+        try {
+            val main = module.resolve("src/main/java")
+            val debug = module.resolve("src/debug/java")
+            val release = module.resolve("src/release/java")
+            main.mkdirs()
+            debug.mkdirs()
+            release.mkdirs()
+            main.resolve("Big.kt").writeText(
+                "fun big() {\n" + (1..100).joinToString("\n") { "Log.i(\"T\", \"line $it\")" } + "\n}"
+            )
+            debug.resolve("D.kt").writeText(
+                "fun d() {\n" + (1..5).joinToString("\n") { "Log.i(\"T\", \"m$it\")" } + "\n}"
+            )
+            // Release may hold zero Log calls - but it must be scanned:
+            release.resolve("R.kt").writeText("val releaseHasNoLogs = true\n")
+            assertEquals(
+                "all three build-variant roots must be scanned",
+                listOf("src/main/java", "src/debug/java", "src/release/java"),
+                scannedRoots(module).map { it.spec.relativePath }
+            )
+            // Below the per-root floor fails loudly:
+            debug.resolve("D.kt").writeText("fun d() {\nLog.i(\"T\", \"only one\")\n}\n")
+            val floorFailure = runCatching { scannedRoots(module) }.exceptionOrNull()
+            assertTrue("the debug floor must be enforced", floorFailure is AssertionError)
+            // A missing root directory fails loudly, naming the root:
+            debug.resolve("D.kt").writeText(
+                "fun d() {\n" + (1..5).joinToString("\n") { "Log.i(\"T\", \"m$it\")" } + "\n}"
+            )
+            release.deleteRecursively()
+            val missingFailure = runCatching { scannedRoots(module) }.exceptionOrNull()
+            assertTrue("a missing root must fail loudly", missingFailure is AssertionError)
+            assertTrue(
+                "the failure must name the missing root",
+                missingFailure?.message?.contains("src/release/java") == true
+            )
+        } finally {
+            module.deleteRecursively()
+        }
     }
 
     // ------------------------------------------------------------------ //
@@ -287,58 +445,142 @@ class NoSensitiveDataInLogsTest {
     }
 
     @Test
+    fun measurementFieldRuleCoversTheWeighInModelFields() {
+        // Every measurement value of the domain models trips, renames included:
+        listOf(
+            "it.systolic",
+            "reading.systolicMmHg",
+            "reading.diastolicMmHg",
+            "it.pulseBpm",
+            "weighIn.heightMeters",
+            "profile.height",
+            "hero.weightKg",
+            "weighIn.percentFat",
+            "weighIn.bmi",
+            "record.boneMassKg",
+            "record.leanBodyMassKg",
+            "record.bodyWaterPercent",
+            "weighIn.basalMetabolicRateKcal",
+            "entry.volumeMl",
+            "log.valueMl",
+            "stats.waterMassKg",
+        ).forEach { expression ->
+            assertTrue(
+                "the measurement field rule must flag $expression",
+                measurementField.containsMatchIn(expression)
+            )
+        }
+        // ...while look-alikes that carry no measurement value stay allowed:
+        listOf(
+            "result.pulselessCount",
+            "snapshot.hydrationGranted",
+            "it.heartRateBpm",
+        ).forEach { expression ->
+            assertTrue(
+                "the measurement field rule must not flag $expression",
+                !measurementField.containsMatchIn(expression)
+            )
+        }
+    }
+
+    @Test
+    fun logCallRuleFlagsBareSensitiveNamesButNotMemberAccess() {
+        fun reasonsFor(logCallSource: String) =
+            KotlinSourceScanner.analyze("t.kt", kt(logCallSource)).logCalls
+                .flatMap { logCallViolationReasons(it) }
+        // Whole objects whose toString() carries values or an address trip:
+        listOf(
+            """Log.i(TAG, "up §source")""",
+            """Log.i(TAG, "up §{device}")""",
+            """Log.i(TAG, "n §reading")""",
+            """Log.i(TAG, "n §record")""",
+            """Log.i(TAG, "n §measurement")""",
+            """Log.i(TAG, "n §weighIn")""",
+            """Log.i(TAG, "n §entity")""",
+        ).forEach { src ->
+            assertTrue("the bare-name rule must flag: $src", reasonsFor(src).isNotEmpty())
+        }
+        // Member accesses and unrelated names stay allowed:
+        listOf(
+            """Log.i(TAG, "up §{source.name}")""",
+            """Log.i(TAG, "n §{records.size}")""",
+            """Log.i(TAG, "n §place")""",
+            """Log.i(TAG, "n §{it.source}")""",
+            """Log.i(TAG, "n §sourcesCount")""",
+        ).forEach { src ->
+            assertTrue("the bare-name rule must not flag: $src", reasonsFor(src).isEmpty())
+        }
+    }
+
+    @Test
+    fun logCallRuleFlagsConcatenatedAddressAndMeasurementOperands() {
+        fun reasonsFor(logCallSource: String) =
+            KotlinSourceScanner.analyze("t.kt", kt(logCallSource)).logCalls
+                .flatMap { logCallViolationReasons(it) }
+        assertTrue(
+            "the concat rule must flag an address operand",
+            reasonsFor("""Log.i(TAG, "dev " + device.address)""").isNotEmpty()
+        )
+        assertTrue(
+            "the concat rule must flag a measurement operand",
+            reasonsFor("""Log.w(TAG, "w " + reading.weightKg)""").isNotEmpty()
+        )
+        assertTrue(
+            "the concat rule must not flag counts or plain literals",
+            reasonsFor("""Log.i(TAG, "n " + ready.size + " ok")""").isEmpty()
+        )
+    }
+
+    @Test
+    fun scannerMasksStringLiteralsAndInterpsInConcatOperands() {
+        val withLiteral = KotlinSourceScanner.analyze(
+            "t.kt",
+            kt("""Log.i(TAG, "dev " + device.address)""")
+        ).logCalls.single()
+        assertEquals(2, withLiteral.concatOperands.size)
+        assertTrue(
+            "the code operand must survive masking: ${withLiteral.concatOperands}",
+            withLiteral.concatOperands.last().contains("device.address")
+        )
+        assertTrue(
+            "the literal operand must be masked: ${withLiteral.concatOperands}",
+            !withLiteral.concatOperands.first().contains("address")
+        )
+        // A `+` inside an interpolation is arithmetic, not message concatenation:
+        val withInterpPlus = KotlinSourceScanner.analyze(
+            "t.kt",
+            kt("""Log.i(TAG, "attempt §{index + 1} of §total")""")
+        ).logCalls.single()
+        assertEquals(1, withInterpPlus.concatOperands.size)
+    }
+
+    @Test
     fun ruleRegexesRespectWordBoundaries() {
         // `dialog` must not read as `dia`, `.pulselessCount` must not read as `.pulse`,
         // and a collection followed by .size is a count, not a leak.
         assertTrue(!addressWord.containsMatchIn("dialogTitle"))
         assertTrue(!addressWord.containsMatchIn("machine"))
         assertTrue(!measurementField.containsMatchIn("result.pulselessCount"))
+        assertTrue(!measurementField.containsMatchIn("snapshot.hydrationGranted"))
         assertTrue(!bareReadingCollection.containsMatchIn("result.records.size"))
         assertTrue(!bareReadingCollection.containsMatchIn("newRecords"))
+        // a bare-name member access is a field, not a whole object:
+        assertTrue(!bareSensitiveName.containsMatchIn("source.name"))
+        assertTrue(!bareSensitiveName.containsMatchIn("sourcesCount"))
         // ...while the real leaks still trip:
         assertTrue(addressWord.containsMatchIn("device.address"))
         assertTrue(measurementField.containsMatchIn("it.systolic"))
         assertTrue(bareReadingCollection.containsMatchIn("outcome.records"))
         assertTrue(bareReadingCollection.containsMatchIn("confirmedRecords"))
+        assertTrue(bareSensitiveName.containsMatchIn("source"))
+        assertTrue(bareSensitiveName.containsMatchIn("devices"))
     }
 
     // ------------------------------------------------------------------ //
     //  Source loading                                                     //
     // ------------------------------------------------------------------ //
 
-    private data class MainSource(val path: String, val file: File, val text: String)
-
-    /**
-     * Unit tests run with the module directory as working directory. Fail
-     * loudly (never silently green) when the sources are not where they are
-     * expected, or when the scan finds suspiciously few Log calls.
-     *
-     * Scans every build-variant source set that exists - R1 holds for debug
-     * and release alike - with `src/main/java` mandatory and the variant
-     * sets (src/debug/java today) picked up when present.
-     */
-    private fun mainSources(): List<MainSource> {
-        val moduleDir = File(System.getProperty("user.dir"))
-        val mainRoot = File(moduleDir, "src/main/java")
-        if (!mainRoot.isDirectory) {
-            fail("main sources not found at $mainRoot - the test needs the app module as working directory")
-        }
-        val roots = listOfNotNull(
-            mainRoot,
-            File(moduleDir, "src/debug/java").takeIf { it.isDirectory },
-        )
-        val sources = roots.flatMap { root ->
-            root.walkTopDown()
-                .filter { it.isFile && it.name.endsWith(".kt") }
-                .sortedBy { it.path }
-                .map { MainSource(it.relativeTo(root).invariantSeparatorsPath, it, it.readText()) }
-        }
-        val logCallCount = sources.sumOf { KotlinSourceScanner.analyze(it.path, it.text).logCalls.size }
-        if (logCallCount < 100) {
-            fail("only $logCallCount Log calls found in ${sources.size} files - the scanner is broken, not the sources")
-        }
-        return sources
-    }
+    private data class ScannedSource(val path: String, val file: File, val text: String)
 
     private fun callSnippet(call: KotlinSourceScanner.CallSpan): String =
         " in: " + call.args.replace('\n', ' ').take(100)
@@ -353,6 +595,11 @@ class NoSensitiveDataInLogsTest {
  * by design: anything not recognized as a string literal or a comment is
  * scanned as code, so an interpolation is never missed, only (harmlessly)
  * over-reported.
+ *
+ * For every Log call the scanner also reports the message's `+`-concatenation
+ * operands with string literals and interpolation contents masked out
+ * ([LogCall.concatOperands]) - the rules check those operands for addresses
+ * and measurement fields the interpolation scan cannot see.
  */
 internal object KotlinSourceScanner {
 
@@ -360,7 +607,11 @@ internal object KotlinSourceScanner {
 
     data class Interpolation(val file: String, val line: Int, val expression: String)
 
-    data class LogCall(val span: CallSpan, val interpolations: List<Interpolation>)
+    data class LogCall(
+        val span: CallSpan,
+        val concatOperands: List<String>,
+        val interpolations: List<Interpolation>,
+    )
 
     data class ThrowableCall(val span: CallSpan, val interpolations: List<Interpolation>)
 
@@ -375,7 +626,14 @@ internal object KotlinSourceScanner {
     private const val LOG = 0
     private const val THROWABLE = 1
 
-    private class Span(val kind: Int, val start: Int, var depth: Int)
+    private class Span(val kind: Int, val start: Int, var depth: Int) {
+        /**
+         * Code-level characters seen inside the span; string literals and
+         * interpolation contents are masked to spaces, so the rules can
+         * split the message on `+` and check the code operands only.
+         */
+        val code = StringBuilder()
+    }
 
     private sealed class Ctx {
         object Code : Ctx()
@@ -383,9 +641,11 @@ internal object KotlinSourceScanner {
         class Str(val raw: Boolean) : Ctx()
     }
 
+    private class LogSpanRecord(val range: IntRange, val code: String)
+
     private class Scanned(
         val interpolations: MutableList<Pair<Int, String>>,
-        val logSpans: MutableList<IntRange>,
+        val logSpans: MutableList<LogSpanRecord>,
         val throwableSpans: MutableList<IntRange>,
     )
 
@@ -401,8 +661,9 @@ internal object KotlinSourceScanner {
         return Analysis(
             logCalls = scanned.logSpans.map { span ->
                 LogCall(
-                    CallSpan(file, lineAt(starts, span.first), source.substring(span.first + 1, span.last)),
-                    inSpan(span)
+                    CallSpan(file, lineAt(starts, span.range.first), source.substring(span.range.first + 1, span.range.last)),
+                    span.code.split('+'),
+                    inSpan(span.range)
                 )
             },
             throwableCalls = scanned.throwableSpans.map { span ->
@@ -429,6 +690,13 @@ internal object KotlinSourceScanner {
         while (i < n) {
             val top = ctx.last()
             var consumed = 1
+            // Inside a Log span: keep the code-level argument text (string
+            // literals and interpolation contents become spaces) so the
+            // `+`-concatenation operands can be checked by the rules.
+            val openLogSpan = openSpans.lastOrNull()
+            if (openLogSpan != null && openLogSpan.kind == LOG) {
+                openLogSpan.code.append(if (top is Ctx.Code) source[i] else ' ')
+            }
             when (top) {
                 is Ctx.Str -> when {
                     // Escaped character (only meaningful in non-raw strings; in raw
@@ -504,8 +772,11 @@ internal object KotlinSourceScanner {
                         val span = openSpans.lastOrNull()
                         if (span != null && --span.depth == 0) {
                             openSpans.removeLast()
-                            (if (span.kind == LOG) scanned.logSpans else scanned.throwableSpans)
-                                .add(span.start..i)
+                            if (span.kind == LOG) {
+                                scanned.logSpans.add(LogSpanRecord(span.start..i, span.code.toString()))
+                            } else {
+                                scanned.throwableSpans.add(span.start..i)
+                            }
                         }
                         token.clear()
                     }
