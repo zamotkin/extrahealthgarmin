@@ -21,10 +21,13 @@ import java.time.Duration
  * The reverse export phase (task tefal2garmin-reverse-export-l9k.4) is
  * pinned the same two ways: its guard is a companion function like
  * [SyncWorker.mapSyncResult], so a facade that throws can be run against it
- * directly; and its PLACE in [SyncWorker.doWork] — after the hydration phase,
- * before the BLE phase, the placement a merge with the update phase must not
- * move — is pinned by scanning the source, the way
- * OmronPairingKeyFileNameWiringTest pins Android-bound wiring.
+ * directly; and its PLACE in [SyncWorker.doWork] — after the hydration pass
+ * and the BLE phase, before the update check - is pinned by scanning the
+ * source, the way OmronPairingKeyFileNameWiringTest pins Android-bound
+ * wiring. The BLE phase reads a monitor that self-advertises right after a
+ * measurement, for a short window only, so it must not wait behind the
+ * export: a first backfill is some 34 Garmin reads with one-second pauses
+ * (RS-4 review).
  *
  * The update phase (task tefal2garmin-self-update-1zq.3,
  * [SyncWorker.runUpdatePhase]) is pinned by its catch ladder: the
@@ -119,12 +122,16 @@ class SyncWorkerTest {
     }
 
     /**
-     * Catches the call line moving: after the hydration phase (so Garmin is
-     * read once the forward passes are done) and before the BLE phase (so a
-     * long backfill never delays a monitor's self-advertising window).
+     * Catches the call line moving. The order is: hydration, then the BLE
+     * phase, then the reverse export, then the update check. The export runs
+     * AFTER the BLE phase because a monitor self-advertises for a short
+     * window right after a measurement and must not wait behind a first
+     * backfill (about 34 Garmin reads with one-second pauses); it stays
+     * before the update check so it remains one of the sync phases, not a
+     * neighbour of the updater.
      */
     @Test
-    fun `reverse_phase_runs_after_hydration`() {
+    fun `reverse_phase_runs_after_the_ble_phase_and_before_the_update_check`() {
         val source = File(requireNotNull(System.getProperty("user.dir")))
             .resolve("src/main/java/com/zamotkin/extrahealthgarmin/health/SyncWorker.kt")
         assertTrue("SyncWorker.kt must be found under the module dir", source.isFile)
@@ -132,13 +139,19 @@ class SyncWorkerTest {
         val doWork = text.substringAfter("override suspend fun doWork()")
             .substringBefore("private suspend fun syncBloodPressure")
 
-        val hydration = doWork.indexOf("syncHydration(facade)")
-        val reverse = doWork.indexOf("syncReverseExport(facade)")
-        val ble = doWork.indexOf("syncBleBloodPressure()")
-        assertTrue("doWork must still call the hydration phase (line: $hydration)", hydration >= 0)
-        assertTrue("doWork must call the reverse export phase exactly once", Regex("syncReverseExport\\(facade\\)").findAll(doWork).count() == 1)
-        assertTrue("the reverse export must run after hydration: $doWork", reverse > hydration)
-        assertTrue("the reverse export must run before the BLE phase: $doWork", ble > reverse)
+        fun callLine(call: String): Int {
+            val matches = Regex(Regex.escape(call)).findAll(doWork).toList()
+            assertTrue("doWork must call $call exactly once, found ${matches.size}: $doWork", matches.size == 1)
+            return matches.single().range.first
+        }
+        val hydration = callLine("syncHydration(facade)")
+        val ble = callLine("syncBleBloodPressure()")
+        val reverse = callLine("syncReverseExport(facade)")
+        val update = callLine("checkForUpdate()")
+
+        assertTrue("the BLE phase must run after hydration: $doWork", ble > hydration)
+        assertTrue("the reverse export must run after the BLE phase: $doWork", reverse > ble)
+        assertTrue("the reverse export must run before the update check: $doWork", update > reverse)
     }
 
     // ------------------------------------------------------------------ //

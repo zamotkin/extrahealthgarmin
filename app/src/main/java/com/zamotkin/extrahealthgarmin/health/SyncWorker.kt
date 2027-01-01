@@ -30,12 +30,14 @@ import java.util.concurrent.TimeUnit
  *    constraints and process death. The worker never touches UI state.
  *
  * One doWork run is sequential phases: the weigh-in engine pass, the Health
- * Connect blood-pressure pass, the hydration pass, the reverse export pass
- * ([syncReverseExport]), the unattended BLE source reads
- * ([BleBpBackgroundSync], epic tefal2garmin-rgu) and the automatic
- * app-update check (epic "Self-update from GitHub Releases",
- * [checkForUpdate]) — each guarded so one phase's failure never fails the
- * worker.
+ * Connect blood-pressure pass, the hydration pass, the unattended BLE source
+ * reads ([BleBpBackgroundSync], epic tefal2garmin-rgu), the reverse export
+ * pass ([syncReverseExport]) and the automatic app-update check (epic
+ * "Self-update from GitHub Releases", [checkForUpdate]) — each guarded so
+ * one phase's failure never fails the worker. The BLE phase runs before the
+ * reverse export on purpose: a monitor self-advertises for a short window
+ * right after a measurement and must not wait behind a first backfill
+ * (about 34 Garmin reads with one-second pauses).
  *
  * Outcome mapping ([mapSyncResult]): every terminal outcome is a success for
  * WorkManager — Idle/Uploaded/PartialUploaded are done deals, and
@@ -67,8 +69,8 @@ class SyncWorker(
             )
             syncBloodPressure(facade, alerts)
             syncHydration(facade)
-            syncReverseExport(facade)
             syncBleBloodPressure()
+            syncReverseExport(facade)
             checkForUpdate()
             mapSyncResult(result)
         } catch (e: SecurityException) {
