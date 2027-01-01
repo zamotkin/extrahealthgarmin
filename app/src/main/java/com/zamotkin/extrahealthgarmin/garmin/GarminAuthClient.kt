@@ -239,6 +239,8 @@ class GarminAuthClient(
      *
      * Refreshes once on expiry and retries once after a 401; retries with
      * backoff on 5xx/transport (max 3 attempts); 429/404 surface immediately.
+     * Every 2xx status is a success: a 204 ("no content", Garmin's answer
+     * to a range that holds nothing) comes back with an empty body.
      * Returns the body plus the (possibly refreshed) tokens.
      */
     suspend fun apiGet(tokens: GarminTokens, path: String): ApiGetResult =
@@ -258,7 +260,7 @@ class GarminAuthClient(
                     throw e
                 }
                 when {
-                    call.code == HTTP_OK -> return@withContext ApiGetResult(call.bodyText, current)
+                    call.code in 200..299 -> return@withContext ApiGetResult(call.bodyText, current)
                     call.code == HTTP_UNAUTHORIZED && !refreshedAfter401 -> {
                         Log.d(TAG, "API $path: HTTP 401 - refreshing DI token once and retrying")
                         current = refreshTokens(current)
@@ -654,7 +656,6 @@ class GarminAuthClient(
         private const val ACCESS_TOKEN_KEY = "access_token"
         private const val REFRESH_TOKEN_KEY = "refresh_token"
 
-        private const val HTTP_OK = GarminHttp.HTTP_OK
         private const val HTTP_UNAUTHORIZED = GarminHttp.HTTP_UNAUTHORIZED
         private const val HTTP_NOT_FOUND = GarminHttp.HTTP_NOT_FOUND
         private const val HTTP_TOO_MANY_REQUESTS = GarminHttp.HTTP_TOO_MANY_REQUESTS

@@ -553,6 +553,27 @@ class GarminAuthClientTest {
     }
 
     // ------------------------------------------------------------------ //
+    //  Reverse export (epic tefal2garmin-reverse-export-l9k)             //
+    // ------------------------------------------------------------------ //
+
+    /**
+     * Garmin answers a range that holds nothing with HTTP 204 and an empty
+     * body: that is "no data" for the caller, not a connection error.
+     */
+    @Test
+    fun `api_204_with_empty_body_is_a_success`() = runBlocking {
+        val tokens = GarminTokens(farFutureJwt(), "rt-old", CLIENT_ID_2025Q2)
+        server.enqueue(MockResponse().setResponseCode(204).setBody(""))
+
+        val result = client.apiGet(tokens, "/hrv-service/hrv/daily/2026-01-01/2026-01-28")
+
+        assertEquals("a 204 carries no body", "", result.body)
+        assertEquals("the untouched token passes through", tokens.diToken, result.tokens.diToken)
+        assertEquals("204 is final: exactly one request, no retry", 1, server.requestCount)
+        assertEquals("/hrv-service/hrv/daily/2026-01-01/2026-01-28", server.takeRequest().path)
+    }
+
+    // ------------------------------------------------------------------ //
     //  Helpers                                                            //
     // ------------------------------------------------------------------ //
 
