@@ -1,5 +1,9 @@
 # Gradle Wrapper Recovery Guide
 
+> **Historical note:** early-project troubleshooting record from the original Gradle 8.x /
+> JDK 17 setup era. The build now runs on AGP 9 / Gradle 9.6.0 / JDK 26 (see
+> [CLAUDE.md](../CLAUDE.md)); kept as a record only.
+
 ## Problem Analysis
 - `gradle-wrapper.jar` file is missing or corrupted
 - `gradle wrapper` command not found in PATH

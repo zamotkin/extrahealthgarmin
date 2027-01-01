@@ -2,6 +2,11 @@
 
 # **PRD: Модуль фоновой синхронизации данных веса и состава тела из Health Connect**
 
+> **Историческая справка:** это исходный PRD перехода на Health Connect (до релиза 2.0.0),
+> сохранённый как основа проектных решений. Реализация в деталях отличается: backfill 30 дней,
+> воркер ~раз в 3 часа, состояние синхронизации — JSON-файл в `filesDir` (без DataStore).
+> Актуальное описание синхронизации — в [CLAUDE.md](../CLAUDE.md).
+
 **Статус:** Draft  
 **Платформа:** Android (minSdk 26 / targetSdk 34+)  
 **Интеграция:** Android Health Connect SDK (androidx.health.connect:connect-client)

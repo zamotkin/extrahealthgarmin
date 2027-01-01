@@ -5,7 +5,7 @@ Thanks for your interest in contributing! This document covers the essentials.
 ## Project setup
 
 1. Fork and clone the repository
-2. Open in Android Studio (Ladybug or later) — JDK 17+ and Android SDK API 36 are expected
+2. Open in a current Android Studio (AGP 9 support) — JDK 26 and Android SDK API 36 are expected
 3. Build a debug APK to verify the toolchain:
 
 ```bash
@@ -23,7 +23,7 @@ Thanks for your interest in contributing! This document covers the essentials.
 ## Pull request conventions
 
 - **Language**: code, identifiers, commits and PR descriptions in English.
-- **Tests**: changes to sync logic, aggregation, FIT encoding or auth **must** come with a unit test — the suite mirrors the packages under `app/src/test/java/com/zamotkin/extrahealthgarmin/` (`health/`, `garmin/`, `data/`, `ui/`).
+- **Tests**: changes to sync logic, aggregation, FIT encoding or auth **must** come with a unit test — the suite mirrors the packages under `app/src/test/java/com/zamotkin/extrahealthgarmin/` (`health/`, `garmin/`, `data/`, `devices/`, `ui/`, `omron/`).
 - **Keep it small**: one logical change per PR; match the surrounding code style (per-class `TAG` logging, manual wiring, no DI framework).
 - **No secrets ever**: never commit Garmin credentials, tokens, keystores or `local.properties`. Debug logging must stay redacted (`RedactingHttpLogger` pattern).
 - **Lint**: `./gradlew lintDebug` should pass.

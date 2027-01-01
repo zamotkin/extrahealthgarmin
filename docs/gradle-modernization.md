@@ -1,5 +1,10 @@
 # Gradle 8.1.0 Modernization
 
+> **Historical note:** early-project proposal for the original Gradle 8.1.0 / Kotlin 1.9.10
+> toolchain of the v1 scaffold (`com.example.tefal2garmin`) — never applied in this form. The
+> build now runs on AGP 9 with built-in Kotlin / Gradle 9.6.0 / JDK 26 (see
+> [CLAUDE.md](../CLAUDE.md)); kept as a record only.
+
 ## Current Issues
 
 ### 1. Deprecated Kotlin Plugin

@@ -12,8 +12,8 @@ body:
     id: version
     attributes:
       label: App version
-      description: "Shown on the main screen or in the release you installed (e.g. 2.0.0)"
-      placeholder: "2.0.0"
+      description: "Shown in Settings → About or in the release you installed (e.g. 3.2.0)"
+      placeholder: "3.2.0"
     validations:
       required: true
   - type: input

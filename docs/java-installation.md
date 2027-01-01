@@ -1,5 +1,9 @@
 # Java Installation Required
 
+> **Historical note:** early-project troubleshooting record from the original Gradle 8.x /
+> JDK 17 setup era. The build now runs on AGP 9 / Gradle 9.6.0 / JDK 26 (see
+> [CLAUDE.md](../CLAUDE.md)); kept as a record only.
+
 ## Current Status
 - System Java not found at standard locations
 - Homebrew Java not installed

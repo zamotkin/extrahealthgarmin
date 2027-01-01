@@ -1,5 +1,9 @@
 # Manual Gradle Wrapper Setup
 
+> **Historical note:** early-project troubleshooting record from the original Gradle 8.x /
+> JDK 17 setup era — manual wrapper acquisition when downloads were blocked. The build now
+> runs on AGP 9 / Gradle 9.6.0 / JDK 26 (see [CLAUDE.md](../CLAUDE.md)); kept as a record only.
+
 ## Issue
 - macOS security restrictions block curl/wget for SSL downloads
 - Python urllib has SSL certificate verification issues

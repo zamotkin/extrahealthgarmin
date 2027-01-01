@@ -9,7 +9,7 @@
 [![SDK](https://img.shields.io/badge/minSdk%2026%20%C2%B7%20targetSdk%2036-blue.svg)](app/build.gradle)
 [![Kotlin](https://img.shields.io/badge/Language-Kotlin-blue.svg)](https://kotlinlang.org)
 
-**Extra Health Garmin** syncs health data into **Garmin Connect** from the sources you already use. Body-composition weigh-ins come from **Health Connect**. Blood-pressure readings come from pluggable sources you connect in the app: an **Omron M7 Intelli IT** monitor over its own Bluetooth LE protocol, **any standard BLE Blood Pressure Service (0x1810) monitor**, or **Health Connect** itself. Every weigh-in is encoded as a standard FIT weight-scale file and every batch of blood-pressure readings as a FIT blood-pressure file with the official Garmin FIT SDK, and uploaded straight to your Garmin Connect account: no manual CSV export, no middleman server, no analytics, no account data stored beyond encrypted session tokens.
+**Extra Health Garmin** syncs health data into **Garmin Connect** from the sources you already use. Body-composition weigh-ins come from **Health Connect**. Blood-pressure readings come from pluggable sources you connect in the app: an **Omron M7 Intelli IT** monitor over its own Bluetooth LE protocol, **any standard BLE Blood Pressure Service (0x1810) monitor**, or **Health Connect** itself. Every weigh-in is encoded as a standard FIT weight-scale file and every batch of blood-pressure readings as a FIT blood-pressure file with the official Garmin FIT SDK, and uploaded straight to your Garmin Connect account: no middleman server, no analytics, no account data stored beyond encrypted session tokens.
 
 Open source (MIT), no ads, no tracking — just your scale and blood-pressure data where you want it.
 
@@ -17,7 +17,7 @@ Open source (MIT), no ads, no tracking — just your scale and blood-pressure da
 
 - **🔄 Health Connect source**: reads weight, body fat, bone mass, lean body mass, body water, basal metabolic rate and height measurements from any scale or app that writes into Health Connect
 - **🧩 Smart aggregation**: measurements taken at the same time are combined into one weigh-in (weight + fat + BMI, with the height record cached for BMI)
-- **⬆️ Garmin auto-upload**: new weigh-ins are encoded into a FIT file (official Garmin FIT SDK) and uploaded straight into your Garmin Connect account — no manual import, no CSV files
+- **⬆️ Garmin auto-upload**: new weigh-ins are encoded into a FIT file (official Garmin FIT SDK) and uploaded straight into your Garmin Connect account — no manual import
 - **🔐 One-time login**: Garmin sign-in (email + password + MFA verification code, garth-style DI OAuth2) — only Keystore-encrypted tokens are stored, never your credentials
 - **⏱️ Background sync**: a WorkManager job re-syncs roughly every 3 hours when a network connection exists; a manual **Sync now** button is always available
 - **✅ Dedup journal**: record ids of uploaded weigh-ins are journaled on-device, so the same weigh-in is never uploaded twice — even across reinstalls of the sync flow or re-reads after a token expiry
@@ -145,8 +145,8 @@ Sync state is deliberately plain JSON in `filesDir` (no DataStore): weigh-in boo
 ## 🔧 Development
 
 ### Prerequisites
-- Android Studio (Ladybug or later recommended)
-- JDK 17+
+- Android Studio with AGP 9 support (a current version)
+- JDK 26 (project toolchain: Gradle 9.6.0 / AGP 9.4.1)
 - Android SDK API 36
 
 ### Build Commands
@@ -157,7 +157,7 @@ Sync state is deliberately plain JSON in `filesDir` (no DataStore): weigh-in boo
 # Release build (needs local app/release.keystore — gitignored)
 ./gradlew assembleRelease
 
-# Run tests (668 unit tests)
+# Run tests (708 unit tests)
 ./gradlew testDebugUnitTest
 
 # Lint check
@@ -188,7 +188,3 @@ Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for build, 
 ## 📄 License
 
 This project is licensed under the [MIT License](LICENSE) — free to use, modify and redistribute.
-
----
-
-If Extra Health Garmin saves you a manual CSV import, consider **starring the repo** — it helps other Health Connect users find it. 🌟

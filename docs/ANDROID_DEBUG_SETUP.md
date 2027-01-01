@@ -10,12 +10,12 @@
 
 1. **Установите Android Studio**
    - Скачайте с [developer.android.com/studio](https://developer.android.com/studio)
-   - Установите Android Studio Arctic Fox или новее
+   - Установите актуальную версию Android Studio (нужна поддержка AGP 9)
 
 2. **Установите Android SDK**
    - В Android Studio: **Tools → SDK Manager**
    - Установите:
-     - ✅ Android SDK Platform (API 30+)
+     - ✅ Android SDK Platform (API 36)
      - ✅ Android SDK Build-Tools
      - ✅ Android SDK Platform-Tools (содержит ADB)
 
@@ -51,7 +51,7 @@
    sdkmanager "platform-tools"
 
    # Установите build tools
-   sdkmanager "build-tools;34.0.0"
+   sdkmanager "build-tools;36.0.0"
 
    # Установите платформу (compileSdk 36)
    sdkmanager "platforms;android-36"
