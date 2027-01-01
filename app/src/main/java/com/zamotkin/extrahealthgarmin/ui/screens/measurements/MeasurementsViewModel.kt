@@ -1,6 +1,7 @@
 package com.zamotkin.extrahealthgarmin.ui.screens.measurements
 
 import android.app.Application
+import android.content.Context
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.lifecycle.LiveData
@@ -584,13 +585,16 @@ class MeasurementsViewModelFactory(
 
         /**
          * The memoized database accessor, shared with the Settings wiring
-         * (task xlg.7): one SQLite connection must serve every caller, so
-         * every ViewModel factory reaches the database through here.
+         * (task xlg.7) and the SyncWorker's BLE BP phase (epic
+         * tefal2garmin-rgu): one SQLite connection must serve every caller,
+         * so every ViewModel factory and the worker reach the database
+         * through here. Takes a plain [Context] so the worker's
+         * applicationContext shares the same instance.
          */
-        internal fun database(app: Application): BloodPressureDatabase =
+        internal fun database(context: Context): BloodPressureDatabase =
             database ?: synchronized(this) {
                 database ?: Room.databaseBuilder(
-                    app,
+                    context,
                     BloodPressureDatabase::class.java,
                     BloodPressureDatabase.DATABASE_NAME
                 )

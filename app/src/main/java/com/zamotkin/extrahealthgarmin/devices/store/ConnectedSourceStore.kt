@@ -42,9 +42,11 @@ import java.io.IOException
  * @property autoSync the per-source post-read upload flag (task .6,
  *   generalizing the old Omron autosync switch): after a successful read
  *   pass the reader runs one Garmin upload pass for this source's slot.
- *   NOT a scheduler - there is no background BP work; the flag only rides
- *   the foreground read (Read now). Defaults to true, and a row saved
- *   before the field existed loads as true (the pre-sources default).
+ *   NOT a scheduler - it only ever rides a read pass: the foreground read
+ *   (Read now), and since epic tefal2garmin-rgu the periodic worker's BLE
+ *   phase and the app-open pass honor it too. Defaults to true, and a row
+ *   saved before the field existed loads as true (the pre-sources
+ *   default).
  * @property createdAt when the source was connected, epoch ms
  */
 data class ConnectedSource(

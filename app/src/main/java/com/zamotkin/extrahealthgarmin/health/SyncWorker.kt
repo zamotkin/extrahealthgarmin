@@ -25,6 +25,11 @@ import java.util.concurrent.TimeUnit
  *  - BACKGROUND: only this worker — WorkManager owns retries, network
  *    constraints and process death. The worker never touches UI state.
  *
+ * One doWork run is sequential phases: the weigh-in engine pass, the Health
+ * Connect blood-pressure pass, the hydration pass and the unattended BLE
+ * source reads ([BleBpBackgroundSync], epic tefal2garmin-rgu) — each guarded
+ * so one phase's failure never fails the worker.
+ *
  * Outcome mapping ([mapSyncResult]): every terminal outcome is a success for
  * WorkManager — Idle/Uploaded/PartialUploaded are done deals, and
  * LoginRequired simply leaves the Connect Garmin entry point visible the next
@@ -55,6 +60,7 @@ class SyncWorker(
             )
             syncBloodPressure(facade, alerts)
             syncHydration(facade)
+            syncBleBloodPressure()
             mapSyncResult(result)
         } catch (e: SecurityException) {
             // Permissions revoked while the pass was running (or background
@@ -93,6 +99,22 @@ class SyncWorker(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Hydration pass failed", e)
+        }
+    }
+
+    /**
+     * Best effort, like the phases above: the unattended BLE source reads
+     * (epic tefal2garmin-rgu, [BleBpBackgroundSync]) never make the worker
+     * fail or retry - a monitor that is asleep, gone or key-rejected simply
+     * waits for the next pass.
+     */
+    private suspend fun syncBleBloodPressure() {
+        try {
+            BleBpBackgroundSync.create(applicationContext).runPass()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "BLE blood pressure pass failed", e)
         }
     }
 
