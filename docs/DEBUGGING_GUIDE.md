@@ -85,7 +85,7 @@ adb logcat -s MainActivity GarminAuth GarminHttp
 ### Проблема 3: Загрузка в Garmin не проходит
 **Решение:**
 - Settings → Garmin Connect: проверьте статус аккаунта; при необходимости войдите заново
-- Debug-сборки логируют HTTP с вырезанными секретами (`RedactingHttpLogger`) — смотрите `GarminHttp`; в любом логе не должно быть ни Bluetooth-адреса устройства, ни значений измерений
+- Debug-сборки логируют HTTP с вырезанными секретами (`RedactingHttpLogger`) — смотрите `GarminHttp`; в любом логе не должно быть ни Bluetooth-адреса устройства, ни значений измерений — за этим следит тест `NoSensitiveDataInLogsTest`
 - Неудачные записи остаются в приложении и повторяются при следующем проходе
 
 ### Проблема 4: Health Connect не отдает данные

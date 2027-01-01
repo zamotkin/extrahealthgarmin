@@ -25,7 +25,7 @@ Thanks for your interest in contributing! This document covers the essentials.
 - **Language**: code, identifiers, commits and PR descriptions in English.
 - **Tests**: changes to sync logic, aggregation, FIT encoding or auth **must** come with a unit test — the suite mirrors the packages under `app/src/test/java/com/zamotkin/extrahealthgarmin/` (`health/`, `garmin/`, `data/`, `devices/`, `ui/`, `omron/`).
 - **Keep it small**: one logical change per PR; match the surrounding code style (per-class `TAG` logging, manual wiring, no DI framework).
-- **No secrets ever**: never commit Garmin credentials, tokens, keystores or `local.properties`. Debug logging must stay redacted (`RedactingHttpLogger` pattern), and no log line may contain a Bluetooth device address or a measurement value either.
+- **No secrets ever**: never commit Garmin credentials, tokens, keystores or `local.properties`. Debug logging must stay redacted (`RedactingHttpLogger` pattern), and no log line may contain a Bluetooth device address or a measurement value either — in debug builds too; `NoSensitiveDataInLogsTest` scans the sources and fails the build on a violation.
 - **Lint**: `./gradlew lintDebug` should pass.
 
 ## Architecture orientation
