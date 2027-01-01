@@ -55,7 +55,10 @@ import java.nio.file.Files
  *  - text inside exception messages thrown by platform or third-party code
  *    and logged through the throwable argument of `Log.x`;
  *  - data classes outside the sensitive-name lists interpolated whole
- *    (`$user`, `$profile`).
+ *    (`$user`, `$profile`);
+ *  - free-text reason strings logged through a property (`outcome.reason`)
+ *    when the text was assembled elsewhere from an exception message - keep
+ *    such reasons static.
  *
  * Plus the structural backstop for the routine leak path:
  * [UploadOutcome.BpUploaded.toString] prints counts, never the readings.

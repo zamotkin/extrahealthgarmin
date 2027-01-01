@@ -36,6 +36,9 @@ import kotlinx.coroutines.launch
  *
  * Import a 32-hex-char key, overwriting the stored one:
  *   adb shell am broadcast -a ...IMPORT_PAIRING_KEY --es key <32hex> -n ...
+ *
+ * Only the adb shell can send these broadcasts: the debug manifest guards
+ * the receiver with the signature-level DUMP permission.
  */
 class OmronDevReceiver : BroadcastReceiver() {
 
@@ -124,7 +127,8 @@ class OmronDevReceiver : BroadcastReceiver() {
                 val hex = intent.getStringExtra(EXTRA_KEY)?.trim().orEmpty()
                 val key = hex.chunked(2).mapNotNull { it.toIntOrNull(16)?.toByte() }.toByteArray()
                 if (key.size != 16) {
-                    Log.w(TAG, "IMPORT failed: expected 32 hex chars, parsed ${key.size} bytes from '$hex'")
+                    // No echo of the raw input: a truncated key is still key material.
+                    Log.w(TAG, "IMPORT failed: expected 32 hex chars, parsed ${key.size} bytes")
                     return@runAsync
                 }
                 // Same key file the reads unlock with (OmronKeyStore's
