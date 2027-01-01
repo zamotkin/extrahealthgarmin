@@ -1,6 +1,7 @@
 package com.zamotkin.extrahealthgarmin.ui.screens.devices
 
 import android.app.Application
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
@@ -13,22 +14,12 @@ import com.zamotkin.extrahealthgarmin.devices.api.SyncMode
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSource
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSourceStore
 import com.zamotkin.extrahealthgarmin.health.HealthSyncWiring
-import com.zamotkin.extrahealthgarmin.omron.ble.PairingKeyHex
 import com.zamotkin.extrahealthgarmin.omron.data.OmronBpRepository
 import com.zamotkin.extrahealthgarmin.ui.screens.measurements.MeasurementsViewModelFactory
-import com.zamotkin.extrahealthgarmin.devices.omron.OmronBleSourceType
 import kotlinx.coroutines.launch
 
 /** Outcome of a confirmed delete-readings action. */
 enum class DeleteReadingsResult { DELETED, FAILED }
-
-/**
- * Outcome of a pairing-key import (bug tefal2garmin-20e): the typed hex
- * parsed and was stored ([IMPORTED]), the input was not 32 hex characters
- * ([INVALID_KEY]), the source's type does not offer imports at all
- * ([NOT_IMPORTABLE]), or the key store write failed ([STORE_FAILED]).
- */
-enum class ImportKeyResult { IMPORTED, INVALID_KEY, NOT_IMPORTABLE, STORE_FAILED }
 
 /**
  * Backs the connected-sources list and detail screens (task
@@ -50,7 +41,7 @@ class SourcesViewModel(
     private val registry: SourceRegistry,
     private val store: ConnectedSourceStore,
     private val bpRepository: OmronBpRepository,
-    private val storeImportedPairingKey: (typeId: String, key: ByteArray) -> Boolean = { _, _ -> false },
+    private val removeDeviceBond: (address: String) -> Unit = {},
 ) : ViewModel() {
 
     private val _sources = MutableLiveData<List<ConnectedSource>>()
@@ -79,11 +70,20 @@ class SourcesViewModel(
      * store's row-atomic [ConnectedSourceStore.remove] (task xlg.16): the
      * old whole-list save could silently revert a row-level write (anchor,
      * fallback flag, mode toggle) a background read pass landed between
-     * its load and its save.
+     * its load and its save. A BLE source's OS bond goes with it (owner
+     * request, bug tefal2garmin-20e follow-up): a leftover bond makes the
+     * next pairing of the same device run on a desynced link (the device
+     * answers PIN_OR_KEY_MISSING and refuses program mode), so "remove" is
+     * the clean start-over it reads as. Bondless singleton sources pass no
+     * address and skip it.
      */
     fun remove(id: String): Boolean {
+        val source = store.load().firstOrNull { it.id == id }
         val removed = store.remove(id)
-        if (removed) refresh()
+        if (removed) {
+            source?.address?.let(removeDeviceBond)
+            refresh()
+        }
         return removed
     }
 
@@ -166,53 +166,6 @@ class SourcesViewModel(
     private fun setDeleteResult(result: DeleteReadingsResult) {
         _deleteResult.value = result
     }
-
-    // ------------------------------------------------------------------ //
-    //  Pairing-key import (bug tefal2garmin-20e)                         //
-    // ------------------------------------------------------------------ //
-
-    private val _importKeyResult = MutableLiveData<ImportKeyResult?>()
-
-    /** Outcome of the last import attempt; null until one ran. */
-    val importKeyResult: LiveData<ImportKeyResult?> = _importKeyResult
-
-    private companion object {
-        private const val TAG = "SourcesViewModel"
-    }
-
-    /**
-     * Replaces the stored pairing key of [sourceId]'s type with the typed
-     * 32-hex-character key of ANOTHER installation (the monitor remembers
-     * one host key, so moving to a new phone or away from a vendor app
-     * means carrying the old key over - the generated one is refused).
-     * Renders only for [importablePairingKey] types; the key file is shared
-     * per type, so one import repairs every source of that type and the
-     * next read pass picks the new key up (a fresh store is built per
-     * pass). The outcome lands on [importKeyResult].
-     */
-    fun importPairingKey(sourceId: String, hex: String) {
-        Log.i(TAG, "importPairingKey: sourceId=$sourceId hexLen=${hex.length}")
-        viewModelScope.launch {
-            val source = store.load().firstOrNull { it.id == sourceId }
-            val importable = source?.let {
-                registry.type(it.sourceTypeId)?.capabilities?.importablePairingKey
-            } == true
-            _importKeyResult.value = if (source == null || !importable) {
-                Log.i(TAG, "importPairingKey: not importable (source=${source?.id})")
-                ImportKeyResult.NOT_IMPORTABLE
-            } else {
-                val key = PairingKeyHex.parse(hex)
-                when {
-                    key == null -> ImportKeyResult.INVALID_KEY
-                    storeImportedPairingKey(source.sourceTypeId, key) -> {
-                        Log.i(TAG, "importPairingKey: imported ${key.size}B key")
-                        ImportKeyResult.IMPORTED
-                    }
-                    else -> ImportKeyResult.STORE_FAILED
-                }
-            }
-        }
-    }
 }
 
 /**
@@ -237,19 +190,21 @@ class SourcesViewModelFactory(
                     dao = MeasurementsViewModelFactory.database(application).dao(),
                     onError = { e -> Log.w(TAG, "BP repository failure: ${e.message}") },
                 ),
-                // Bug tefal2garmin-20e: the key import writes the same
-                // encrypted file every omron read unlocks with
-                // (OmronBleSourceType.storePairingKey); omron-ble is the
-                // only importable type today - a future second one
-                // dispatches on the type id here, same as the add-source
-                // flow's key seams.
-                storeImportedPairingKey = { _, key ->
+                // Owner request (bug tefal2garmin-20e follow-up): removing a
+                // BLE source drops its OS bond too, so re-adding the device
+                // starts from a clean pairing dance instead of a desynced
+                // link. removeBond is a hidden API - reflection, best
+                // effort, never fails the removal.
+                removeDeviceBond = { address ->
                     try {
-                        OmronBleSourceType.storePairingKey(application, key)
-                        true
+                        val adapter = (application.getSystemService(Context.BLUETOOTH_SERVICE)
+                            as android.bluetooth.BluetoothManager).adapter
+                        val device = adapter.getRemoteDevice(address)
+                        val removeBond = device.javaClass.getMethod("removeBond")
+                        val ok = removeBond.invoke(device) as? Boolean ?: true
+                        Log.i(TAG, "removeBond($address) -> $ok")
                     } catch (e: Exception) {
-                        Log.w(TAG, "Pairing key import failed: ${e.message}")
-                        false
+                        Log.w(TAG, "removeBond($address) failed: ${e.message}")
                     }
                 },
             ) as T

@@ -39,12 +39,6 @@ enum class SyncMode { HISTORY, CURRENT }
  *   a once-generated random key, docs/omron-protocol.md §3.3/§12, task
  *   xlg.17). The device still needs a key at unlock - only its origin
  *   changes; manual entry stays reachable as an advanced fallback
- * @property importablePairingKey whether the stored pairing key can be
- *   replaced after pairing (bug tefal2garmin-20e): the monitor remembers
- *   one host key, so an install whose generated key the device rejects
- *   (it was paired on another phone or with another app first) is repaired
- *   by importing that other installation's key instead of re-adding the
- *   source. The source detail renders the import entry only for these.
  * @property userSlotCount how many device user slots a
  *   [UserAttribution.SLOTS] source picks from (the M7 carries two; slots
  *   are 1-based). Ignored for [UserAttribution.NONE] sources.
@@ -55,7 +49,6 @@ data class SourceCapabilities(
     val requiresPairingKey: Boolean,
     val pairingKeyBytes: Int? = null,
     val autoPairingKey: Boolean = false,
-    val importablePairingKey: Boolean = false,
     val userSlotCount: Int = 2
 ) {
 
@@ -154,9 +147,9 @@ sealed class SourceReadResult {
     /**
      * The device rejected the app-level pairing key (bug tefal2garmin-20e):
      * the monitor is registered with a different installation's key (paired
-     * on another phone or through another app first). Repair is importing
-     * that key - for [SourceCapabilities.importablePairingKey] sources the
-     * source detail offers exactly that - not re-adding the source.
+     * on another phone or through another app first). The repair is removing
+     * the source and re-adding it through the guided pairing (the monitor in
+     * transfer mode), which re-registers this install's key.
      */
     data class KeyRejected(val reason: String) : SourceReadResult()
 

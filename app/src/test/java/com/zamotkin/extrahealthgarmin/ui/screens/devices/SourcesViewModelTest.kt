@@ -8,7 +8,6 @@ import com.zamotkin.extrahealthgarmin.devices.omron.OmronBleSourceType
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSource
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSourceStore
 import com.zamotkin.extrahealthgarmin.devices.store.FileConnectedSourceStore
-import com.zamotkin.extrahealthgarmin.omron.ble.PairingKeyHex
 import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureDao
 import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureRecordEntity
 import com.zamotkin.extrahealthgarmin.omron.data.OmronBpRepository
@@ -142,85 +141,18 @@ class SourcesViewModelTest {
     private val store = FakeStore(listOf(omronSource, hcSource))
     private val dao = FakeBpDao()
     private val repository = OmronBpRepository(dao)
+    private val removedBonds = mutableListOf<String>()
 
     private fun newViewModel(): SourcesViewModel = SourcesViewModel(
         registry = SourceRegistry(listOf(OmronBleSourceType, HealthConnectBpSourceType)),
         store = store,
-        bpRepository = repository
+        bpRepository = repository,
+        removeDeviceBond = { address -> removedBonds += address },
     )
 
     // ------------------------------------------------------------------ //
-    //  Pairing-key import (bug tefal2garmin-20e)                         //
-    //  The monitor remembers one host key: the repair for a rejected     //
-    //  generated key is importing the other installation's key.          //
+    //  Remove drops the OS bond (bug tefal2garmin-20e follow-up)         //
     // ------------------------------------------------------------------ //
-
-    private val importedKeys = mutableListOf<Pair<String, ByteArray>>()
-
-    private fun newImportViewModel(storeSucceeds: Boolean = true): SourcesViewModel =
-        SourcesViewModel(
-            registry = SourceRegistry(listOf(OmronBleSourceType, HealthConnectBpSourceType)),
-            store = store,
-            bpRepository = repository,
-            storeImportedPairingKey = { typeId, key ->
-                importedKeys += typeId to key
-                storeSucceeds
-            },
-        )
-
-    @Test
-    fun `import stores the parsed key for an importable source`() {
-        val vm = newImportViewModel()
-        vm.importPairingKey("id-1", " 00112233445566778899aabbccddeEFF ")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(1, importedKeys.size)
-        assertEquals("omron-ble", importedKeys[0].first)
-        // Whitespace and case tolerated on the way in, canonical lowercase out.
-        assertEquals("00112233445566778899aabbccddeeff", PairingKeyHex.format(importedKeys[0].second))
-        assertEquals(ImportKeyResult.IMPORTED, vm.importKeyResult.value)
-    }
-
-    @Test
-    fun `import rejects malformed hex without touching the key store`() {
-        val vm = newImportViewModel()
-        vm.importPairingKey("id-1", "not-hex-at-all")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(ImportKeyResult.INVALID_KEY, vm.importKeyResult.value)
-        assertTrue(importedKeys.isEmpty())
-    }
-
-    @Test
-    fun `import is not offered for sources without the capability`() {
-        val vm = newImportViewModel()
-        // id-2 is the Health Connect singleton - keyless, never importable.
-        vm.importPairingKey("id-2", "00112233445566778899aabbccddeeff")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(ImportKeyResult.NOT_IMPORTABLE, vm.importKeyResult.value)
-        assertTrue(importedKeys.isEmpty())
-    }
-
-    @Test
-    fun `import of an unknown source id is not importable`() {
-        val vm = newImportViewModel()
-        vm.importPairingKey("missing", "00112233445566778899aabbccddeeff")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(ImportKeyResult.NOT_IMPORTABLE, vm.importKeyResult.value)
-        assertTrue(importedKeys.isEmpty())
-    }
-
-    @Test
-    fun `import reports a failed key-store write`() {
-        val vm = newImportViewModel(storeSucceeds = false)
-        vm.importPairingKey("id-1", "00112233445566778899aabbccddeeff")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(1, importedKeys.size) // the write was attempted
-        assertEquals(ImportKeyResult.STORE_FAILED, vm.importKeyResult.value)
-    }
 
     @Test
     fun `load exposes the connected sources`() {
@@ -248,6 +180,24 @@ class SourcesViewModelTest {
         assertTrue(store.saved.isEmpty())
         assertEquals(listOf(hcSource), store.sources)
         assertEquals(listOf(hcSource), vm.sources.value)
+        // Bug tefal2garmin-20e follow-up: the BLE source's OS bond goes
+        // with the row - a leftover bond desyncs the next pairing dance.
+        assertEquals(listOf("AA:BB:CC:DD:EE:FF"), removedBonds)
+    }
+
+    @Test
+    fun `remove of a bondless singleton source touches no bond`() {
+        val vm = newViewModel()
+        assertTrue(vm.remove("id-2")) // Health Connect: no address
+        assertTrue(removedBonds.isEmpty())
+    }
+
+    @Test
+    fun `failed remove drops no bond`() {
+        store.failSave = true
+        val vm = newViewModel()
+        assertFalse(vm.remove("id-1"))
+        assertTrue(removedBonds.isEmpty()) // the row is still there - bond stays
     }
 
     @Test

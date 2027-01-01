@@ -107,17 +107,7 @@
     <string name="measurement_bp_unit">mmHg</string>
     <string name="source_detail_autosync">Upload to Garmin automatically</string>
     <string name="source_detail_autosync_hint">After a successful read, new measurements are uploaded to Garmin</string>
-    <!-- Pairing-key import (bug tefal2garmin-20e): the monitor remembers one
-         host key, so a device first paired elsewhere rejects this install's
-         generated key until that key is imported. -->
-    <string name="source_detail_pairing_key_title">Pairing key</string>
-    <string name="source_detail_pairing_key_hint">Use when the monitor was first paired on another phone or in another app: enter that installation\'s key (32 hex characters) and the next read will unlock with it</string>
-    <string name="source_detail_pairing_key_field_hint">32 hex characters</string>
-    <string name="source_detail_pairing_key_import">Import key</string>
-    <string name="source_detail_pairing_key_imported">Key saved — try reading now</string>
-    <string name="source_detail_pairing_key_invalid">Expected exactly 32 hex characters</string>
-    <string name="source_detail_pairing_key_failed">Could not save the key — try again</string>
-    <string name="omron_key_rejected">The monitor rejected this app\'s pairing key — it is paired with another phone or app. Import that installation\'s key in the source settings</string>
+    <string name="omron_key_rejected">The monitor rejected this app\'s pairing key — it is paired with another phone or app. Remove the source and add it again with the monitor in transfer mode (“-P-”)</string>
 
     <!-- App scaffold (redesign v3, task xlg.1): bottom navigation and
          the interim Measurements/Settings content -->

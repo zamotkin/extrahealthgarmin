@@ -70,7 +70,7 @@ class OmronBleSource(
                 SourceReadResult.ConnectionRequired(result.reason)
             // Bug tefal2garmin-20e: an unlock rejection is NOT a bonding
             // problem - the monitor holds another installation's key, and
-            // the repair is the key import the source detail offers.
+            // the repair is remove-and-re-add through the guided pairing.
             is OmronBleResult.AuthFailed ->
                 SourceReadResult.KeyRejected(result.reason)
             is OmronBleResult.Timeout -> SourceReadResult.Timeout(result.state)
@@ -102,11 +102,6 @@ class OmronBleSource(
             // unregistered M7 accepts any 16-byte key (spec §3.3), and no
             // serial derivation exists to compute one from (spec §12).
             autoPairingKey = true,
-            // Bug tefal2garmin-20e: the M7 remembers one host key, so an
-            // install whose generated key the device rejects (paired on
-            // another phone / through another app first) is repaired by
-            // importing that installation's key in the source detail.
-            importablePairingKey = true,
             userSlotCount = 2
         )
     }

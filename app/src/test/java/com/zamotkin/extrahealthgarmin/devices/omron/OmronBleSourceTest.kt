@@ -146,8 +146,9 @@ class OmronBleSourceTest {
     @Test
     fun `auth failure is a typed key rejection not a bonding problem`() = runTest {
         // Bug tefal2garmin-20e: an unlock rejection means the monitor holds
-        // another installation's key - the repair is the key import, so the
-        // variant must let the UI point there instead of bonding guidance.
+        // another installation's key - the repair is remove-and-re-add
+        // through the guided pairing, so the variant must let the UI point
+        // there instead of bonding guidance.
         bleResult = OmronBleResult.AuthFailed("key rejected")
         assertEquals(
             SourceReadResult.KeyRejected("key rejected"),
