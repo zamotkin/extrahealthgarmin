@@ -2,6 +2,7 @@ package com.zamotkin.extrahealthgarmin.ui.screens.devices
 
 import android.app.Application
 import android.content.Context
+import android.content.IntentSender
 import android.util.Log
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
@@ -9,9 +10,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.zamotkin.extrahealthgarmin.devices.SourceRegistry
+import com.zamotkin.extrahealthgarmin.devices.api.BleBpSourceType
 import com.zamotkin.extrahealthgarmin.devices.api.BpSourceType
 import com.zamotkin.extrahealthgarmin.devices.api.SyncMode
+import com.zamotkin.extrahealthgarmin.devices.presence.AssociationFlow
+import com.zamotkin.extrahealthgarmin.devices.presence.AssociationOutcome
+import com.zamotkin.extrahealthgarmin.devices.presence.PresenceWatchAvailability
+import com.zamotkin.extrahealthgarmin.devices.presence.PresenceWatchPolicy
 import com.zamotkin.extrahealthgarmin.devices.presence.PresenceWatchRearm
+import com.zamotkin.extrahealthgarmin.devices.presence.SystemCompanionPresenceApi
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSource
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSourceStore
 import com.zamotkin.extrahealthgarmin.health.HealthSyncWiring
@@ -21,6 +28,76 @@ import kotlinx.coroutines.launch
 
 /** Outcome of a confirmed delete-readings action. */
 enum class DeleteReadingsResult { DELETED, FAILED }
+
+/** The presence-watch row's render state for one source (task w48.3). */
+data class PresenceWatchRowUi(
+    /** BLE source on a supporting system - false hides the whole row. */
+    val visible: Boolean,
+    /** Automatic upload on - the row's only enable condition (epic RB3). */
+    val enabled: Boolean,
+    /** The stored flag, forced off while the source renders as a problem. */
+    val checked: Boolean,
+    /** The failure helper text is shown (unobservable, or the dialog said no). */
+    val failed: Boolean,
+)
+
+/**
+ * The ViewModel's seam over one association attempt flow (epic
+ * tefal2garmin-w48, task w48.3): production wraps a single
+ * [AssociationFlow] held for the ViewModel's lifetime - the flow instance
+ * must outlive the system dialog, because the dialog's activity result is
+ * routed back into it. The JVM tests fake this interface: the SDK manager
+ * cannot be faked on the plain JVM (same reason AssociationFlowTest drives
+ * the flow's session directly).
+ */
+interface WatchAssociation {
+
+    /** See [AssociationFlow.begin]; [onOutcome] fires exactly once per attempt. */
+    fun begin(
+        address: String,
+        displayName: String,
+        launchDialog: (IntentSender) -> Unit,
+        onOutcome: (AssociationOutcome) -> Unit,
+    )
+
+    /** Routes the dialog's activity result into the open attempt. */
+    fun onDialogResult(resultCode: Int)
+
+    /** Whether a [begin] attempt is still open (no outcome delivered yet). */
+    fun hasOpenAttempt(): Boolean
+
+    /**
+     * Maps a dialog result no [begin] attempt is open for - the
+     * process-death path, where the verdict must still finish the flow.
+     */
+    fun mapDialogResult(resultCode: Int, address: String): AssociationOutcome
+}
+
+/** [WatchAssociation] over one [AssociationFlow] instance. */
+class FlowWatchAssociation(private val flow: AssociationFlow) : WatchAssociation {
+
+    private var open = false
+
+    override fun begin(
+        address: String,
+        displayName: String,
+        launchDialog: (IntentSender) -> Unit,
+        onOutcome: (AssociationOutcome) -> Unit,
+    ) {
+        open = true
+        flow.begin(address, displayName, launchDialog) { outcome ->
+            open = false
+            onOutcome(outcome)
+        }
+    }
+
+    override fun onDialogResult(resultCode: Int) = flow.onDialogResult(resultCode)
+
+    override fun hasOpenAttempt(): Boolean = open
+
+    override fun mapDialogResult(resultCode: Int, address: String): AssociationOutcome =
+        AssociationFlow.mapDialogResult(resultCode, address)
+}
 
 /**
  * Backs the connected-sources list and detail screens (task
@@ -41,7 +118,15 @@ enum class DeleteReadingsResult { DELETED, FAILED }
  * forgets the source's watch ([forgetPresenceWatch], next to the bond
  * removal) and autosync changes re-sync the observed set
  * ([resyncPresenceWatch]) - both injected lambdas, wired in the factory to
- * the process-wide PresenceWatchRearm.
+ * the process-wide PresenceWatchRearm. Task w48.3 added the per-source
+ * presence-watch setting ([setWatchPresence]): the row state
+ * ([presenceWatchRowUi]), the turn-on protocol over the injected
+ * [WatchAssociation] seam (an existing association saves silently; none
+ * asks the system through exactly one dialog, and the flag moves only on
+ * approval - RB3), and the dialog-result routing
+ * ([deliverWatchDialogResult]) that stays correct across rotation and
+ * process death. Opening the screen only ever SYNCS what is already
+ * stored ([syncPresenceWatchFromStore]) - never an association.
  */
 class SourcesViewModel(
     private val registry: SourceRegistry,
@@ -50,6 +135,10 @@ class SourcesViewModel(
     private val removeDeviceBond: (address: String) -> Unit = {},
     private val forgetPresenceWatch: (source: ConnectedSource) -> Unit = {},
     private val resyncPresenceWatch: () -> Unit = {},
+    private val presenceWatchAvailability: () -> Boolean = { false },
+    private val hasWatchAssociation: (address: String) -> Boolean = { false },
+    private val syncWatchedSources: (watched: List<ConnectedSource>) -> List<String> = { emptyList() },
+    private val watchAssociation: WatchAssociation,
 ) : ViewModel() {
 
     private val _sources = MutableLiveData<List<ConnectedSource>>()
@@ -59,8 +148,33 @@ class SourcesViewModel(
     /** Outcome of the last confirmed delete; null until one ran. */
     val deleteResult: LiveData<DeleteReadingsResult?> = _deleteResult
 
+    /**
+     * Source ids whose watch row shows the failure text: the unobservable
+     * ids of the last sync plus the sources whose association attempt was
+     * cancelled or failed. Both render as "switch off + explanation".
+     */
+    private val _watchProblems = MutableLiveData<Set<String>>(emptySet())
+    val watchProblems: LiveData<Set<String>> = _watchProblems
+
+    /** The unobservable ids the last direct sync reported (replaced wholesale). */
+    private var unobservableIds: Set<String> = emptySet()
+
+    /** Sources whose association attempt ended without an approval. */
+    private val failedAssociationIds = mutableSetOf<String>()
+
+    /**
+     * The source whose system dialog is out - the single-flight key: the
+     * dialog's result is delivered against this id, and while it is set
+     * (or an attempt is open) no second association is begun.
+     */
+    private var dialogOutSourceId: String? = null
+
+    /** One availability verdict per ViewModel (stable for the process). */
+    private val presenceWatchSupported: Boolean by lazy { presenceWatchAvailability() }
+
     init {
         refresh()
+        syncPresenceWatchFromStore()
     }
 
     /** Re-reads the store (first entry and every return to the screen). */
@@ -137,16 +251,172 @@ class SourcesViewModel(
      * the id is unknown or the write failed - the old flag stays.
      */
     fun setAutoSync(sourceId: String, enabled: Boolean): Boolean {
-        val saved = store.update(sourceId) { it.copy(autoSync = enabled) }
+        val saved = store.update(sourceId) {
+            // Epic tefal2garmin-w48, RB5 + task w48.3: autosync off clears
+            // the watch flag in the SAME row update, so the row shows the
+            // truth after a restart (turning upload back on does not
+            // resurrect the watch - the user re-taps the setting).
+            it.copy(autoSync = enabled, watchPresence = enabled && it.watchPresence)
+        }
         if (saved) {
-            // Epic tefal2garmin-w48, RB5: autosync off turns the watch off
-            // (and back on when re-enabled) - the observed set is recomputed
-            // from the store, so this works even when the flag was flipped
-            // through the store API rather than this ViewModel.
+            // The observed set is recomputed from the store, so this works
+            // even when the flag was flipped through the store API rather
+            // than this ViewModel.
             resyncPresenceWatch()
+            if (!enabled) {
+                // A source that no longer uploads has nothing to report.
+                unobservableIds -= sourceId
+                failedAssociationIds.remove(sourceId)
+                pushWatchProblems()
+            }
             refresh()
         }
         return saved
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Presence-watch setting (epic tefal2garmin-w48, task w48.3)        //
+    // ------------------------------------------------------------------ //
+
+    /**
+     * The watch row's render state for one stored source: visible only for
+     * BLE sources on systems that can observe companion presence, enabled
+     * only while automatic upload is on, checked per the stored flag -
+     * except a source the controller reports as unobservable renders OFF
+     * with [failed] set (the association was revoked in system settings
+     * while the flag stayed on), and so does a cancelled or failed
+     * association attempt. The screen passes its observed
+     * [watchProblems] value so the row recomposes when the set moves;
+     * callers without an observation get the live value.
+     */
+    fun presenceWatchRowUi(
+        source: ConnectedSource,
+        problems: Set<String> = _watchProblems.value.orEmpty(),
+    ): PresenceWatchRowUi {
+        val ble = source.address != null &&
+            registry.type(source.sourceTypeId) is BleBpSourceType
+        return PresenceWatchRowUi(
+            visible = ble && presenceWatchSupported,
+            enabled = source.autoSync,
+            checked = source.watchPresence && source.id !in problems,
+            failed = source.id in problems,
+        )
+    }
+
+    /**
+     * The watch row's switch (task w48.3, epic RB3). Turning OFF saves the
+     * flag as false and syncs. Turning ON does nothing while automatic
+     * upload is off (the row is disabled); with an association already
+     * held for the source's address it saves the flag and syncs silently -
+     * no dialog; otherwise it asks the system for the association through
+     * exactly one dialog ([launchDialog] receives the system dialog's
+     * IntentSender and must launch it for result) and only an approval
+     * saves the flag. A cancellation or failure leaves the flag false and
+     * marks the row's failure text. The only caller is the user's tap.
+     */
+    fun setWatchPresence(
+        source: ConnectedSource,
+        enabled: Boolean,
+        launchDialog: (IntentSender) -> Unit,
+    ) {
+        if (!enabled) {
+            val saved = store.update(source.id) { it.copy(watchPresence = false) }
+            if (saved) {
+                refresh()
+                syncPresenceWatchFromStore()
+            }
+            return
+        }
+        if (!presenceWatchSupported) return
+        if (!source.autoSync) return // RB3: the row is disabled - nothing to turn on
+        val address = source.address ?: return
+        if (hasWatchAssociation(address)) {
+            saveWatchFlagAndSync(source.id)
+            return
+        }
+        // One association request at a time: an open attempt, or a dialog
+        // whose result has not come back yet, blocks the next tap.
+        if (watchAssociation.hasOpenAttempt() || dialogOutSourceId != null) return
+        dialogOutSourceId = source.id
+        watchAssociation.begin(address, source.name, launchDialog) { outcome ->
+            handleWatchAssociationOutcome(source.id, outcome)
+        }
+    }
+
+    /**
+     * The system dialog's activity result, delivered by the screen's
+     * launcher (the screen's remembered state names the source, so the
+     * result finds its owner after rotation AND after process death). For
+     * an attempt this ViewModel began, the flow's own session decides - a
+     * no-op when the outcome already beat the dialog result (the API 33+
+     * association-created side channel). An attempt this ViewModel never
+     * saw (process death ate it while the dialog stayed open) is finished
+     * from the system's own verdict: an approval still saves the flag.
+     */
+    fun deliverWatchDialogResult(sourceId: String, resultCode: Int) {
+        if (dialogOutSourceId == sourceId) {
+            dialogOutSourceId = null
+            watchAssociation.onDialogResult(resultCode)
+            return
+        }
+        if (watchAssociation.hasOpenAttempt()) return // not ours to finish
+        val source = store.load().firstOrNull { it.id == sourceId } ?: return
+        handleWatchAssociationOutcome(
+            sourceId,
+            watchAssociation.mapDialogResult(resultCode, source.address.orEmpty()),
+        )
+    }
+
+    /**
+     * Reconciles the observed set with what the store says should be
+     * watched and records the unobservable ids for the row state. Pure
+     * observation bookkeeping - no association is ever created here (the
+     * epic's screen-open anti-pattern), so opening the screen is safe.
+     */
+    private fun syncPresenceWatchFromStore() {
+        if (!presenceWatchSupported) return
+        unobservableIds = syncWatchedSources(
+            PresenceWatchPolicy.watched(store.load(), available = true)
+        ).toSet()
+        pushWatchProblems()
+    }
+
+    private fun handleWatchAssociationOutcome(sourceId: String, outcome: AssociationOutcome) {
+        when (outcome) {
+            is AssociationOutcome.Associated -> saveWatchFlagAndSync(sourceId)
+
+            is AssociationOutcome.Cancelled,
+            is AssociationOutcome.Failed,
+            -> {
+                // Cancelled arrives only through the dialog result, which
+                // clears the routing key itself; a Failed attempt must
+                // never leave a dialog flagged out (the pre-dialog and
+                // launch-failure paths deliver no result at all).
+                if (outcome is AssociationOutcome.Failed) dialogOutSourceId = null
+                failedAssociationIds.add(sourceId)
+                pushWatchProblems()
+            }
+        }
+    }
+
+    /**
+     * Saves the flag as true and syncs - only when the row still exists:
+     * the row-atomic update returns false for a source removed elsewhere,
+     * so a late verdict cannot resurrect a deleted row. The stream re-reads
+     * the store either way: a verdict for a row that vanished meanwhile
+     * must not leave its ghost on screen.
+     */
+    private fun saveWatchFlagAndSync(sourceId: String) {
+        val saved = store.update(sourceId) { it.copy(watchPresence = true) }
+        if (saved) {
+            failedAssociationIds.remove(sourceId)
+            syncPresenceWatchFromStore()
+        }
+        refresh()
+    }
+
+    private fun pushWatchProblems() {
+        _watchProblems.value = unobservableIds + failedAssociationIds
     }
 
     // ------------------------------------------------------------------ //
@@ -204,6 +474,15 @@ class SourcesViewModelFactory(
 
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(SourcesViewModel::class.java)) {
+            // Epic tefal2garmin-w48, task w48.3: the presence-watch setting's
+            // collaborators. The controller behind the sync seam stays the
+            // process-wide one (PresenceWatchRearm.controller memoizes it);
+            // the association query rides the same system seam the
+            // controller wraps (SystemCompanionPresenceApi over the app's
+            // CompanionDeviceManager), and the association dialog flow is
+            // held by the ViewModel for its lifetime - one flow instance
+            // outlives the dialog it began.
+            val presenceApi = SystemCompanionPresenceApi(application)
             return SourcesViewModel(
                 registry = HealthSyncWiring.sourceRegistry(),
                 store = HealthSyncWiring.connectedSourceStore(application),
@@ -236,6 +515,14 @@ class SourcesViewModelFactory(
                     PresenceWatchRearm.controller(application).forget(source)
                 },
                 resyncPresenceWatch = { PresenceWatchRearm.rearm(application) },
+                presenceWatchAvailability = {
+                    PresenceWatchAvailability.isSupported(application)
+                },
+                hasWatchAssociation = presenceApi::hasAssociation,
+                syncWatchedSources = { watched ->
+                    PresenceWatchRearm.controller(application).sync(watched).unobservable
+                },
+                watchAssociation = FlowWatchAssociation(AssociationFlow(application)),
             ) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")

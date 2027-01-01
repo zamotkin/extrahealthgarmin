@@ -1,16 +1,21 @@
 package com.zamotkin.extrahealthgarmin.ui.screens.devices
 
+import android.app.Activity
+import android.content.IntentSender
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import com.zamotkin.extrahealthgarmin.devices.SourceRegistry
 import com.zamotkin.extrahealthgarmin.devices.api.SyncMode
 import com.zamotkin.extrahealthgarmin.devices.healthconnect.HealthConnectBpSourceType
 import com.zamotkin.extrahealthgarmin.devices.omron.OmronBleSourceType
+import com.zamotkin.extrahealthgarmin.devices.presence.AssociationFlow
+import com.zamotkin.extrahealthgarmin.devices.presence.AssociationOutcome
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSource
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSourceStore
 import com.zamotkin.extrahealthgarmin.devices.store.FileConnectedSourceStore
 import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureDao
 import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureRecordEntity
 import com.zamotkin.extrahealthgarmin.omron.data.OmronBpRepository
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -39,9 +44,17 @@ import org.junit.Test
  * the same never-throws [OmronBpRepository] calls SettingsViewModel
  * routed to before. Task ui-measurements-slim relocated the per-source
  * autosync toggle from the Measurements source card into the source
- * detail ([SourcesViewModel.setAutoSync]). The registry is the real one
- * (plain-JVM objects, same as SourceRegistryTest); the store is a hand
- * fake.
+ * detail ([SourcesViewModel.setAutoSync]). Epic tefal2garmin-w48, task
+ * w48.3: the presence-watch setting - the row's visibility/enabled/
+ * checked/failure state, the turn-on protocol (existing association ->
+ * silent save; none -> exactly one association request, and the flag
+ * moves only on approval), the turn-off and autosync-off flag clearing,
+ * the unobservable rendering, and the dialog-result routing for both a
+ * living attempt and one process death ate. The registry is the real
+ * one (plain-JVM objects, same as SourceRegistryTest); the store and
+ * the association seam are hand fakes. The string-parity test keeps the
+ * two locales' key sets identical (the four watch strings of this task
+ * included).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SourcesViewModelTest {
@@ -147,6 +160,20 @@ class SourcesViewModelTest {
     private val forgottenWatchSources = mutableListOf<ConnectedSource>()
     private var watchResyncs = 0
 
+    /** The presence-watch availability verdict the ViewModel reads (default: supporting). */
+    private var presenceAvailability = true
+
+    /** Addresses the fake reports as already associated system-side. */
+    private val associatedAddresses = mutableSetOf<String>()
+
+    /** Every watched list handed to the sync seam, in order. */
+    private val syncedWatchedSources = mutableListOf<List<ConnectedSource>>()
+
+    /** What the sync seam reports back as unobservable source ids. */
+    private var unobservableResult: List<String> = emptyList()
+
+    private val watchAssociation = FakeWatchAssociation()
+
     private fun newViewModel(): SourcesViewModel = SourcesViewModel(
         registry = SourceRegistry(listOf(OmronBleSourceType, HealthConnectBpSourceType)),
         store = store,
@@ -154,7 +181,64 @@ class SourcesViewModelTest {
         removeDeviceBond = { address -> removedBonds += address },
         forgetPresenceWatch = { source -> forgottenWatchSources += source },
         resyncPresenceWatch = { watchResyncs++ },
+        presenceWatchAvailability = { presenceAvailability },
+        hasWatchAssociation = { address -> address in associatedAddresses },
+        syncWatchedSources = { watched ->
+            syncedWatchedSources += watched
+            unobservableResult
+        },
+        watchAssociation = watchAssociation,
     )
+
+    /**
+     * The association seam fake (task w48.3): records every attempt, keeps
+     * the open-attempt flag the ViewModel's single-flight guard reads, and
+     * maps dialog results with the SAME decision table the production seam
+     * uses ([AssociationFlow.mapDialogResult] - reusing it here is the
+     * point: the mapping is subtle and must not be re-derived per caller).
+     */
+    private class FakeWatchAssociation : WatchAssociation {
+        class Attempt(
+            val address: String,
+            val displayName: String,
+            val launchDialog: (IntentSender) -> Unit,
+            val onOutcome: (AssociationOutcome) -> Unit,
+        )
+
+        val attempts = mutableListOf<Attempt>()
+        val dialogResults = mutableListOf<Int>()
+        private var open: Attempt? = null
+
+        override fun begin(
+            address: String,
+            displayName: String,
+            launchDialog: (IntentSender) -> Unit,
+            onOutcome: (AssociationOutcome) -> Unit,
+        ) {
+            // The open flag clears when the outcome fires - mirroring the
+            // production FlowWatchAssociation wrapper the ViewModel's
+            // single-flight guard reads through hasOpenAttempt().
+            Attempt(address, displayName, launchDialog) { outcome ->
+                open = null
+                onOutcome(outcome)
+            }.also {
+                attempts += it
+                open = it
+            }
+        }
+
+        override fun onDialogResult(resultCode: Int) {
+            dialogResults += resultCode
+            val attempt = open ?: return
+            open = null
+            attempt.onOutcome(AssociationFlow.mapDialogResult(resultCode, attempt.address))
+        }
+
+        override fun hasOpenAttempt(): Boolean = open != null
+
+        override fun mapDialogResult(resultCode: Int, address: String): AssociationOutcome =
+            AssociationFlow.mapDialogResult(resultCode, address)
+    }
 
     // ------------------------------------------------------------------ //
     //  Remove drops the OS bond (bug tefal2garmin-20e follow-up)         //
@@ -439,5 +523,266 @@ class SourcesViewModelTest {
         assertFalse(vm.setAutoSync("id-1", enabled = false))
 
         assertEquals(0, watchResyncs)
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Presence-watch setting (epic tefal2garmin-w48, task w48.3)        //
+    //  ------------------------------------------------------------------ //
+
+    @Test
+    fun `watch row is visible for a BLE source on a supporting system`() {
+        val vm = newViewModel()
+
+        val row = vm.presenceWatchRowUi(omronSource)
+
+        assertTrue(row.visible)
+        assertTrue(row.enabled)
+        assertFalse(row.checked)
+    }
+
+    @Test
+    fun `watch row is hidden for a Health Connect source`() {
+        val vm = newViewModel()
+
+        assertFalse(vm.presenceWatchRowUi(hcSource).visible)
+    }
+
+    @Test
+    fun `watch row is hidden when the system cannot watch presence`() {
+        presenceAvailability = false
+        val vm = newViewModel()
+
+        assertFalse(vm.presenceWatchRowUi(omronSource).visible)
+        // Nothing is asked of the controller on an unsupported system.
+        assertTrue(syncedWatchedSources.isEmpty())
+    }
+
+    @Test
+    fun `watch row is disabled while automatic upload is off`() {
+        store.sources = listOf(omronSource.copy(autoSync = false))
+        val vm = newViewModel()
+
+        val row = vm.presenceWatchRowUi(store.sources.single())
+
+        assertTrue(row.visible)
+        assertFalse(row.enabled)
+    }
+
+    @Test
+    fun `turning the watch on with an existing association saves the flag and syncs without a dialog`() {
+        val vm = newViewModel()
+        associatedAddresses += "AA:BB:CC:DD:EE:FF"
+
+        vm.setWatchPresence(omronSource, enabled = true) { }
+
+        assertTrue(store.sources.single { it.id == "id-1" }.watchPresence)
+        // The entry sync plus the save's sync - and no dialog anywhere.
+        assertEquals(2, syncedWatchedSources.size)
+        assertEquals(listOf(omronSource.copy(watchPresence = true)), syncedWatchedSources.last())
+        assertTrue(watchAssociation.attempts.isEmpty())
+    }
+
+    @Test
+    fun `turning the watch on without an association requests it for the right source`() {
+        val vm = newViewModel()
+
+        vm.setWatchPresence(omronSource, enabled = true) { }
+
+        val attempt = watchAssociation.attempts.single()
+        assertEquals("AA:BB:CC:DD:EE:FF", attempt.address)
+        assertEquals("OMRON M7", attempt.displayName)
+        // The flag waits for the system's verdict - only the entry sync ran.
+        assertFalse(store.sources.single { it.id == "id-1" }.watchPresence)
+        assertEquals(1, syncedWatchedSources.size)
+        assertTrue(watchAssociation.hasOpenAttempt())
+    }
+
+    @Test
+    fun `association approval saves the flag and syncs the watch`() {
+        val vm = newViewModel()
+        vm.setWatchPresence(omronSource, enabled = true) { }
+        val attempt = watchAssociation.attempts.single()
+
+        attempt.onOutcome(AssociationOutcome.Associated("AA:BB:CC:DD:EE:FF"))
+
+        assertTrue(store.sources.single { it.id == "id-1" }.watchPresence)
+        assertEquals(2, syncedWatchedSources.size)
+        assertFalse(vm.watchProblems.value.orEmpty().contains("id-1"))
+    }
+
+    @Test
+    fun `association cancellation keeps the flag off and marks the failure`() {
+        val vm = newViewModel()
+        vm.setWatchPresence(omronSource, enabled = true) { }
+        val attempt = watchAssociation.attempts.single()
+
+        attempt.onOutcome(AssociationOutcome.Cancelled)
+
+        assertFalse(store.sources.single { it.id == "id-1" }.watchPresence)
+        assertEquals("no sync for a cancelled attempt", 1, syncedWatchedSources.size)
+        assertTrue(vm.watchProblems.value.orEmpty().contains("id-1"))
+        val row = vm.presenceWatchRowUi(store.sources.single { it.id == "id-1" })
+        assertFalse(row.checked)
+        assertTrue(row.failed)
+    }
+
+    @Test
+    fun `association failure keeps the flag off and marks the failure`() {
+        val vm = newViewModel()
+        vm.setWatchPresence(omronSource, enabled = true) { }
+        val attempt = watchAssociation.attempts.single()
+
+        attempt.onOutcome(
+            AssociationOutcome.Failed(AssociationOutcome.Reason.SYSTEM_ERROR)
+        )
+
+        assertFalse(store.sources.single { it.id == "id-1" }.watchPresence)
+        assertEquals(1, syncedWatchedSources.size)
+        assertTrue(vm.watchProblems.value.orEmpty().contains("id-1"))
+    }
+
+    @Test
+    fun `a failed association attempt can be retried`() {
+        val vm = newViewModel()
+        vm.setWatchPresence(omronSource, enabled = true) { }
+        watchAssociation.attempts.single()
+            .onOutcome(AssociationOutcome.Failed(AssociationOutcome.Reason.DIALOG_LAUNCH_FAILED))
+
+        vm.setWatchPresence(omronSource, enabled = true) { }
+
+        assertEquals(2, watchAssociation.attempts.size)
+    }
+
+    @Test
+    fun `turning the watch off saves false and syncs`() {
+        store.sources = listOf(omronSource.copy(watchPresence = true))
+        val vm = newViewModel()
+
+        vm.setWatchPresence(store.sources.single(), enabled = false) { }
+
+        assertFalse(store.sources.single { it.id == "id-1" }.watchPresence)
+        assertEquals(2, syncedWatchedSources.size)
+    }
+
+    @Test
+    fun `turning the watch on with automatic upload off changes nothing`() {
+        store.sources = listOf(omronSource.copy(autoSync = false))
+        val vm = newViewModel()
+
+        vm.setWatchPresence(store.sources.single(), enabled = true) { }
+
+        assertFalse(store.sources.single { it.id == "id-1" }.watchPresence)
+        assertTrue(watchAssociation.attempts.isEmpty())
+        assertEquals(1, syncedWatchedSources.size)
+    }
+
+    @Test
+    fun `a failed watch write keeps the flag off and syncs nothing`() {
+        associatedAddresses += "AA:BB:CC:DD:EE:FF"
+        store.failSave = true
+        val vm = newViewModel()
+
+        vm.setWatchPresence(omronSource, enabled = true) { }
+
+        assertFalse(store.sources.single { it.id == "id-1" }.watchPresence)
+        assertEquals(1, syncedWatchedSources.size)
+    }
+
+    @Test
+    fun `turning automatic upload off clears the watch flag in the same row update`() {
+        store.sources = listOf(omronSource.copy(watchPresence = true))
+        val vm = newViewModel()
+
+        assertTrue(vm.setAutoSync("id-1", enabled = false))
+
+        val row = store.sources.single { it.id == "id-1" }
+        assertFalse(row.autoSync)
+        assertFalse("the stored flag must not survive a restart", row.watchPresence)
+        assertEquals(1, watchResyncs)
+    }
+
+    @Test
+    fun `a controller result naming the source unobservable shows the switch off with the failure text`() {
+        store.sources = listOf(omronSource.copy(watchPresence = true))
+        unobservableResult = listOf("id-1")
+        val vm = newViewModel()
+
+        // The entry sync ran the policy: the watched list carried the row.
+        assertEquals(listOf(store.sources.single()), syncedWatchedSources.single())
+
+        val row = vm.presenceWatchRowUi(store.sources.single())
+        assertFalse("unobservable renders off whatever the store says", row.checked)
+        assertTrue(row.failed)
+    }
+
+    @Test
+    fun `two quick taps issue at most one association request`() {
+        val vm = newViewModel()
+
+        vm.setWatchPresence(omronSource, enabled = true) { }
+        vm.setWatchPresence(omronSource, enabled = true) { }
+
+        assertEquals(1, watchAssociation.attempts.size)
+    }
+
+    @Test
+    fun `the dialog result is routed into the open attempt`() {
+        val vm = newViewModel()
+        vm.setWatchPresence(omronSource, enabled = true) { }
+
+        vm.deliverWatchDialogResult("id-1", Activity.RESULT_OK)
+
+        assertEquals(listOf(Activity.RESULT_OK), watchAssociation.dialogResults)
+        assertTrue(store.sources.single { it.id == "id-1" }.watchPresence)
+        assertEquals(2, syncedWatchedSources.size)
+    }
+
+    @Test
+    fun `a dialog result that outlives its attempt still saves the flag`() {
+        // Process death: the screen's saved state still names the source,
+        // but this fresh ViewModel never saw the attempt begin.
+        val vm = newViewModel()
+
+        vm.deliverWatchDialogResult("id-1", Activity.RESULT_OK)
+
+        assertTrue("no session to feed", watchAssociation.dialogResults.isEmpty())
+        assertTrue(store.sources.single { it.id == "id-1" }.watchPresence)
+        assertEquals(2, syncedWatchedSources.size)
+    }
+
+    @Test
+    fun `a source removed between tap and verdict is not resurrected`() {
+        val vm = newViewModel()
+        vm.setWatchPresence(omronSource, enabled = true) { }
+        val attempt = watchAssociation.attempts.single()
+        store.sources = listOf(hcSource) // removed elsewhere meanwhile
+
+        attempt.onOutcome(AssociationOutcome.Associated("AA:BB:CC:DD:EE:FF"))
+
+        assertTrue(store.sources.none { it.id == "id-1" })
+        assertEquals(listOf(hcSource), vm.sources.value)
+    }
+
+    // ------------------------------------------------------------------ //
+    //  String parity (both locales carry the same keys)                  //
+    //  ------------------------------------------------------------------ //
+
+    @Test
+    fun `english and russian string keys are in parity`() {
+        val en = stringKeys("values")
+        val ru = stringKeys("values-ru")
+
+        assertEquals("every English key has a Russian twin", en, ru)
+    }
+
+    /** The name attributes of one locale's strings.xml (module dir or repo root). */
+    private fun stringKeys(localeDir: String): Set<String> {
+        val file = listOf(File("src/main/res"), File("app/src/main/res"))
+            .map { File(it, "$localeDir/strings.xml") }
+            .firstOrNull { it.isFile }
+            ?: error("strings.xml not found for $localeDir")
+        val namePattern = Regex("""<string\s+name="([^"]+)"""")
+        return namePattern.findAll(file.readText())
+            .mapTo(mutableSetOf()) { it.groupValues[1] }
     }
 }

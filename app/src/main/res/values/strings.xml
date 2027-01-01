@@ -112,6 +112,15 @@
     <string name="measurement_bp_unit">mmHg</string>
     <string name="source_detail_autosync">Upload to Garmin automatically</string>
     <string name="source_detail_autosync_hint">After a successful read, new measurements are uploaded to Garmin</string>
+    <!-- Presence watch (epic tefal2garmin-w48, task w48.3): the per-source
+         opt-in under the automatic-upload row. The summary must not
+         overclaim: Android notices the monitor waking and the app reads it
+         right away, without the app being open; one confirmation; no
+         notification. -->
+    <string name="source_detail_watch_title">Read right after each measurement</string>
+    <string name="source_detail_watch_summary">Android notices when the monitor wakes up and the app reads it right away — without the app being open. Needs a one-time confirmation. No notification.</string>
+    <string name="source_detail_watch_needs_autosync">Turn on automatic upload first.</string>
+    <string name="source_detail_watch_failed">Android did not approve the watch. Try again with Bluetooth on and the monitor switched on.</string>
     <string name="omron_key_rejected">The monitor rejected this app\'s pairing key — it is paired with another phone or app. Remove the source and add it again with the monitor in transfer mode (“-P-”)</string>
 
     <!-- App scaffold (redesign v3, task xlg.1): bottom navigation and

@@ -1,6 +1,9 @@
 package com.zamotkin.extrahealthgarmin.ui.screens.devices
 
 import android.app.Application
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,6 +66,13 @@ private const val NO_SLOT = -1
  * ([StoredReadingsSection]). Task ui-measurements-slim relocated the
  * per-source autosync toggle from the Measurements source card into the
  * detail card area (persisted through [SourcesViewModel.setAutoSync]).
+ * Epic tefal2garmin-w48 (task w48.3) added the presence-watch row right
+ * under the automatic-upload row: visible only for BLE sources on systems
+ * that support companion presence, enabled only while automatic upload is
+ * on, turning on through the system's one association dialog whose result
+ * is routed back via [SourcesViewModel.deliverWatchDialogResult] (the
+ * source id rides rememberSaveable, so the verdict survives rotation and
+ * process death).
  */
 @Composable
 fun SourceDetailScreen(
@@ -75,11 +85,31 @@ fun SourceDetailScreen(
     val viewModel: SourcesViewModel = viewModel(factory = SourcesViewModelFactory(application))
     val sources by viewModel.sources.observeAsState()
     val deleteResult by viewModel.deleteResult.observeAsState()
+    // The watch row's failure marker (unobservable or refused association)
+    // is observed so the row recomposes when the ViewModel learns of it.
+    val watchProblems by viewModel.watchProblems.observeAsState()
     val source = sources?.firstOrNull { it.id == sourceId }
     val type = source?.let { viewModel.typeOf(it.sourceTypeId) }
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
     var confirmDeleteSlot by rememberSaveable { mutableStateOf(NO_SLOT) }
     var confirmDeleteAll by rememberSaveable { mutableStateOf(false) }
+
+    // The system association dialog's result route (epic
+    // tefal2garmin-w48, task w48.3): the id of the source whose dialog is
+    // out survives rotation AND process death (rememberSaveable), so the
+    // recreated composition can hand the verdict to the ViewModel - which
+    // feeds it into its open flow, or maps it directly when process death
+    // ate the attempt.
+    var pendingWatchDialog by rememberSaveable { mutableStateOf<String?>(null) }
+    val watchDialogLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val pending = pendingWatchDialog
+        pendingWatchDialog = null
+        if (pending != null) {
+            viewModel.deliverWatchDialogResult(pending, result.resultCode)
+        }
+    }
 
     // The inverted shared naming rule (owner request): the type's human
     // name is the title, the raw BLE identity the quiet subtitle.
@@ -178,6 +208,62 @@ fun SourceDetailScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // Presence watch (epic tefal2garmin-w48, task w48.3): the
+                // per-source opt-in, rendered ONLY for BLE sources on
+                // systems that can observe companion presence and enabled
+                // only while automatic upload is on (RB3). Turning it on
+                // with no association yet hands the system dialog's sender
+                // to THIS screen's launcher - the association exists only
+                // after the user approves the system's own dialog, and the
+                // dialog's result is routed back through the ViewModel so
+                // it survives rotation and process death.
+                val watchRow = viewModel.presenceWatchRowUi(
+                    source,
+                    watchProblems.orEmpty(),
+                )
+                if (watchRow.visible) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.source_detail_watch_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = watchRow.checked,
+                            enabled = watchRow.enabled,
+                            onCheckedChange = { enabled ->
+                                viewModel.setWatchPresence(source, enabled) { sender ->
+                                    pendingWatchDialog = source.id
+                                    watchDialogLauncher.launch(
+                                        IntentSenderRequest.Builder(sender).build()
+                                    )
+                                }
+                            },
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.source_detail_watch_summary),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (!watchRow.enabled) {
+                        Text(
+                            text = stringResource(R.string.source_detail_watch_needs_autosync),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (watchRow.failed) {
+                        Text(
+                            text = stringResource(R.string.source_detail_watch_failed),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
             }
             // Sync mode (task xlg.5): the segmented History/Current control
             // renders ONLY for sources whose capabilities include both

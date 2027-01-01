@@ -106,7 +106,7 @@ class BleBpSyncSchedulerTest {
     }
 
     @Test
-    fun `enqueue collapses a burst into one unique work request`() {
+    fun `three enqueue attempts are all forwarded under the one unique work name`() {
         val context = ExtraHealthApplication()
         BleBpSyncScheduler.enqueue(context)
         BleBpSyncScheduler.enqueue(context)
