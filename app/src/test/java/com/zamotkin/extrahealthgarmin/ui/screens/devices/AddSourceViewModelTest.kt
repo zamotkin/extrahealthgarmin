@@ -25,7 +25,6 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -38,9 +37,9 @@ import org.junit.Test
  * Pins the [AddSourceViewModel] state machine (task
  * tefal2garmin-app-redesign-v3-xlg.3): scan accumulation and address dedup,
  * late-callback guarding after stop, scanner errors, the BLE permission
- * gate (including the explanatory denial state), pairing-key validation
- * before save, persistence through a faked [ConnectedSourceStore] and the
- * Health Connect grant path.
+ * gate (including the explanatory denial state), the app-supplied-key save
+ * path (guided pairing before the row is persisted), persistence through a
+ * faked [ConnectedSourceStore] and the Health Connect grant path.
  *
  * Same harness conventions as ui.MainViewModelSyncTest: no Robolectric,
  * Dispatchers.Main swapped for a StandardTestDispatcher, LiveData read
@@ -70,21 +69,17 @@ class AddSourceViewModelTest {
             SourceReadResult.Failed("not read in tests")
     }
 
-    /** BLE type shaped like Omron ([requiresKey]) or like the 0x1810 driver.
-     *  [keyBytes] lets a test pin a non-Omron key length (task xlg.14). */
+    /** BLE type shaped like Omron ([requiresKey] - the app supplies the key
+     *  through the guided pairing) or like the keyless 0x1810 driver. */
     private class FakeBleType(
         override val typeId: String,
         private val requiresKey: Boolean,
-        private val keyBytes: Int = 16,
-        private val autoKey: Boolean = false,
     ) : BleBpSourceType {
         override val displayNameRes: Int get() = R.string.bp_source_type_omron_ble
         override val capabilities: SourceCapabilities = SourceCapabilities(
             userAttribution = if (requiresKey) UserAttribution.SLOTS else UserAttribution.NONE,
             supportedSyncModes = setOf(SyncMode.HISTORY, SyncMode.CURRENT),
-            requiresPairingKey = requiresKey,
-            pairingKeyBytes = if (requiresKey) keyBytes else null,
-            autoPairingKey = requiresKey && autoKey
+            requiresPairingKey = requiresKey
         )
 
         override fun createFromDevice(context: Context, device: DiscoveredBleDevice): BpSource =
@@ -162,20 +157,18 @@ class AddSourceViewModelTest {
         scannerFor: (BleBpSourceType) -> BleSourceScanner?,
         missingBlePermissions: () -> List<String>,
         hcBpPermissionGranted: suspend () -> Boolean,
-        storePairingKey: (typeId: String, key: ByteArray) -> String,
-        autoPairingKeyRef: (typeId: String) -> String,
+        obtainPairingKeyRef: (typeId: String) -> String,
         guidedPairing: suspend (typeId: String) -> String?,
         clock: () -> Long,
     ) : AddSourceViewModel(
-        registry, store, scannerFor, missingBlePermissions, hcBpPermissionGranted, storePairingKey, autoPairingKeyRef, guidedPairing, clock
+        registry, store, scannerFor, missingBlePermissions, hcBpPermissionGranted, obtainPairingKeyRef, guidedPairing, clock
     ) {
         fun simulateCleared() = onCleared()
     }
 
     // ---- fixtures --------------------------------------------------- //
 
-    private val keyBleType = FakeBleType("key-ble", requiresKey = true)
-    private val autoKeyType = FakeBleType("auto-ble", requiresKey = true, autoKey = true)
+    private val autoKeyType = FakeBleType("auto-ble", requiresKey = true)
     private val keylessBleType = FakeBleType("keyless-ble", requiresKey = false)
     private val hcType = FakeSingletonType("hc")
     private val scanner = FakeScanner()
@@ -183,7 +176,6 @@ class AddSourceViewModelTest {
 
     private var missingPermissions: List<String> = emptyList()
     private var hcGranted: Boolean = false
-    private val storedKeys = mutableListOf<Pair<String, ByteArray>>()
     private val autoKeyRefs = mutableListOf<String>()
     private var autoKeyRefFails = false
     private var nowMs = 1_000_000L
@@ -193,18 +185,14 @@ class AddSourceViewModelTest {
     private var guidedPairingResult: String? = null
 
     private fun newViewModel(
-        types: List<BpSourceType> = listOf(keyBleType, autoKeyType, keylessBleType, hcType),
+        types: List<BpSourceType> = listOf(autoKeyType, keylessBleType, hcType),
     ): TestableViewModel = TestableViewModel(
         registry = SourceRegistry(types),
         store = store,
         scannerFor = { scanner },
         missingBlePermissions = { missingPermissions },
         hcBpPermissionGranted = { hcGranted },
-        storePairingKey = { typeId, key ->
-            storedKeys += typeId to key
-            "stored-key-ref"
-        },
-        autoPairingKeyRef = { typeId ->
+        obtainPairingKeyRef = { typeId ->
             if (autoKeyRefFails) throw IllegalStateException("key store died")
             autoKeyRefs += typeId
             "auto-key-ref"
@@ -223,13 +211,13 @@ class AddSourceViewModelTest {
     }
 
     /** Starts the flow for [typeId] with permissions granted and one device emitted. */
-    private fun startedScan(vm: TestableViewModel, typeId: String = "key-ble"): FakeScanner.Session {
+    private fun startedScan(vm: TestableViewModel, typeId: String = "auto-ble"): FakeScanner.Session {
         vm.selectOption(typeId)
         scanner.sessions.last().onDevice(DiscoveredBleDevice("OMRON M7", "AA:BB:CC:DD:EE:01", -60))
         return scanner.sessions.last()
     }
 
-    private fun inPairingWithDevice(vm: TestableViewModel, typeId: String = "key-ble") {
+    private fun inPairingWithDevice(vm: TestableViewModel, typeId: String = "auto-ble") {
         startedScan(vm, typeId)
         vm.selectDevice(DiscoveredBleDevice("OMRON M7", "AA:BB:CC:DD:EE:01", -60))
     }
@@ -250,21 +238,17 @@ class AddSourceViewModelTest {
     fun `type picker lists the registry types with their capabilities`() {
         val vm = newViewModel()
         val options = (vm.uiState.value as AddSourceUiState.TypePicker).options
-        assertEquals(listOf("key-ble", "auto-ble", "keyless-ble", "hc"), options.map { it.typeId })
+        assertEquals(listOf("auto-ble", "keyless-ble", "hc"), options.map { it.typeId })
         val key = options[0]
         assertTrue(key.isBle)
+        // The device still needs a key at unlock - the app just supplies it
+        // through the guided pairing (task xlg.17); the user types nothing.
         assertTrue(key.requiresPairingKey)
-        assertFalse(key.autoPairingKey) // a key type without automation keeps the manual field
-        assertEquals(16, key.pairingKeyBytes) // the type's capability, not a constant
         assertTrue(key.supportsUserSlots)
         assertEquals(setOf(SyncMode.HISTORY, SyncMode.CURRENT), key.supportedSyncModes)
-        val auto = options[1]
-        assertTrue(auto.requiresPairingKey) // the device still needs a key at unlock...
-        assertTrue(auto.autoPairingKey)     // ...the app just supplies it (task xlg.17)
-        val hc = options[3]
+        val hc = options[2]
         assertFalse(hc.isBle)
         assertFalse(hc.requiresPairingKey)
-        assertNull(hc.pairingKeyBytes) // keyless type
         assertFalse(hc.supportsUserSlots)
         assertEquals(setOf(SyncMode.CURRENT), hc.supportedSyncModes)
     }
@@ -274,7 +258,7 @@ class AddSourceViewModelTest {
     @Test
     fun `selecting a ble type with permissions granted starts scanning`() {
         val vm = newViewModel()
-        vm.selectOption("key-ble")
+        vm.selectOption("auto-ble")
         assertTrue(vm.uiState.value is AddSourceUiState.Scanning)
         assertEquals(1, scanner.sessions.size)
     }
@@ -283,7 +267,7 @@ class AddSourceViewModelTest {
     fun `missing ble permissions surface the request state`() {
         missingPermissions = listOf("android.permission.BLUETOOTH_SCAN")
         val vm = newViewModel()
-        vm.selectOption("key-ble")
+        vm.selectOption("auto-ble")
         val state = vm.uiState.value as AddSourceUiState.BlePermissionsRequired
         assertEquals(listOf("android.permission.BLUETOOTH_SCAN"), state.permissions)
         assertFalse(state.denied)
@@ -294,7 +278,7 @@ class AddSourceViewModelTest {
     fun `granted ble permissions resume the flow into scanning`() {
         missingPermissions = listOf("android.permission.BLUETOOTH_SCAN")
         val vm = newViewModel()
-        vm.selectOption("key-ble")
+        vm.selectOption("auto-ble")
         vm.onBlePermissionsResult(mapOf("android.permission.BLUETOOTH_SCAN" to true))
         assertTrue(vm.uiState.value is AddSourceUiState.Scanning)
         assertEquals(1, scanner.sessions.size)
@@ -304,7 +288,7 @@ class AddSourceViewModelTest {
     fun `denied ble permissions show the explanatory state`() {
         missingPermissions = listOf("android.permission.BLUETOOTH_SCAN")
         val vm = newViewModel()
-        vm.selectOption("key-ble")
+        vm.selectOption("auto-ble")
         vm.onBlePermissionsResult(mapOf("android.permission.BLUETOOTH_SCAN" to false))
         val state = vm.uiState.value as AddSourceUiState.BlePermissionsRequired
         assertTrue(state.denied)
@@ -367,7 +351,7 @@ class AddSourceViewModelTest {
         val session = startedScan(vm)
         vm.selectDevice(DiscoveredBleDevice("OMRON M7", "AA:BB:CC:DD:EE:01", -60))
         val state = vm.uiState.value as AddSourceUiState.Pairing
-        assertEquals("key-ble", state.option.typeId)
+        assertEquals("auto-ble", state.option.typeId)
         assertEquals("AA:BB:CC:DD:EE:01", state.device?.address)
         assertTrue(session.stopped)
     }
@@ -396,48 +380,7 @@ class AddSourceViewModelTest {
     // ---- pair + save (BLE) ------------------------------------------ //
 
     @Test
-    fun `wrong-length pairing key is rejected before any save`() {
-        val vm = newViewModel()
-        inPairingWithDevice(vm)
-        vm.selectUserSlot(1)
-        vm.submitPairingKey("123456789012345") // 15 bytes
-        val state = vm.uiState.value as AddSourceUiState.Pairing
-        assertTrue(state.keyError)
-        assertTrue(store.saved.isEmpty())
-        assertTrue(storedKeys.isEmpty())
-        vm.submitPairingKey("12345678901234567") // 17 bytes
-        assertTrue((vm.uiState.value as AddSourceUiState.Pairing).keyError)
-        assertTrue(store.saved.isEmpty())
-    }
-
-    @Test
-    fun `key length is validated against the type capability not a fixed 16`() {
-        // A future key-requiring type with a different key length (task xlg.14).
-        val eightByteType = FakeBleType("eight-byte-ble", requiresKey = true, keyBytes = 8)
-        val vm = newViewModel(types = listOf(eightByteType))
-        inPairingWithDevice(vm, "eight-byte-ble")
-        vm.selectUserSlot(1)
-        vm.submitPairingKey("1234567890123456") // Omron's 16 - wrong for this type
-        assertTrue((vm.uiState.value as AddSourceUiState.Pairing).keyError)
-        assertTrue(store.saved.isEmpty())
-        vm.clearKeyError()
-        vm.submitPairingKey("12345678") // matches the type's own capability
-        assertTrue(vm.uiState.value is AddSourceUiState.Done)
-        assertArrayEquals("12345678".toByteArray(), storedKeys.single().second)
-    }
-
-    @Test
-    fun `clearKeyError resets the marker when the user edits the key`() {
-        val vm = newViewModel()
-        inPairingWithDevice(vm)
-        vm.selectUserSlot(1)
-        vm.submitPairingKey("short")
-        vm.clearKeyError()
-        assertFalse((vm.uiState.value as AddSourceUiState.Pairing).keyError)
-    }
-
-    @Test
-    fun `valid pairing key stores the key and saves the source`() {
+    fun `auto key save persists the source row atomically after the guided pairing`() {
         val existing = ConnectedSource(
             id = "existing",
             sourceTypeId = "hc",
@@ -448,21 +391,19 @@ class AddSourceViewModelTest {
         val vm = newViewModel()
         inPairingWithDevice(vm)
         vm.selectUserSlot(2)
-        vm.submitPairingKey("1234567890123456")
+        vm.saveSource()
+        testDispatcher.scheduler.advanceUntilIdle()
         val done = vm.uiState.value as AddSourceUiState.Done
-        assertEquals(1, storedKeys.size)
-        assertEquals("key-ble", storedKeys[0].first)
-        assertArrayEquals("1234567890123456".toByteArray(), storedKeys[0].second)
         // Task xlg.16: the save is one row-atomic add - never a whole-list
         // save the ViewModel built from a stale load.
         assertEquals(1, store.added.size)
         assertTrue(store.saved.isEmpty())
         assertEquals(listOf(existing, done.source), store.sources) // existing rows preserved
         val saved = done.source
-        assertEquals("key-ble", saved.sourceTypeId)
+        assertEquals("auto-ble", saved.sourceTypeId)
         assertEquals("OMRON M7", saved.name)
         assertEquals("AA:BB:CC:DD:EE:01", saved.address)
-        assertEquals("stored-key-ref", saved.pairingKeyRef)
+        assertEquals("auto-key-ref", saved.pairingKeyRef) // the app-supplied key's ref
         assertEquals(2, saved.userSlot) // the one-time pick (task xlg.4)
         assertEquals(SyncMode.HISTORY, saved.syncMode)
         assertEquals(nowMs, saved.createdAt)
@@ -470,7 +411,7 @@ class AddSourceViewModelTest {
     }
 
     @Test
-    fun `the save keeps a row-level update that landed while the flow was running`() {
+    fun `auto key save keeps a concurrent row-level update`() {
         // A background read pass updates an existing row between the flow's
         // start and the save - the row-atomic add must not revert it (the
         // old whole-list save rewrote every row from a fresh-but-then-stale
@@ -486,7 +427,8 @@ class AddSourceViewModelTest {
         inPairingWithDevice(vm)
         vm.selectUserSlot(1)
         store.sources = listOf(existing.copy(lastReadAnchor = 42L, fullReadFallbackPending = true))
-        vm.submitPairingKey("1234567890123456")
+        vm.saveSource()
+        testDispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(vm.uiState.value is AddSourceUiState.Done)
         assertEquals(1, store.added.size)
@@ -499,11 +441,12 @@ class AddSourceViewModelTest {
     @Test
     fun `non-ascii device names survive the flow`() {
         val vm = newViewModel()
-        vm.selectOption("key-ble")
+        vm.selectOption("auto-ble")
         scanner.sessions.last().onDevice(DiscoveredBleDevice("Омрон M7", "AA:BB:CC:DD:EE:05", -55))
         vm.selectDevice(DiscoveredBleDevice("Омрон M7", "AA:BB:CC:DD:EE:05", -55))
         vm.selectUserSlot(1)
-        vm.submitPairingKey("1234567890123456")
+        vm.saveSource()
+        testDispatcher.scheduler.advanceUntilIdle()
         val done = vm.uiState.value as AddSourceUiState.Done
         assertEquals("Омрон M7", done.source.name)
     }
@@ -511,11 +454,12 @@ class AddSourceViewModelTest {
     @Test
     fun `unnamed device falls back to the address as name`() {
         val vm = newViewModel()
-        vm.selectOption("key-ble")
+        vm.selectOption("auto-ble")
         scanner.sessions.last().onDevice(DiscoveredBleDevice("", "AA:BB:CC:DD:EE:06", -55))
         vm.selectDevice(DiscoveredBleDevice("", "AA:BB:CC:DD:EE:06", -55))
         vm.selectUserSlot(1)
-        vm.submitPairingKey("1234567890123456")
+        vm.saveSource()
+        testDispatcher.scheduler.advanceUntilIdle()
         assertEquals("AA:BB:CC:DD:EE:06", (vm.uiState.value as AddSourceUiState.Done).source.name)
     }
 
@@ -527,25 +471,17 @@ class AddSourceViewModelTest {
         val done = vm.uiState.value as AddSourceUiState.Done
         assertEquals("keyless-ble", done.source.sourceTypeId)
         assertNull(done.source.pairingKeyRef)
-        assertTrue(storedKeys.isEmpty())
+        assertTrue(autoKeyRefs.isEmpty()) // keyless: no key seam call at all
     }
 
     @Test
-    fun `saveSource is a no-op for key-requiring types`() {
-        val vm = newViewModel()
-        inPairingWithDevice(vm)
-        vm.saveSource()
-        assertTrue(vm.uiState.value is AddSourceUiState.Pairing)
-        assertTrue(store.saved.isEmpty())
-    }
-
-    @Test
-    fun `failed store write lands in an error state`() {
+    fun `failed store write errors on the auto path`() {
         store.failSave = true
         val vm = newViewModel()
         inPairingWithDevice(vm)
         vm.selectUserSlot(1)
-        vm.submitPairingKey("1234567890123456")
+        vm.saveSource()
+        testDispatcher.scheduler.advanceUntilIdle()
         val state = vm.uiState.value as AddSourceUiState.Error
         assertEquals(R.string.add_source_save_error, state.messageRes)
         assertTrue(store.added.isEmpty())
@@ -556,7 +492,7 @@ class AddSourceViewModelTest {
     @Test
     fun `slots type pairing offers the type's user slots`() {
         val vm = newViewModel()
-        inPairingWithDevice(vm) // key-ble = SLOTS attribution
+        inPairingWithDevice(vm) // auto-ble = SLOTS attribution
         val state = vm.uiState.value as AddSourceUiState.Pairing
         assertTrue(state.option.supportsUserSlots)
         assertEquals(listOf(1, 2), state.option.userSlots)
@@ -593,22 +529,22 @@ class AddSourceViewModelTest {
     }
 
     @Test
-    fun `submitting without a picked slot marks the error and saves nothing`() {
+    fun `saving without a picked slot marks the error and saves nothing`() {
         val vm = newViewModel()
         inPairingWithDevice(vm)
-        vm.submitPairingKey("1234567890123456")
+        vm.saveSource()
         val state = vm.uiState.value as AddSourceUiState.Pairing
         assertTrue(state.slotError)
-        assertFalse(state.keyError) // the key was fine; the slot is the blocker
+        assertTrue(autoKeyRefs.isEmpty()) // no key generated before the pick
         assertTrue(store.saved.isEmpty())
-        assertTrue(storedKeys.isEmpty())
+        assertTrue(store.added.isEmpty())
     }
 
     @Test
     fun `picking a slot after the error clears it`() {
         val vm = newViewModel()
         inPairingWithDevice(vm)
-        vm.submitPairingKey("1234567890123456")
+        vm.saveSource()
         vm.selectUserSlot(1)
         assertFalse((vm.uiState.value as AddSourceUiState.Pairing).slotError)
     }
@@ -618,7 +554,8 @@ class AddSourceViewModelTest {
         val vm = newViewModel()
         inPairingWithDevice(vm)
         vm.selectUserSlot(2)
-        vm.submitPairingKey("1234567890123456")
+        vm.saveSource()
+        testDispatcher.scheduler.advanceUntilIdle()
         val saved = (vm.uiState.value as AddSourceUiState.Done).source
         assertEquals(2, saved.userSlot)
         assertEquals(2, store.added.single().userSlot)
@@ -631,7 +568,7 @@ class AddSourceViewModelTest {
         vm.selectUserSlot(1)
         vm.reset()
         // A fresh flow to pairing starts with no slot pre-selected.
-        vm.selectOption("key-ble")
+        vm.selectOption("auto-ble")
         scanner.sessions.last().onDevice(DiscoveredBleDevice("OMRON M7", "AA:BB:CC:DD:EE:01", -60))
         vm.selectDevice(DiscoveredBleDevice("OMRON M7", "AA:BB:CC:DD:EE:01", -60))
         val state = vm.uiState.value as AddSourceUiState.Pairing
@@ -639,7 +576,7 @@ class AddSourceViewModelTest {
         assertFalse(state.slotError)
     }
 
-    // ---- automatic pairing key (task xlg.17) ------------------------ //
+    // ---- guided pairing (bug tefal2garmin-20e) ---------------------- //
 
     @Test
     fun `auto key type runs the guided pairing then saves without key input`() {
@@ -659,7 +596,6 @@ class AddSourceViewModelTest {
         assertEquals(1, done.source.userSlot)
         assertEquals(listOf("auto-ble"), autoKeyRefs)
         assertEquals(listOf("auto-ble"), guidedCalls) // bug tefal2garmin-20e
-        assertTrue(storedKeys.isEmpty()) // nothing typed - no manual store call
     }
 
     @Test
@@ -679,19 +615,13 @@ class AddSourceViewModelTest {
     }
 
     @Test
-    fun `manual key and keyless saves skip the guided pairing`() {
+    fun `keyless save skips the guided pairing`() {
         val vm = newViewModel()
-        inPairingWithDevice(vm) // key-ble: manual entry path
-        vm.selectUserSlot(1)
-        vm.submitPairingKey("1234567890123456")
-        assertTrue(vm.uiState.value is AddSourceUiState.Done)
-
-        vm.reset() // back to the type picker for the second leg
         inPairingWithDevice(vm, "keyless-ble")
         vm.saveSource()
         assertTrue(vm.uiState.value is AddSourceUiState.Done)
 
-        assertTrue(guidedCalls.isEmpty()) // only the auto-key type pairs guided
+        assertTrue(guidedCalls.isEmpty()) // only key-requiring types pair guided
     }
 
     @Test
@@ -714,33 +644,6 @@ class AddSourceViewModelTest {
         vm.saveSource()
         val state = vm.uiState.value as AddSourceUiState.Error
         assertEquals(R.string.add_source_save_error, state.messageRes)
-        assertTrue(store.added.isEmpty())
-    }
-
-    @Test
-    fun `manual key entry still overrides the automatic path`() {
-        // The advanced fallback (collapsed in the UI): a manually entered
-        // key is stored through the manual seam and no key is generated.
-        val vm = newViewModel()
-        inPairingWithDevice(vm, "auto-ble")
-        vm.selectUserSlot(2)
-        vm.submitPairingKey("1234567890123456")
-        val done = vm.uiState.value as AddSourceUiState.Done
-        assertEquals("stored-key-ref", done.source.pairingKeyRef)
-        assertEquals(1, storedKeys.size)
-        assertEquals("auto-ble", storedKeys[0].first)
-        assertArrayEquals("1234567890123456".toByteArray(), storedKeys[0].second)
-        assertTrue(autoKeyRefs.isEmpty())
-    }
-
-    @Test
-    fun `wrong-length manual key is rejected on the auto path too`() {
-        val vm = newViewModel()
-        inPairingWithDevice(vm, "auto-ble")
-        vm.selectUserSlot(1)
-        vm.submitPairingKey("12345")
-        assertTrue((vm.uiState.value as AddSourceUiState.Pairing).keyError)
-        assertTrue(autoKeyRefs.isEmpty())
         assertTrue(store.added.isEmpty())
     }
 
@@ -812,7 +715,7 @@ class AddSourceViewModelTest {
         val session = startedScan(vm)
         vm.reset()
         val state = vm.uiState.value as AddSourceUiState.TypePicker
-        assertEquals(4, state.options.size)
+        assertEquals(3, state.options.size)
         assertTrue(session.stopped)
     }
 

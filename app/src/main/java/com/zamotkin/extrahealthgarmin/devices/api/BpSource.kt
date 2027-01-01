@@ -29,16 +29,10 @@ enum class SyncMode { HISTORY, CURRENT }
  * @property userAttribution whether readings carry a device user slot
  * @property supportedSyncModes the modes [BpSource.read] accepts
  * @property requiresPairingKey whether connecting needs an app-level
- *   pairing key (Omron's 16-byte key; standard 0x1810 uses system bonding)
- * @property pairingKeyBytes the exact pairing-key length in bytes a
- *   [requiresPairingKey] source accepts (the M7: 16); null for keyless
- *   types - the add-source flow validates the typed key against this
- *   capability, never against a vendor constant
- * @property autoPairingKey whether the app supplies the
- *   [requiresPairingKey] key itself, so the user types nothing (the M7:
- *   a once-generated random key, docs/omron-protocol.md §3.3/§12, task
- *   xlg.17). The device still needs a key at unlock - only its origin
- *   changes; manual entry stays reachable as an advanced fallback
+ *   pairing key (Omron's 16-byte key; standard 0x1810 uses system bonding).
+ *   The app supplies the key itself (docs/omron-protocol.md §3.3/§12, task
+ *   xlg.17): the guided pairing programs it into the device before the
+ *   source row is saved - the user never types one
  * @property userSlotCount how many device user slots a
  *   [UserAttribution.SLOTS] source picks from (the M7 carries two; slots
  *   are 1-based). Ignored for [UserAttribution.NONE] sources.
@@ -47,8 +41,6 @@ data class SourceCapabilities(
     val userAttribution: UserAttribution,
     val supportedSyncModes: Set<SyncMode>,
     val requiresPairingKey: Boolean,
-    val pairingKeyBytes: Int? = null,
-    val autoPairingKey: Boolean = false,
     val userSlotCount: Int = 2
 ) {
 

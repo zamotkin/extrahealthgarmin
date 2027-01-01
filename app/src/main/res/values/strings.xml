@@ -146,14 +146,9 @@
     <string name="add_source_scan_again">Scan again</string>
     <string name="add_source_scan_error">Scanning failed</string>
     <string name="add_source_pair_title">Connect %1$s</string>
-    <string name="add_source_key_label">Pairing key</string>
-    <!-- Task xlg.17: the Omron pair step asks for nothing (the app generates its own key);
-         manual entry survives as the collapsed advanced fallback below. -->
+    <!-- Task xlg.17: the Omron pair step asks for nothing (the app generates its own key
+         and the guided pairing programs it into the monitor). -->
     <string name="add_source_auto_key_hint">Before tapping Save: press and hold the monitor’s Bluetooth button until “-P-” appears, and keep it close. After tapping Save, confirm the pairing request on this phone — the app sets the monitor up by itself. This is needed only once.</string>
-    <string name="add_source_key_advanced">Enter pairing key manually</string>
-    <string name="add_source_key_use_manual">Use this key</string>
-    <string name="add_source_key_hint">Advanced: only needed when the monitor was paired to another app that set its own key. Enter exactly 16 characters — the app will use this key instead of its own.</string>
-    <string name="add_source_key_error">The pairing key must be exactly 16 characters.</string>
     <!-- One-time device user pick (task tefal2garmin-app-redesign-v3-xlg.4):
          rendered only for source types with user slots (Omron). -->
     <string name="add_source_slot_hint">Which monitor user are you? Only this user\'s readings enter the app.</string>

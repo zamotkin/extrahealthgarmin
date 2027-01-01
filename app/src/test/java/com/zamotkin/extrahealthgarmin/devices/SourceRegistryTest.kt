@@ -45,11 +45,10 @@ class SourceRegistryTest {
             SourceCapabilities(
                 userAttribution = UserAttribution.SLOTS,
                 supportedSyncModes = setOf(SyncMode.HISTORY, SyncMode.CURRENT),
-                requiresPairingKey = true,
-                pairingKeyBytes = 16,
-                // Task xlg.17: the M7 key is app-supplied (generated once),
-                // so the add-source flow asks for no key input.
-                autoPairingKey = true
+                // Task xlg.17: the M7 key is app-supplied (generated once)
+                // and programmed by the guided pairing, so the add-source
+                // flow asks for no key input.
+                requiresPairingKey = true
             ),
             type?.capabilities
         )

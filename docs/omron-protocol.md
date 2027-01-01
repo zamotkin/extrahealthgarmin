@@ -468,9 +468,12 @@ Implemented behavior (task xlg.17, this repo): the add-source flow asks for NO k
 app generates one random 16-byte key per install via the existing `OmronKeyStore.getOrCreate()`
 (§3.1 semantics; unit-tested in `OmronKeyStoreTest`) and unlocks with it — valid per row 5 for an
 unregistered monitor. If the monitor was previously REGISTERED by another client (e.g. paired
-through UBPM/Omron Connect with their key, §3.2), unlock with our generated key would fail; that
-case keeps manual key entry as a collapsed ADVANCED fallback in the pairing step
-(`submitPairingKey` path unchanged). The DIS serial read needs no protocol change: with no
+through UBPM/Omron Connect with their key, §3.2), unlock with our generated key would fail; the
+manual key entry that used to cover that case was removed in release 3.4.0 (it skipped the guided
+pairing and worked unreliably with the M7), so the repair is removing the source and re-adding it
+through the guided pairing, which re-registers this install's key (§3.2). A key stored by the
+pre-3.4.0 manual entry keeps working unchanged: `OmronKeyStore.getOrCreate` returns it as-is, and
+no stored key is ever regenerated. The DIS serial read needs no protocol change: with no
 derivation existing, a serial read would produce no key material, so none was added (the DIS map
 in §1.1 stands as-is). Real-hardware confirmation of the generated-key unlock rides with the
 epic's on-device verification task (.10), per R11.

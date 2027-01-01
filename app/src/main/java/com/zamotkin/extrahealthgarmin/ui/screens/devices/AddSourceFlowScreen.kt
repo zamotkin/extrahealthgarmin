@@ -17,18 +17,13 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -75,11 +70,9 @@ fun AddSourceFlowScreen(
         PermissionController.createRequestPermissionResultContract()
     ) { granted -> viewModel.onHcPermissionsResult(granted) }
 
-    var pairingKey by rememberSaveable { mutableStateOf("") }
-
     // Haptic confirm on the save action (task xlg.8): every variant of the
-    // flow's "Save" (pairing key submit, keyless BLE, granted Health
-    // Connect) goes through these two wrappers.
+    // flow's "Save" (key-requiring BLE, keyless BLE, granted Health
+    // Connect) goes through this wrapper.
     val haptics = LocalHapticFeedback.current
 
     Column(
@@ -104,16 +97,7 @@ fun AddSourceFlowScreen(
 
             is AddSourceUiState.Pairing -> PairingContent(
                 state = s,
-                key = pairingKey,
-                onKeyChanged = {
-                    pairingKey = it
-                    if (s.keyError) viewModel.clearKeyError()
-                },
                 onSelectSlot = viewModel::selectUserSlot,
-                onSubmitKey = {
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    viewModel.submitPairingKey(pairingKey)
-                },
                 onSave = {
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                     viewModel.saveSource()
@@ -244,10 +228,7 @@ private fun DeviceList(devices: List<DiscoveredBleDevice>, onDevice: (Discovered
 @Composable
 private fun PairingContent(
     state: AddSourceUiState.Pairing,
-    key: String,
-    onKeyChanged: (String) -> Unit,
     onSelectSlot: (Int) -> Unit,
-    onSubmitKey: () -> Unit,
     onSave: () -> Unit,
     onGrantHc: () -> Unit,
 ) {
@@ -303,10 +284,11 @@ private fun PairingContent(
         Spacer(modifier = Modifier.height(16.dp))
     }
     when {
-        state.option.requiresPairingKey && state.option.autoPairingKey -> {
+        state.option.requiresPairingKey -> {
             // Task xlg.17: the app supplies the key (generated once per
-            // install) - instructions only, mirroring the 0x1810 bonding
-            // step style; the user enters nothing.
+            // install) and the guided pairing programs it into the monitor
+            // - instructions only, mirroring the 0x1810 bonding step style;
+            // the user enters nothing.
             Text(
                 text = stringResource(R.string.add_source_auto_key_hint),
                 style = MaterialTheme.typography.bodyMedium,
@@ -317,50 +299,6 @@ private fun PairingContent(
                 text = stringResource(R.string.add_source_save),
                 onClick = onSave,
                 modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            // Manual entry survives as a collapsed advanced fallback - for
-            // a monitor registered by another app with its own key.
-            var advancedKeyOpen by rememberSaveable { mutableStateOf(false) }
-            if (advancedKeyOpen) {
-                Text(
-                    text = stringResource(R.string.add_source_key_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                ManualKeyFields(
-                    key = key,
-                    onKeyChanged = onKeyChanged,
-                    keyError = state.keyError,
-                    submitLabel = stringResource(R.string.add_source_key_use_manual),
-                    onSubmit = onSubmitKey,
-                    tonalSubmit = true,
-                )
-            } else {
-                TextButton(
-                    onClick = { advancedKeyOpen = true },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = stringResource(R.string.add_source_key_advanced))
-                }
-            }
-        }
-
-        state.option.requiresPairingKey -> {
-            Text(
-                text = stringResource(R.string.add_source_key_hint),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            ManualKeyFields(
-                key = key,
-                onKeyChanged = onKeyChanged,
-                keyError = state.keyError,
-                submitLabel = stringResource(R.string.add_source_save),
-                onSubmit = onSubmitKey,
-                tonalSubmit = false,
             )
         }
 
@@ -411,46 +349,6 @@ private fun PairingContent(
             }
         }
     }
-}
-
-/**
- * The manual pairing-key entry (task xlg.17): the text field with its
- * length-error marker and the submit button. Rendered as the PRIMARY step
- * for key types without automation and as the revealed ADVANCED fallback
- * inside the auto-key step - only [submitLabel]/[tonalSubmit] differ.
- */
-@Composable
-private fun ManualKeyFields(
-    key: String,
-    onKeyChanged: (String) -> Unit,
-    keyError: Boolean,
-    submitLabel: String,
-    onSubmit: () -> Unit,
-    tonalSubmit: Boolean,
-) {
-    OutlinedTextField(
-        value = key,
-        onValueChange = onKeyChanged,
-        label = { Text(text = stringResource(R.string.add_source_key_label)) },
-        isError = keyError,
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
-    )
-    if (keyError) {
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = stringResource(R.string.add_source_key_error),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
-        )
-    }
-    Spacer(modifier = Modifier.height(16.dp))
-    EhgButton(
-        text = submitLabel,
-        onClick = onSubmit,
-        tonal = tonalSubmit,
-        modifier = Modifier.fillMaxWidth(),
-    )
 }
 
 /**

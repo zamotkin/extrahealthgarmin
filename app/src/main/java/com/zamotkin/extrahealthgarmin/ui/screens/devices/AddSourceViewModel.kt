@@ -46,21 +46,12 @@ import java.util.UUID
  *   (the one-time pick of task xlg.4 renders for such types)
  * @property userSlots the pickable device user slots, 1-based; empty when
  *   [supportsUserSlots] is false (nothing to configure)
- * @property pairingKeyBytes the exact pairing-key length the type accepts,
- *   straight from its capabilities; null for keyless types (task xlg.14:
- *   the length rides with the capability, no vendor constant here)
- * @property autoPairingKey whether the app supplies the pairing key itself
- *   (task xlg.17): the pair step asks for nothing and Save obtains the
- *   key through the flow's auto-key seam; manual entry stays reachable as
- *   an advanced fallback (submitPairingKey)
  */
 data class SourceTypeOption(
     val typeId: String,
     @StringRes val nameRes: Int,
     val isBle: Boolean,
     val requiresPairingKey: Boolean,
-    val pairingKeyBytes: Int?,
-    val autoPairingKey: Boolean,
     val supportsUserSlots: Boolean,
     val userSlots: List<Int>,
     val supportedSyncModes: Set<SyncMode>,
@@ -107,17 +98,16 @@ sealed interface AddSourceUiState {
     /**
      * Connect step, shaped by the type's capabilities: [device] is the scan
      * pick (null for singleton sources such as Health Connect); a
-     * key-requiring BLE type renders the 16-byte key entry ([keyError]
-     * marks a rejected key); a singleton renders the permission step
-     * ([permissionGranted] after the pre-check, [permissionDenied] after a
-     * refused grant). SLOTS-attribution types pick their device user once
-     * here (task xlg.4): [selectedUserSlot] is the pick, [slotError] marks
-     * a save attempted without one.
+     * key-requiring BLE type shows the guided-pairing instructions (the
+     * app supplies the key - the user enters nothing); a singleton renders
+     * the permission step ([permissionGranted] after the pre-check,
+     * [permissionDenied] after a refused grant). SLOTS-attribution types
+     * pick their device user once here (task xlg.4): [selectedUserSlot] is
+     * the pick, [slotError] marks a save attempted without one.
      */
     data class Pairing(
         val option: SourceTypeOption,
         val device: DiscoveredBleDevice? = null,
-        val keyError: Boolean = false,
         val permissionGranted: Boolean = false,
         val permissionDenied: Boolean = false,
         val selectedUserSlot: Int? = null,
@@ -156,11 +146,9 @@ sealed interface AddSourceUiState {
  * Drives the add-source flow state machine (task xlg.3). Every environment
  * dependency is an injected seam, so the whole machine is unit-testable
  * with fakes: scanning runs through [BleSourceScanner] (never inside a
- * Composable), persistence through [ConnectedSourceStore], the pairing key
- * through [storePairingKey] (which owns HOW keys are stored - the flow
- * only validates the length), the app-supplied key of auto-key types
- * (task xlg.17) through [autoPairingKeyRef], permissions through
- * [missingBlePermissions] and [hcBpPermissionGranted].
+ * Composable), persistence through [ConnectedSourceStore], the
+ * app-supplied pairing key (task xlg.17) through [obtainPairingKeyRef],
+ * permissions through [missingBlePermissions] and [hcBpPermissionGranted].
  *
  * Scan lifecycle: at most one live [BleSourceScanner.ScanSession]; late
  * callbacks after stop are dropped by session generation (a second guard
@@ -175,8 +163,7 @@ open class AddSourceViewModel(
     private val scannerFor: (BleBpSourceType) -> BleSourceScanner?,
     private val missingBlePermissions: () -> List<String>,
     private val hcBpPermissionGranted: suspend () -> Boolean,
-    private val storePairingKey: (typeId: String, key: ByteArray) -> String,
-    private val autoPairingKeyRef: (typeId: String) -> String,
+    private val obtainPairingKeyRef: (typeId: String) -> String,
     private val guidedPairing: suspend (typeId: String) -> String? = { null },
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
@@ -387,63 +374,25 @@ open class AddSourceViewModel(
     }
 
     /**
-     * Submits the typed pairing key: a SLOTS type without its user pick or a
-     * key whose length differs from the type's
-     * [SourceTypeOption.pairingKeyBytes] capability is rejected BEFORE any
-     * save; a valid one is stored through the seam and the source saved.
-     */
-    fun submitPairingKey(key: String) {
-        val state = _uiState.value as? AddSourceUiState.Pairing ?: return
-        if (!state.option.requiresPairingKey) return
-        if (missingUserSlot(state)) return
-        val keyBytes = key.toByteArray(Charsets.UTF_8)
-        if (keyBytes.size != state.option.pairingKeyBytes) {
-            _uiState.value = state.copy(keyError = true)
-            return
-        }
-        val keyRef = try {
-            storePairingKey(state.option.typeId, keyBytes)
-        } catch (e: Exception) {
-            Log.e(TAG, "Pairing key store failed", e)
-            _uiState.value = AddSourceUiState.Error(
-                messageRes = R.string.add_source_save_error,
-                detail = e.message
-            )
-            return
-        }
-        persist(state.option, state.device, keyRef, state.selectedUserSlot)
-    }
-
-    /** Typing after a rejected key clears the error marker. */
-    fun clearKeyError() {
-        val state = _uiState.value as? AddSourceUiState.Pairing ?: return
-        if (state.keyError) {
-            _uiState.value = state.copy(keyError = false)
-        }
-    }
-
-    /**
      * Saves the source with no key input: keyless types (standard 0x1810)
-     * persist directly; auto-key types (task xlg.17, the Omron flow's
-     * happy path) first obtain the app-supplied key through the seam -
-     * one random 16-byte key per install, stored by the key store - and
-     * then run the GUIDED DEVICE PAIRING (bug tefal2garmin-20e) before the
-     * row is saved: the app connects, the monitor's SMP Security Request
-     * brings up the OS pairing dialog (the user confirms it once on the
-     * screen the PairingDevice state instructs), and the app-level key is
-     * programmed into the monitor while that completes, so the first read
-     * unlocks instead of answering "key not registered". A failed pass
-     * saves nothing - the error state tells the user to put the monitor in
-     * transfer mode and retry. Key types without automation still demand
-     * [submitPairingKey].
+     * persist directly; key-requiring types (the Omron flow) first obtain
+     * the app-supplied key through the seam - one random 16-byte key per
+     * install, stored by the key store - and then run the GUIDED DEVICE
+     * PAIRING (bug tefal2garmin-20e) before the row is saved: the app
+     * connects, the monitor's SMP Security Request brings up the OS
+     * pairing dialog (the user confirms it once on the screen the
+     * PairingDevice state instructs), and the app-level key is programmed
+     * into the monitor while that completes, so the first read unlocks
+     * instead of answering "key not registered". A failed pass saves
+     * nothing - the error state tells the user to put the monitor in
+     * transfer mode and retry.
      */
     fun saveSource() {
         val state = _uiState.value as? AddSourceUiState.Pairing ?: return
         if (state.option.requiresPairingKey) {
-            if (!state.option.autoPairingKey) return
             if (missingUserSlot(state)) return
             val keyRef = try {
-                autoPairingKeyRef(state.option.typeId)
+                obtainPairingKeyRef(state.option.typeId)
             } catch (e: Exception) {
                 Log.e(TAG, "Automatic pairing key failed", e)
                 _uiState.value = AddSourceUiState.Error(
@@ -553,8 +502,6 @@ open class AddSourceViewModel(
         nameRes = type.displayNameRes,
         isBle = type is BleBpSourceType,
         requiresPairingKey = type.capabilities.requiresPairingKey,
-        pairingKeyBytes = type.capabilities.pairingKeyBytes,
-        autoPairingKey = type.capabilities.autoPairingKey,
         supportsUserSlots = type.capabilities.userAttribution == UserAttribution.SLOTS,
         userSlots = type.capabilities.userSlots,
         supportedSyncModes = type.capabilities.supportedSyncModes,
@@ -595,12 +542,7 @@ class AddSourceViewModelFactory(
                 scannerFor = { _ -> scanner },
                 missingBlePermissions = { missingPermissions(application) },
                 hcBpPermissionGranted = { facade.status().bloodPressureGranted },
-                storePairingKey = { _, key ->
-                    // omron-ble is the only key-requiring type today; a
-                    // future second one dispatches on the type id here.
-                    OmronBleSourceType.storePairingKey(application, key)
-                },
-                autoPairingKeyRef = { _ ->
+                obtainPairingKeyRef = { _ ->
                     // Task xlg.17: generates the key on first use (the
                     // unregistered monitor accepts any 16-byte key) and
                     // returns the stored-key ref for the saved source.

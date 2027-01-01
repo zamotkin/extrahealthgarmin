@@ -17,7 +17,6 @@ import com.zamotkin.extrahealthgarmin.omron.ble.KeystoreAesPairingKeyCrypto
 import com.zamotkin.extrahealthgarmin.omron.ble.OmronBleClient
 import com.zamotkin.extrahealthgarmin.omron.ble.OmronBleResult
 import com.zamotkin.extrahealthgarmin.omron.ble.OmronKeyStore
-import com.zamotkin.extrahealthgarmin.omron.protocol.OmronProtocol
 import java.io.File
 import kotlinx.coroutines.CancellationException
 
@@ -94,14 +93,11 @@ class OmronBleSource(
         val CAPABILITIES = SourceCapabilities(
             userAttribution = UserAttribution.SLOTS,
             supportedSyncModes = setOf(SyncMode.HISTORY, SyncMode.CURRENT),
-            requiresPairingKey = true,
-            // The vendor constant travels with the capability, so the
-            // add-source flow never needs the Omron protocol import.
-            pairingKeyBytes = OmronProtocol.PAIRING_KEY_BYTES,
             // Task xlg.17: the key is app-supplied, not user-typed - an
-            // unregistered M7 accepts any 16-byte key (spec §3.3), and no
-            // serial derivation exists to compute one from (spec §12).
-            autoPairingKey = true,
+            // unregistered M7 accepts any 16-byte key (spec §3.3), no
+            // serial derivation exists to compute one from (spec §12), and
+            // the guided pairing programs it before the row is saved.
+            requiresPairingKey = true,
             userSlotCount = 2
         )
     }
@@ -136,28 +132,14 @@ object OmronBleSourceType : BleBpSourceType {
     }
 
     /**
-     * Persists a user-entered 16-byte pairing key (task
-     * tefal2garmin-app-redesign-v3-xlg.3): writes the encrypted key file
-     * [createFromDevice] reads via [OmronKeyStore.getOrCreate], so the
-     * first read of a source added through the add-source flow unlocks the
-     * monitor with exactly this key. Returns the stored-key identifier
-     * kept in ConnectedSource.pairingKeyRef.
-     */
-    fun storePairingKey(context: Context, key: ByteArray): String {
-        FileKeyPersistence(File(context.filesDir, PAIRING_KEY_FILE_NAME))
-            .save(KeystoreAesPairingKeyCrypto().encrypt(key))
-        return PAIRING_KEY_FILE_NAME
-    }
-
-    /**
      * Automatic pairing-key path (task tefal2garmin-app-redesign-v3-xlg.17):
      * ensures the key exists through [OmronKeyStore.getOrCreate] - the
      * FIRST call generates one random 16-byte key and persists it
-     * encrypted; later calls return it unchanged, so a manual key stored
-     * by [storePairingKey] is kept, never clobbered. Valid for the
-     * unregistered M7, which accepts any 16-byte key at unlock (spec §3.3
-     * [CAPTURE]; no serial derivation exists, spec §12). Returns the same
-     * stored-key identifier [storePairingKey] returns, for
+     * encrypted; later calls return it unchanged, so a key stored earlier
+     * (a pre-3.4.0 manual entry, the debug adb import) is kept, never
+     * clobbered. Valid for the unregistered M7, which accepts any 16-byte
+     * key at unlock (spec §3.3 [CAPTURE]; no serial derivation exists,
+     * spec §12). Returns the stored-key identifier kept in
      * ConnectedSource.pairingKeyRef.
      */
     fun obtainAutoPairingKeyRef(context: Context): String {

@@ -35,3 +35,18 @@ yet do — it connects to the first advertising monitor.
 - A monitor registered by another client stays reachable via manual entry.
 - Research references: docs/omron-protocol.md §3.1/§3.3/§12; test:
   `OmronKeyStoreTest`.
+
+## Amendment (2027-01-01, release 3.4.0 — epic tefal2garmin-gar)
+The manual key entry described above is REMOVED: the collapsed advanced
+fallback (`submitPairingKey`) skipped the guided pairing and worked
+unreliably with the M7, so an Omron source is now set up only through the
+guided pairing (bond + key programming). The manual-entry-only capability
+fields left the model with it: `SourceCapabilities.pairingKeyBytes` and
+`.autoPairingKey` (and their `SourceTypeOption` twins) are gone;
+`requiresPairingKey` now means the app supplies the key and the guided
+pairing programs it into the device before the row is saved. No migration
+and no regeneration: a key stored by the pre-3.4.0 manual entry is returned
+unchanged by `OmronKeyStore.getOrCreate` (pinned by
+`OmronBleSourceTest.read unlocks with the stored pairing key instead of
+regenerating one`), so such sources keep working. A monitor registered by
+another client is repaired by remove-and-re-add through the guided pairing.

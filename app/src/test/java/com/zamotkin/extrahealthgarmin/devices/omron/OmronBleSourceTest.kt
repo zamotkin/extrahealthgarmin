@@ -7,10 +7,13 @@ import com.zamotkin.extrahealthgarmin.devices.api.SourceReadResult
 import com.zamotkin.extrahealthgarmin.devices.api.SyncMode
 import com.zamotkin.extrahealthgarmin.devices.api.UserAttribution
 import com.zamotkin.extrahealthgarmin.omron.BloodPressureReading
+import com.zamotkin.extrahealthgarmin.omron.ble.KeyPersistence
 import com.zamotkin.extrahealthgarmin.omron.ble.OmronBleResult
-import com.zamotkin.extrahealthgarmin.omron.protocol.OmronProtocol
+import com.zamotkin.extrahealthgarmin.omron.ble.OmronKeyStore
+import com.zamotkin.extrahealthgarmin.omron.ble.PairingKeyCrypto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
 import org.junit.Assert.assertTrue
@@ -58,14 +61,10 @@ class OmronBleSourceTest {
 
         assertEquals(UserAttribution.SLOTS, capabilities.userAttribution)
         assertEquals(setOf(SyncMode.HISTORY, SyncMode.CURRENT), capabilities.supportedSyncModes)
-        assertTrue(capabilities.requiresPairingKey)
         // Task xlg.17: the M7 key is supplied by the app (generated per
-        // docs/omron-protocol.md §3.3/§12), so the flow asks for no input.
-        assertTrue(capabilities.autoPairingKey)
-        // The M7 key length travels with the capability (task xlg.14), so
-        // the add-source flow validates against it without importing the
-        // Omron protocol constant.
-        assertEquals(OmronProtocol.PAIRING_KEY_BYTES, capabilities.pairingKeyBytes)
+        // docs/omron-protocol.md §3.3/§12) and programmed by the guided
+        // pairing, so the flow asks for no input.
+        assertTrue(capabilities.requiresPairingKey)
     }
 
     // ------------------------------------------------------------------ //
@@ -92,6 +91,54 @@ class OmronBleSourceTest {
 
         assertTrue(outcome is SourceReadResult.Failed)
         assertEquals(emptyList<BleCall>(), calls)
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Stored-key reuse (epic tefal2garmin-gar, R2)                       //
+    // ------------------------------------------------------------------ //
+
+    /**
+     * The existing-user guarantee: a key stored earlier - by the pre-3.4.0
+     * manual entry or the debug adb import - is reused on read, never
+     * regenerated. The production keyProvider is OmronKeyStore.getOrCreate
+     * over the shared key file (the shape OmronBleSourceType.createFromDevice
+     * wires), pinned here over JVM fakes with a pre-seeded store.
+     */
+    @Test
+    fun `read unlocks with the stored pairing key instead of regenerating one`() = runTest {
+        val crypto = object : PairingKeyCrypto {
+            override fun encrypt(plaintext: ByteArray): String =
+                plaintext.joinToString("") { "%02x".format(it) }
+
+            override fun decrypt(stored: String): ByteArray =
+                stored.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        }
+        val persistence = object : KeyPersistence {
+            var blob: String? = null
+            override fun load(): String? = blob
+            override fun save(value: String) {
+                blob = value
+            }
+
+            override fun clear() {
+                blob = null
+            }
+        }
+        val storedKey = ByteArray(16) { (it + 3).toByte() }
+        persistence.save(crypto.encrypt(storedKey)) // what the earlier entry wrote
+        val keyStore = OmronKeyStore(crypto, persistence)
+
+        val legacySource = OmronBleSource(
+            keyProvider = { keyStore.getOrCreate() },
+            bleRead = { key, userSlot, fullRead ->
+                calls += BleCall(key, userSlot, fullRead)
+                bleResult
+            }
+        )
+        legacySource.read(SourceReadRequest(SyncMode.CURRENT, userSlot = 1))
+
+        assertEquals(1, calls.size)
+        assertArrayEquals(storedKey, calls[0].key)
     }
 
     // ------------------------------------------------------------------ //

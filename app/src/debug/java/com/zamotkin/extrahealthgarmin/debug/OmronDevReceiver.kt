@@ -80,7 +80,8 @@ class OmronDevReceiver : BroadcastReceiver() {
                     Log.w(TAG, "IMPORT failed: expected 32 hex chars, parsed ${key.size} bytes from '$hex'")
                     return@runAsync
                 }
-                // Same write path as OmronBleSourceType.storePairingKey.
+                // Same key file the reads unlock with (OmronKeyStore's
+                // getOrCreate loads it unchanged - never regenerated).
                 FileKeyPersistence(File(app.filesDir, KEY_FILE)).save(KeystoreAesPairingKeyCrypto().encrypt(key))
                 Log.i(TAG, "IMPORT SUCCESS: stored ${key.size}-byte key; next read unlocks with it")
             }
