@@ -23,7 +23,9 @@ hydration pipelines.
   temp+rename writes. No DataStore anywhere in the app.
 - `SyncWorker` — WorkManager ~3-hourly periodic pass over the same engine
   (network-constrained, exponential backoff; only Retryable asks for a retry)
-  — the only background job in the app (ADR-07).
+  — the only background job in the app (ADR-07). Since 3.3.0 the same job
+  also carries the BLE autosync phase (`BleBpBackgroundSync`, together with
+  the pass on every app open).
 - `SyncAlerts` — once-per-episode notifications for problems the user must
   fix (sign-in gone, HC revoked, records rejected, a day of failures,
   unused-app pause, battery optimization).

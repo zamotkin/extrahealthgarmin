@@ -7,7 +7,9 @@ tags: [ui, viewmodel]
 ---
 **Responsibility.** Owns the Measurements page (task xlg.6): the R8 tab
 visibility, one `SourceCardState` per connected source ("Read now",
-autosync toggle, read status) and the day-grouped readings list
+read status; the autosync toggle is not on the card — it lives on the
+source detail screen, `ui/screens/devices/SourceDetailScreen.kt` via
+`SourcesViewModel.setAutoSync`) and the day-grouped readings list
 (`MeasurementsListState` with `DayHeader`/`Reading` entries). File:
 `ui/screens/measurements/MeasurementsViewModel.kt` (+ Screen, Factory).
 
@@ -23,6 +25,7 @@ tells its story via counters; and when the source's CURRENT stored row has
 autosync on, the same pass runs one Garmin upload of that source's slot
 (`upload(slot)` → `BpSyncCoordinator.syncOnce`) — an upload problem outranks
 the read success (ADR-07). A toggle mid-pass is honored (flag re-read after
-the read). `setAutoSync` writes the row; `showMore` grows the list window.
+the read). `showMore` grows the list window; the toggle itself is written
+by `SourcesViewModel.setAutoSync` on the source detail screen, not here.
 
 **Tests.** `MeasurementsViewModelTest`.

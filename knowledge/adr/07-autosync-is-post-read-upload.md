@@ -6,6 +6,11 @@ generated: 2026-10-26
 tags: [sync, workmanager, blood-pressure]
 ---
 ## Context
+**Amended in 3.3.0:** the SyncWorker pass and the app-open pass now also run
+read+upload for BLE sources with automatic upload on (`BleBpBackgroundSync`);
+the Decision below describes the original per-source semantics, which still
+hold.
+
 BLE blood-pressure readout requires the monitor in transfer mode and the app
 in the foreground; background BLE scans and reads are unreliable and
 battery-hostile. The old Omron view had an autosync switch that had to keep a
@@ -22,11 +27,16 @@ status (readings are already saved and stay retriable).
 
 The **only WorkManager job in the app is the HC weigh-in `SyncWorker`**
 (~3-hourly periodic, network-constrained, exponential backoff; only a
-Retryable outcome asks WorkManager to retry).
+Retryable outcome asks WorkManager to retry). Amended in 3.3.0: the same
+pass now also carries the blood-pressure, hydration and BLE-autosync
+phases.
 
 ## Consequences
 - No background BP work to drain the battery or fight BLE radio conditions;
   the user's "Read now" tap is the single trigger for read + upload.
+- Amended in 3.3.0: "Read now" is the manual trigger; the unattended
+  triggers are the ~3-hourly pass and each app open (automatic-upload
+  sources only).
 - Health Connect BP readings still reach Garmin promptly because the HC
   pipeline uploads inside its own read pass (see `hc-bp-source.md`).
 - Failed uploads never lose readings: un-synced rows stay pending and the

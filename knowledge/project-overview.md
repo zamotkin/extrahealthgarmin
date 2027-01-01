@@ -5,7 +5,7 @@ status: current
 generated: 2026-10-26
 tags: [android, health-connect, garmin, kotlin]
 ---
-Extra Health Garmin (v3.2.0) is a single-module Android app (Kotlin, minSdk 26,
+Extra Health Garmin (v3.3.0 — bump this line with each release) is a single-module Android app (Kotlin, minSdk 26,
 targetSdk 36, compileSdk 36) that moves personal health data into Garmin Connect.
 
 **Pipelines:**
@@ -21,8 +21,10 @@ targetSdk 36, compileSdk 36) that moves personal health data into Garmin Connect
    0x1810, and Health Connect (singleton). `SourceReadUseCase` reads into the
    Room store in `omron/data/` (idempotent by a unique
    (timestamp, userSlot, sourceId) index); `BpSyncCoordinator` uploads a
-   user slot as one `blood_pressure.fit` batch. No background BP work —
-   reads and uploads run in the foreground from the Measurements tab.
+   user slot as one `blood_pressure.fit` batch. BLE sources with automatic
+   upload on are also read unattended — by the ~3-hourly `SyncWorker` pass
+   and a pass on every app open (`BleBpBackgroundSync`), whenever the
+   monitor is awake.
 3. **Hydration (Health Connect → Garmin).** `HydrationSync` PUTs new HC
    hydration entries to Garmin's daily log, remembering sent entries (35 d)
    and compensating deletions/edits with negative logs; no backfill.

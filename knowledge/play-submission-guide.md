@@ -276,7 +276,7 @@ Extra Health reads height records solely to compute the BMI that accompanies eac
 **READ_BLOOD_PRESSURE**
 
 ```text
-Extra Health reads blood pressure records solely to export them into the user's own Garmin Connect account, which the user signs into inside the app. This is an optional source the user enables explicitly; until then nothing is read. Every transfer runs on the user's explicit action (the in-app "Read now" / "Sync now" controls) or on the per-source autosync the user has enabled; this export is the only use of the data. Nothing is sold, shared with any third party, or analyzed — the sole destination is the user's own Garmin Connect account over HTTPS. Health Connect's permission-usage screen opens the app's in-app privacy dialog, which explains exactly this use. Readings are uploaded as standard blood pressure entries; records already uploaded are journaled on the device so nothing is ever sent twice.
+Extra Health reads blood pressure records solely to export them into the user's own Garmin Connect account, which the user signs into inside the app. This is an optional source the user enables explicitly; until then nothing is read. Every transfer runs on the user's explicit action (the in-app "Sync now" control, or "Read now" for a Bluetooth monitor) or on the automatic sync the user has enabled; this export is the only use of the data. Nothing is sold, shared with any third party, or analyzed — the sole destination is the user's own Garmin Connect account over HTTPS. Health Connect's permission-usage screen opens the app's in-app privacy dialog, which explains exactly this use. Readings are uploaded as standard blood pressure entries; records already uploaded are journaled on the device so nothing is ever sent twice.
 ```
 
 **READ_HYDRATION**
@@ -384,13 +384,13 @@ allows in descriptions).
 | --- | --- | --- |
 | App name (en-US) | `docs/play/listing.md` → EN Title — `Extra Health for Garmin` | READY (23/30) |
 | Short description (en-US) | → EN Short description | READY (71/80) |
-| Full description (en-US) | → EN Full description | READY (2496/4000) |
+| Full description (en-US) | → EN Full description | READY (2707/4000) |
 | App icon 512×512 | `docs/images/play-icon-512.png` | READY (32-bit PNG, 19.5 KB) |
 | Feature graphic 1024×500 | `docs/images/play-feature-graphic.png` | READY (24-bit no-alpha, 73.3 KB) |
-| Phone screenshots (en-US) | `docs/screenshots/home.png`, `docs/screenshots/settings.png`, `docs/screenshots/addsource-typepicker-en.png`, `docs/screenshots/addsource-blescan-en.png` | 4 of 4+ READY; only the Measurements tab remains (needs a BP source — follow-up device session) |
+| Phone screenshots (en-US) | `docs/screenshots/home.png`, `docs/screenshots/settings.png`, `docs/screenshots/measurements.png`, `docs/screenshots/source-detail.png`, `docs/screenshots/addsource-typepicker-en.png`, `docs/screenshots/addsource-blescan-en.png` | 6 of 4+ READY — all six committed (the 3.3.0 refresh added Measurements and source detail); the Russian screenshot set is still missing (see the ru-RU row below) |
 | App name (ru-RU) | → RU Название (identical Latin brand title) | READY (23/30) |
 | Short description (ru-RU) | → RU Краткое описание | READY (64/80) |
-| Full description (ru-RU) | → RU Полное описание | READY (2554/4000) |
+| Full description (ru-RU) | → RU Полное описание | READY (2773/4000) |
 | Phone screenshots (ru-RU) | RU set (Home/Settings/Measurements/add-source) | NOT READY — 0 committed (session captures pending the owner's personal-data decision); OPTIONAL at launch: Play falls back to EN graphics — add the RU set in a later release |
 
 Adding the RU translation (after the device-session screenshots exist): Main store listing →
@@ -417,7 +417,7 @@ Storyboard (each beat 6–12 s):
 | 4 | Sync now | Home screen, "Sync now" tap | Sample weigh-ins exist (added before recording via a HC sample-data app). |
 | 5 | Upload outcome | Home status line turns OK; last-weigh-in hero shows the value | "Weigh-ins become standard weight-scale entries in Garmin Connect." |
 | 6 | Proof in Garmin Connect | Garmin Connect (web or app) → weight/glance or blood-pressure view | Show the just-uploaded entries visible in the account. |
-| 7 | Omron "Read now" | Measurements tab → source card → "Read now" → reading lands in the list | Quick clip; if no monitor at hand, show the add-source scan flow instead and say hardware is optional. |
+| 7 | Omron "Read now" | Measurements tab → source card → "Read now" → reading lands in the list | Quick clip; an automatic read also runs on every app open when the monitor is awake (automatic upload on) — no tap needed; if no monitor at hand, show the add-source scan flow instead and say hardware is optional. |
 | 8 | Disclaimer | Settings → About → the not-a-medical-device row visible | End on it: "A data-synchronization tool — not a medical device." |
 
 Recording tips:
@@ -451,7 +451,7 @@ Recording tips:
    ```bash
    java -jar bundletool.jar dump manifest --bundle=app/build/outputs/bundle/release/app-release.aab \
      | grep -E 'versionCode|versionName'
-   # expect versionCode="9" versionName="3.2.0" (bump the expectations on future releases)
+   # expect versionCode="11" versionName="3.4.0" (bump the expectations on future releases)
    ```
 
 2. Upload the AAB to the first track (§6a: internal testing; §6b: the closed test you create
@@ -599,8 +599,9 @@ promises.
    updates arrive a bit later than GitHub releases).`
 
 2. **versionCode discipline.** Every Play upload bumps `versionCode` monotonically — the Play
-   submission version is **9** (handled by Task 7 together with the 3.2.0 release notes; this
-   guide only pins the rule). Never reuse or regress a versionCode already shipped to Play.
+   submission version being prepared is **11** (versionName 3.4.0; handled together with the
+   3.4.0 release notes; this guide only pins the rule). Never reuse or regress a versionCode
+   already shipped to Play.
 3. Keep both channels alive: GitHub Releases continue publishing with the SAME certificate
    (§5 key transfer is what makes users interchangeable between the two without data loss —
    epic Requirement 7).
@@ -613,3 +614,10 @@ promises.
 
 - 2026-12-31 — initial version (Task 6). Sources: epic research findings 2026-12-31,
   docs/privacy-policy.md, docs/play/listing.md, Task 2 census.
+- 2027-01-01 — updated for the 3.4.0 submission: the 3.3.0 automatic reads (a BLE source with
+  automatic upload on is read once per app open and by the ~3-hourly pass, while the monitor
+  is awake) are reflected in the READ_BLOOD_PRESSURE justification, the demo-video script and
+  the store-listing table; the description counts corrected to the listing's fresh recount
+  (EN 2707, RU 2773 after the RU block gained the 3.3.0 sentences); the release
+  expectation moved to versionCode 11 / versionName 3.4.0; the committed EN screenshots
+  (Measurements and source detail added) are reflected.
