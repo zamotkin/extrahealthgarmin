@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import com.zamotkin.extrahealthgarmin.devices.SourceRegistry
 import com.zamotkin.extrahealthgarmin.devices.api.BpSourceType
 import com.zamotkin.extrahealthgarmin.devices.api.SyncMode
+import com.zamotkin.extrahealthgarmin.devices.presence.PresenceWatchRearm
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSource
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSourceStore
 import com.zamotkin.extrahealthgarmin.health.HealthSyncWiring
@@ -35,13 +36,20 @@ enum class DeleteReadingsResult { DELETED, FAILED }
  * live here too - the same never-throws [OmronBpRepository] calls the old
  * SettingsViewModel routed to, not a second implementation. Task
  * ui-measurements-slim relocated the per-source autosync toggle from the
- * Measurements source card into the source detail ([setAutoSync]).
+ * Measurements source card into the source detail ([setAutoSync]). Epic
+ * tefal2garmin-w48 (task w48.2) added the presence-watch hooks: removal
+ * forgets the source's watch ([forgetPresenceWatch], next to the bond
+ * removal) and autosync changes re-sync the observed set
+ * ([resyncPresenceWatch]) - both injected lambdas, wired in the factory to
+ * the process-wide PresenceWatchRearm.
  */
 class SourcesViewModel(
     private val registry: SourceRegistry,
     private val store: ConnectedSourceStore,
     private val bpRepository: OmronBpRepository,
     private val removeDeviceBond: (address: String) -> Unit = {},
+    private val forgetPresenceWatch: (source: ConnectedSource) -> Unit = {},
+    private val resyncPresenceWatch: () -> Unit = {},
 ) : ViewModel() {
 
     private val _sources = MutableLiveData<List<ConnectedSource>>()
@@ -82,6 +90,12 @@ class SourcesViewModel(
         val removed = store.remove(id)
         if (removed) {
             source?.address?.let(removeDeviceBond)
+            // Epic tefal2garmin-w48, RB5: removing the source stops its
+            // presence watch and revokes the association (best-effort, like
+            // the bond removal above - a dead system service must not fail
+            // the removal). The whole ROW goes over: the controller works by
+            // address and guards shared-address twins by id.
+            source?.let(forgetPresenceWatch)
             refresh()
         }
         return removed
@@ -124,7 +138,14 @@ class SourcesViewModel(
      */
     fun setAutoSync(sourceId: String, enabled: Boolean): Boolean {
         val saved = store.update(sourceId) { it.copy(autoSync = enabled) }
-        if (saved) refresh()
+        if (saved) {
+            // Epic tefal2garmin-w48, RB5: autosync off turns the watch off
+            // (and back on when re-enabled) - the observed set is recomputed
+            // from the store, so this works even when the flag was flipped
+            // through the store API rather than this ViewModel.
+            resyncPresenceWatch()
+            refresh()
+        }
         return saved
     }
 
@@ -207,6 +228,14 @@ class SourcesViewModelFactory(
                         Log.w(TAG, "removeBond failed: ${e.javaClass.simpleName}")
                     }
                 },
+                // Epic tefal2garmin-w48, task w48.2: the presence-watch
+                // hooks share the process-wide controller
+                // (PresenceWatchRearm.controller memoizes it - a second
+                // instance would lose track of what is already observed).
+                forgetPresenceWatch = { source ->
+                    PresenceWatchRearm.controller(application).forget(source)
+                },
+                resyncPresenceWatch = { PresenceWatchRearm.rearm(application) },
             ) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")

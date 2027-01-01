@@ -54,6 +54,27 @@
          feature off on systems that do not hand it out. -->
     <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />
 
+    <!-- Presence-watch re-arm after a reboot or app update (epic
+         tefal2garmin-w48, RB5): on Android 12 the system loses the
+         observation of a profile-less (MAC-filter) association across a
+         reboot (AOSP CompanionDeviceManagerService persists the
+         notify-device-nearby flag only for profile-bearing associations),
+         so the app re-asks on BOOT_COMPLETED; MY_PACKAGE_REPLACED covers
+         updates, after which the app is not started. A normal,
+         install-time permission. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- The companion-device stack gates associate/observation calls behind
+         this uses-feature on Android 12 (AOSP checkUsesFeature throws
+         IllegalStateException without it; Android 13+ dropped the check).
+         required=false: the feature must not filter the app out of
+         tablets or other form factors without the companion stack - the
+         runtime gate (PresenceWatchAvailability) keeps the app silent
+         there instead. -->
+    <uses-feature
+        android:name="android.software.companion_device_setup"
+        android:required="false" />
+
     <!-- Health Connect provider visibility (package visibility on API 30+):
          required for sdkStatus probes and the permission screen intent. -->
     <queries>
@@ -105,6 +126,23 @@
                 <action android:name="android.companion.CompanionDeviceService" />
             </intent-filter>
         </service>
+
+        <!-- Presence-watch re-arm (epic tefal2garmin-w48, task w48.2, RB5):
+             runs the same PresenceWatchRearm.rearm the app start runs, for
+             reboots (Android 12 loses profile-less observations - see the
+             permission comment above and ADR-11 for the AOSP evidence) and
+             app updates. Not exported: both actions are protected system
+             broadcasts; only the system may send them and it delivers to
+             unexported receivers. The work is a handful of binder calls -
+             no goAsync, no service, no notification. -->
+        <receiver
+            android:name=".devices.presence.PresenceWatchRearmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Health Connect permission-usage rationale (task 2b): the system
              entry point behind Health Connect's "see how this app uses your

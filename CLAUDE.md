@@ -96,9 +96,24 @@ Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
   presence permission, and `MonitorPresenceService` (the manifest-declared
   `CompanionDeviceService`) turns every system "appeared" callback — the String (31–32),
   AssociationInfo (33–35) and DevicePresenceEvent (36+) shapes, exactly once per event — into one
-  scheduled pass and returns at once. Registering the observation with CompanionDeviceManager
-  (association + re-arm) arrives with the next task of the epic; no CompanionDeviceManager call
-  lives here yet, and no UI reads or writes the flag so far.
+  scheduled pass and returns at once. `CompanionPresenceApi` is the app's seam over
+  `CompanionDeviceManager` (task w48.2): `SystemCompanionPresenceApi` maps the API levels (31–32
+  String observation APIs + `getAssociations`, 33–35 `getMyAssociations`/id disassociate, 36+
+  `ObservingDevicePresenceRequest` by association id; String calls below 36 pass the system's own
+  address spelling because String addresses are case-sensitive below 33) and turns every framework
+  exception into the sealed `PresenceOperationResult` — the address-carrying exception texts are
+  discarded. `PresenceWatchController` reconciles the observed set with the watched
+  rows (`sync` idempotent, reports unobservable source ids; `stop`/`forget` honour the
+  shared-address twin guard; forget also revokes the association), `AssociationFlow` is the only
+  caller of `associate()` (MAC-filter, single-device request → system dialog through the UI's
+  IntentSender launcher; outcome sealed as Associated/Cancelled/Failed with markers, delivered
+  exactly once across the callback and activity-result channels), and `PresenceWatchRearm`
+  (app start via `ExtraHealthApplication.onCreate`, reboot/app-update via the manifest-declared
+  `PresenceWatchRearmReceiver` — Android 12 loses profile-less observations across a reboot, so
+  the BOOT_COMPLETED re-ask is evidence-backed, see ADR-11) re-runs the same never-throwing
+  sync; `SourcesViewModel` forgets the watch on source removal and re-syncs on autosync changes.
+  No foreground service, no notification, no app-side scanning, and no UI reads or writes the
+  flag so far (that is the settings task of the epic).
 - `health/` — the sync core. `HealthConnectSource` reads the seven record types (weight, body fat,
   bone mass, lean body mass, body water, BMR, height) and manages changes tokens (first run = 30-day
   backfill; expired token = range re-read since the last sync anchor). `BodyMeasurementAggregator`

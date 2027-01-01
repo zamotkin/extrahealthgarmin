@@ -144,12 +144,16 @@ class SourcesViewModelTest {
     private val dao = FakeBpDao()
     private val repository = OmronBpRepository(dao)
     private val removedBonds = mutableListOf<String>()
+    private val forgottenWatchSources = mutableListOf<ConnectedSource>()
+    private var watchResyncs = 0
 
     private fun newViewModel(): SourcesViewModel = SourcesViewModel(
         registry = SourceRegistry(listOf(OmronBleSourceType, HealthConnectBpSourceType)),
         store = store,
         bpRepository = repository,
         removeDeviceBond = { address -> removedBonds += address },
+        forgetPresenceWatch = { source -> forgottenWatchSources += source },
+        resyncPresenceWatch = { watchResyncs++ },
     )
 
     // ------------------------------------------------------------------ //
@@ -387,5 +391,53 @@ class SourcesViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(DeleteReadingsResult.FAILED, vm.deleteResult.value)
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Presence-watch hooks (epic tefal2garmin-w48, task w48.2)          //
+    //  ------------------------------------------------------------------ //
+
+    @Test
+    fun `remove revokes the removed source's presence watch`() {
+        val vm = newViewModel()
+
+        assertTrue(vm.remove("id-1"))
+
+        // Next to the bond removal (epic RB5: removing the source stops the
+        // watch and revokes the association): the whole removed row is
+        // handed over - the controller needs the address, not the id alone.
+        assertEquals(listOf(omronSource), forgottenWatchSources)
+    }
+
+    @Test
+    fun `failed remove forgets no presence watch`() {
+        store.failSave = true
+        val vm = newViewModel()
+
+        assertFalse(vm.remove("id-1"))
+
+        assertTrue(forgottenWatchSources.isEmpty())
+    }
+
+    @Test
+    fun `turning autosync off re-syncs the observed set`() {
+        val vm = newViewModel()
+
+        assertTrue(vm.setAutoSync("id-1", enabled = false))
+
+        // Epic RB5: autosync off turns the watch off - the observed set is
+        // recomputed (the hook must work even when the flag was flipped
+        // through the store API, so it re-reads rather than patching).
+        assertEquals(1, watchResyncs)
+    }
+
+    @Test
+    fun `failed autosync write re-syncs nothing`() {
+        store.failSave = true
+        val vm = newViewModel()
+
+        assertFalse(vm.setAutoSync("id-1", enabled = false))
+
+        assertEquals(0, watchResyncs)
     }
 }
