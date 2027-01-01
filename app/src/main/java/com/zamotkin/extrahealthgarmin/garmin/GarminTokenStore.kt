@@ -65,7 +65,9 @@ class GarminTokenStore(
                 .put(JSON_KEY_DI_CLIENT_ID, tokens.diClientId)
             persistence.write(crypto.encrypt(json.toString()))
         } catch (e: TokenCryptoException) {
-            Log.w(TAG, "DI tokens not persisted (crypto failure): ${e.message}")
+            // The class name only: a crypto error's message may quote the
+            // keystore's own text, which is not ours to put in a log.
+            warn("DI tokens not persisted (crypto failure): ${e.javaClass.simpleName}")
         }
     }
 
