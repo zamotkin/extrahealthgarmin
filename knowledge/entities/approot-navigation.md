@@ -27,5 +27,18 @@ spike. The privacy-policy dialog opens only from the Health Connect
 permission-usage rationale deep link. `MainActivity` calls `enableEdgeToEdge()`,
 enqueues the periodic `SyncWorker` (idempotent) and renders `AppRoot`.
 
+**The updater (3.5.0, ADR-13).** `AppRoot` resolves `UpdateWiring.updates(application)`
+once — null in a build with `ehg.selfUpdate` off — and hands the same
+`AppUpdates?` to `HomeScreen` (its one "Update available" line),
+`SettingsScreen` (the About block and the two diagnostics rows) and to
+`ui/updates/AppUpdatePermissionDialog`, composed at the app level so it opens
+over whichever tab is active. The dialog's `StartActivityForResult` launcher
+(Android's "allow from this source" screen) is registered for as long as the
+app root is composed, not only while the dialog shows, so the answer arrives
+even when the process was rebuilt while that screen was open; the
+continuation (`onPermissionScreenClosed`) runs in `UpdateWiring.manualTriggerScope`.
+When `updates` is null no screen shows any updater UI at all.
+
 **Tests.** `LoginDialogVisibilityTest`; screen tests under
-`ui/screens/**`.
+`ui/screens/**`; `UpdateStatusUiTest` for the status mapping the dialog's
+block renders.

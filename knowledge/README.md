@@ -12,7 +12,7 @@ seams, file paths and the covering test; context files give background
 pointers. Start at `project-overview.md`, then the ADRs in number order.
 
 ## Overview
-- `project-overview.md` — the app, its three data pipelines, single-activity Compose shape.
+- `project-overview.md` — the app, its five pipelines (three into Garmin, the reverse export into Health Connect, the self-update), single-activity Compose shape.
 
 ## ADRs (`adr/`)
 - `01-single-activity-compose-app.md` — one activity, bottom nav, R8 Measurements gating.
@@ -25,6 +25,9 @@ pointers. Start at `project-overview.md`, then the ADRs in number order.
 - `08-ui-kit-and-locale-gates.md` — EhgTheme tokens, material3 pin, R.string/locale rules.
 - `09-never-throw-gateways.md` — terminal results everywhere; CancellationException rethrown.
 - `10-atomic-source-store.md` — bp-sources.json atomic, row-atomic mutations.
+- `11-presence-watch-via-companion.md` — CompanionDeviceManager presence observation behind one seam.
+- `12-reverse-export.md` — Garmin Connect → Health Connect: verified sources, per-metric isolation, idempotent writes, loop guard.
+- `13-self-update-from-github.md` — PackageInstaller session requesting no user action; digest-verified APK; the Play build switch.
 
 ## Entities (`entities/`)
 - `bp-source.md` — the source contract: BpSource, BpReading, SourceReadResult.
@@ -38,9 +41,11 @@ pointers. Start at `project-overview.md`, then the ADRs in number order.
 - `bp-record-entity-dao.md` — Room rows, unique (ts, slot, sourceId) index, DAO seam.
 - `omron-bp-repository.md` — never-throws DAO gateway and StoreResult.
 - `bp-sync-coordinator.md` — per-slot upload pass and BpUploadJournal semantics.
-- `garmin-repository.md` — UI-facing Garmin gateway, single-flight uploads, signOut gate.
+- `garmin-repository.md` — UI-facing Garmin gateway, single-flight uploads, signOut gate, the wellness read seam.
 - `garmin-auth-client.md` — DI OAuth2 login/MFA, token store, crypto, redacting logger.
-- `health-connect-weighins.md` — weigh-in/SyncState/BP/hydration pipelines.
+- `health-connect-weighins.md` — weigh-in/SyncState/BP/hydration pipelines and the reverse export's sync core.
+- `reverse-export.md` — Garmin Connect → Health Connect: ReverseSync, ReverseMetric, the record mapper, the state file, the loop guard.
+- `app-update.md` — the GitHub Releases self-update: feed, downloader, installer, controller, throttle, switch.
 - `omron-protocol-stack.md` — pure-JVM Omron wire protocol + Android BLE transport.
 - `ui-kit-theme.md` — EhgTheme and the shared kit components.
 - `approot-navigation.md` — Scaffold, nav graph, app-level dialogs, R8 gate.
