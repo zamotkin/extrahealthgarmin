@@ -46,6 +46,16 @@
     <uses-permission android:name="android.permission.health.READ_BLOOD_PRESSURE" />
     <!-- Optional hydration sync (health/HydrationSync.kt) -->
     <uses-permission android:name="android.permission.health.READ_HYDRATION" />
+    <!-- Reverse export (Garmin Connect -> Health Connect): the five
+         wellness metrics the app writes. health/ReverseMetric.kt keeps the
+         set (ReverseMetricTest pins it against the manifest and the
+         library); each is optional and requested only when the user turns
+         its metric on. -->
+    <uses-permission android:name="android.permission.health.WRITE_HEART_RATE_VARIABILITY" />
+    <uses-permission android:name="android.permission.health.WRITE_OXYGEN_SATURATION" />
+    <uses-permission android:name="android.permission.health.WRITE_RESPIRATORY_RATE" />
+    <uses-permission android:name="android.permission.health.WRITE_VO2_MAX" />
+    <uses-permission android:name="android.permission.health.WRITE_SKIN_TEMPERATURE" />
 
     <!-- Companion-device presence observation (epic tefal2garmin-w48,
          devices/presence/): a normal (install-time) permission - Android
