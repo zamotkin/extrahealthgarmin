@@ -1,0 +1,54 @@
+# Dependency Submission (docs: https://github.com/gradle/actions/tree/main/dependency-submission)
+#
+# Generates and submits the Gradle dependency graph (direct AND transitive
+# dependencies resolved by the build) to GitHub's Dependency Submission API, so
+# the repository's dependency page
+# (https://github.com/zamotkin/extrahealthgarmin/network/dependencies) lists the
+# app's Gradle dependencies. The action runs a dependency-resolution-only Gradle
+# invocation (built-in task `:ForceDependencyResolutionPlugin_resolveAllDependencies`),
+# which resolves every configuration of the project — for this Android app that
+# includes the AndroidX app dependencies (debug/release runtime classpaths), the
+# Room KSP processor and the unit-test dependencies — without building anything.
+name: Dependency submission
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# The Dependency Submission API needs 'contents: write'; the repository default
+# workflow permission is 'read', so this must be declared explicitly.
+permissions:
+  contents: write
+
+jobs:
+  dependency-submission:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 26 (Temurin)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '26'
+
+      # Android SDK: no setup step needed — the ubuntu-latest runner ships the
+      # SDK at /usr/local/lib/android/sdk with ANDROID_HOME/ANDROID_SDK_ROOT
+      # already exported (AGP finds it via the environment; no local.properties
+      # required). Platform android-36 and build-tools 36.x are preinstalled
+      # (compileSdk 36 of this project) with the SDK licenses pre-accepted, so
+      # AGP resolves without downloading any component.
+
+      - name: Generate and submit dependency graph
+        uses: gradle/actions/dependency-submission@v6
+        with:
+          # Checksum-validate every gradle-wrapper.jar found in the repository
+          # against Gradle's published wrapper checksums (security check that
+          # replaces the standalone wrapper-validation action).
+          validate-wrappers: true
+          # Use the MIT-licensed cache provider (thin wrapper over actions/cache)
+          # instead of the default commercial 'enhanced' provider; caches the
+          # Gradle User Home between runs so dependency downloads are reused.
+          cache-provider: basic
