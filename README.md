@@ -11,12 +11,12 @@
 
 ## ✨ What you get
 
-- Weigh-ins from Health Connect land in Garmin Connect: weight, body fat, BMI and other body-composition values.
+- Weigh-ins from Health Connect land in Garmin Connect: weight, body fat, BMI and the other body-composition values — and your water intake, if you want it.
 - Blood pressure from the monitor you own — an Omron M7 Intelli IT, any standard BLE blood-pressure monitor, or Health Connect.
 - Nothing to press — sync runs when you open the app and about every 3 hours in the background.
 - One-time Garmin sign-in — email, password and MFA code; the session refreshes itself afterwards.
 - Pairing an Omron takes no typed key: the app bonds with the monitor and programs its own key into it.
-- Your data goes only to your own Garmin account — no server, no ads, no analytics; open source (MIT).
+- Your data goes only to your own Garmin account — no server, no ads, no analytics; free and open source (MIT).
 - Works offline: failed uploads wait and ride with the next sync pass.
 - Every blood-pressure reading shows its AHA/ACC 2017 category as a colored dot on screen.
 - English and Russian interface; Material 3 with dynamic color on Android 12+ and a full dark theme.
