@@ -55,11 +55,11 @@ measurement (the unit suite grew from 775 to 882 tests and stays green).
 ### Upgrade notes
 
 Installs directly over 3.1.0 to 3.3.0 (same application id, same signing key);
-no data migrations. Two new normal permissions are declared —
-`REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` and `RECEIVE_BOOT_COMPLETED` —
-both granted at install with no prompt (they back the opt-in
-read-right-after-each-measurement setting and its re-registration after a
-restart). A monitor that was set up with a
+no data migrations. One permission is new for the user —
+`REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE`, a normal permission granted at
+install with no prompt (it backs the opt-in read-right-after-each-measurement
+setting); the `RECEIVE_BOOT_COMPLETED` permission the app already had now also
+re-registers that setting after a restart. A monitor that was set up with a
 typed pairing key keeps working; to pair it anew, use the guided pairing with
 the monitor in transfer mode.
 
