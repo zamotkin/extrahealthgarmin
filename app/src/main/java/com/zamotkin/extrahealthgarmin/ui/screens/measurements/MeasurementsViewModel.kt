@@ -341,8 +341,9 @@ open class MeasurementsViewModel(
             }
 
         // Bug tefal2garmin-20e: a rejected key is not a bonding problem -
-        // the monitor holds another installation's key; the import entry in
-        // the source detail is the repair, so the headline points there.
+        // the monitor holds another installation's key; the repair is to
+        // remove the source and pair the monitor again in transfer mode,
+        // which is what the headline tells the user.
         is SourceReadResult.KeyRejected -> R.string.omron_key_rejected
 
         is SourceReadResult.Timeout -> R.string.ble1810_error_timeout

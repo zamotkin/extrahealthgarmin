@@ -171,7 +171,7 @@
          its key - the pass runs right before the source is saved. -->
     <string name="add_source_pairing_title">Настройка тонометра</string>
     <string name="add_source_pairing_instruction">Держите тонометр рядом с активным «-P-» и подтвердите запрос сопряжения, когда он появится, — он может появиться не сразу и более одного раза.</string>
-    <string name="add_source_pairing_failed">Не удалось сопрячь тонометр. Введите его в режим передачи («-P-»), держите рядом и попробуйте ещё раз — запрос сопряжения нужно подтвердить на телефоне.</string>
+    <string name="add_source_pairing_failed">Не удалось сопрячь тонометр. Выключите его и включите, введите в режим передачи («-P-»), держите рядом и попробуйте ещё раз — запрос сопряжения нужно подтвердить на телефоне.</string>
     <string name="add_source_done_title">Источник добавлен</string>
     <string name="add_source_done_text">Источник готов к чтению.</string>
     <string name="add_source_done">Готово</string>

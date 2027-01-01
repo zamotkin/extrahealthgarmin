@@ -170,7 +170,7 @@
          its key - the pass runs right before the source is saved. -->
     <string name="add_source_pairing_title">Setting up the monitor</string>
     <string name="add_source_pairing_instruction">Keep the monitor close with “-P-” active and confirm the pairing request when it appears — it may take a moment and show up more than once.</string>
-    <string name="add_source_pairing_failed">Could not pair with the monitor. Put it in transfer mode (“-P-”), keep it close, and try again — the pairing request must be confirmed on the phone.</string>
+    <string name="add_source_pairing_failed">Could not pair with the monitor. Turn it off and on, put it in transfer mode (“-P-”), keep it close and try again — the pairing request must be confirmed on the phone.</string>
     <string name="add_source_done_title">Source added</string>
     <string name="add_source_done_text">The source is ready to read.</string>
     <string name="add_source_done">Done</string>

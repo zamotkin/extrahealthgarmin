@@ -16,8 +16,8 @@ unchanged.
   right after each measurement — the periodic ~3-hourly background pass and a
   one-time pass on every app open now run the same read+upload pipeline for
   every BLE source with autosync on. A monitor that is asleep costs one quiet
-  skip; a rejected pairing key never auto-retries (the monitor needs a
-  power-cycle then, and the app says so)
+  skip; a rejected pairing key is never auto-retried: the Measurements tab
+  points to the repair, and the pairing screen says to restart the monitor
 - **Guided pairing**: adding an Omron source now bonds, confirms the system
   pairing request and programs the app's key into the monitor before the
   source is saved — the first read just works, with honest instructions when
