@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Extra Health Garmin — синхронизация Health Connect и тонометра с Garmin Connect</title>
+<meta name="description" content="Бесплатное открытое Android-приложение: вес и давление с Omron — в Garmin Connect, ночная HRV и SpO2 — обратно в Health Connect. Без сервера, рекламы и аналитики.">
+<link rel="canonical" href="https://zamotkin.github.io/extrahealthgarmin/ru/">
+<link rel="alternate" hreflang="en" href="https://zamotkin.github.io/extrahealthgarmin/">
+<link rel="alternate" hreflang="ru" href="https://zamotkin.github.io/extrahealthgarmin/ru/">
+<link rel="alternate" hreflang="x-default" href="https://zamotkin.github.io/extrahealthgarmin/">
+<meta name="theme-color" content="#0C1211">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F5FBF8">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Extra Health Garmin">
+<meta property="og:title" content="Extra Health Garmin — синхронизация Health Connect и тонометра с Garmin Connect">
+<meta property="og:description" content="Взвешивания и давление — прямо в Garmin Connect; ночная HRV, SpO2 и другие метрики — обратно в Health Connect. Бесплатно, с открытым кодом, без рекламы и аналитики.">
+<meta property="og:url" content="https://zamotkin.github.io/extrahealthgarmin/ru/">
+<meta property="og:image" content="https://zamotkin.github.io/extrahealthgarmin/assets/img/og-1200x630.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Значок Extra Health Garmin: сердце, из которого линия пульса выходит стрелкой">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:locale:alternate" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://zamotkin.github.io/extrahealthgarmin/assets/img/og-1200x630.png">
+<link rel="icon" href="/extrahealthgarmin/assets/img/icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="/extrahealthgarmin/assets/img/icon-180.png">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/extrahealthgarmin/assets/fonts/manrope-cyrillic.woff2">
+<link rel="stylesheet" href="/extrahealthgarmin/assets/site.css">
+<style>:root{color-scheme:dark light;--bg:#0C1211;--text:#EAF3F0}@media(prefers-color-scheme:light){:root{--bg:#F5FBF8;--text:#171D1B}}html{background:var(--bg);color:var(--text)}</style>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "MobileApplication",
+  "name": "Extra Health Garmin",
+  "url": "https://zamotkin.github.io/extrahealthgarmin/",
+  "description": "Free open-source Android app that syncs Health Connect weigh-ins and hydration, and blood pressure from Omron M7 Intelli IT or standard BLE monitors, into Garmin Connect, and exports nightly HRV, SpO2, respiration, VO2 max and skin temperature from Garmin Connect into Health Connect.",
+  "applicationCategory": "HealthApplication",
+  "applicationSubCategory": "Health data sync",
+  "operatingSystem": "Android 8.0+ (API 26)",
+  "softwareRequirements": "Android 8.0 or newer and a Garmin Connect account (garmin.com)",
+  "permissions": "Health Connect (read and, for the opt-in export, write), Bluetooth, Internet",
+  "featureList": [
+    "Weigh-ins and body composition from Health Connect to Garmin Connect",
+    "Blood pressure from Omron M7 Intelli IT, standard BLE monitors or Health Connect",
+    "Hydration sync from Health Connect (optional)",
+    "Opt-in export of nightly HRV, SpO2, respiration, VO2 max and skin temperature from Garmin Connect into Health Connect",
+    "In-app updates from GitHub Releases after a one-time Android permission",
+    "Background sync about every 3 hours and on app open",
+    "English and Russian interface",
+    "No server, no ads, no analytics"
+  ],
+  "downloadUrl": "https://github.com/zamotkin/extrahealthgarmin/releases/latest",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD", "availability": "https://schema.org/InStock" },
+  "license": "https://opensource.org/licenses/MIT",
+  "softwareVersion": "3.5.0",
+  "releaseNotes": "https://github.com/zamotkin/extrahealthgarmin/releases/tag/v3.5.0",
+  "inLanguage": ["en", "ru"],
+  "screenshot": [
+    "https://zamotkin.github.io/extrahealthgarmin/assets/img/phone-home.webp",
+    "https://zamotkin.github.io/extrahealthgarmin/assets/img/phone-measurements.webp",
+    "https://zamotkin.github.io/extrahealthgarmin/assets/img/phone-reverse-export.webp"
+  ],
+  "author": { "@type": "Person", "name": "zamotkin", "url": "https://github.com/zamotkin" },
+  "maintainer": { "@id": "https://github.com/zamotkin" }
+}
+</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-gh" viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H4m0 0 6-6M4 12l6 6"/></symbol>
+</svg>
+<a class="skip" href="#main">К содержанию</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="/extrahealthgarmin/ru/"><img src="/extrahealthgarmin/assets/img/icon-192.png" width="28" height="28" alt="">Extra Health Garmin</a>
+    <nav class="site-nav" aria-label="Страница">
+      <a href="#features">Возможности</a>
+      <a href="#install">Установка</a>
+      <a href="#faq">Вопросы</a>
+      <a href="/extrahealthgarmin/omron-protocol" hreflang="en" lang="en">Документация</a>
+      <a class="lang" href="/extrahealthgarmin/" hreflang="en" lang="en" aria-label="English version">EN</a>
+      <a class="gh" href="https://github.com/zamotkin/extrahealthgarmin" aria-label="Исходный код на GitHub"><svg aria-hidden="true"><use href="#i-gh"/></svg></a>
+    </nav>
+  </div>
+</header>
+<main id="main">
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <h1>Взвешивания и давление — прямо в Garmin&nbsp;Connect.</h1>
+        <p class="lede">Бесплатное Android-приложение с открытым кодом. Health Connect и ваш Bluetooth-тонометр общаются только с вашим аккаунтом Garmin, а ночная HRV, SpO2 и другие метрики часов возвращаются обратно. Без собственного сервера, рекламы и аналитики.</p>
+        <div class="cta-row">
+          <a class="btn btn--primary" href="https://github.com/zamotkin/extrahealthgarmin/releases/latest"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-download"/></svg>Скачать APK</a>
+          <span class="chip mono">v3.5.0 · Android 8.0+</span>
+          <a class="btn btn--ghost" href="#how-it-works">Как это работает</a>
+        </div>
+        <ul class="trust">
+          <li>MIT</li>
+          <li>Без аналитики</li>
+          <li>Токены остаются на устройстве</li>
+          <li>EN / RU</li>
+        </ul>
+      </div>
+      <div class="hero-visual">
+        <svg class="hero-line" viewBox="0 0 1200 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+          <path d="M0 60H386l14-24 20 48 14-24H790m-14-14 22 14-22 14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div class="glow" aria-hidden="true"></div>
+        <div class="phone hero-phone">
+          <img src="/extrahealthgarmin/assets/img/phone-home.webp" width="1344" height="2992" alt="Главный экран Extra Health Garmin: последнее взвешивание, последнее давление и одна кнопка синхронизации" fetchpriority="high" decoding="async">
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="features" class="section">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="kicker">Что синхронизирует</span>
+        <h2>Четыре задачи — без прикрас.</h2>
+        <p class="lede">Каждая из них работает на вашем телефоне и общается только с Garmin Connect — а с версии 3.5.0 ещё и с GitHub Releases ради обновлений.</p>
+      </div>
+      <div class="sync-grid">
+        <article class="card card--tall reveal">
+          <h3>Артериальное давление</h3>
+          <p>С вашего тонометра: <strong>Omron M7 Intelli IT</strong> по собственному BLE-каналу, любой тонометр со стандартным сервисом артериального давления (0x1810) или Health Connect.</p>
+          <p><span class="dots" aria-hidden="true"><i class="ok"></i><i class="el"></i><i class="hi"></i></span> Каждое показание несёт точку своей категории AHA/ACC 2017.</p>
+          <ul>
+            <li>Тонометр на двух пользователей держит их раздельно: вы один раз выбираете своего.</li>
+            <li>На Android 12+ сам Android будит приложение сразу после каждого измерения (по желанию).</li>
+            <li>Показания хранятся на устройстве и загружаются одним пакетом — никогда дважды.</li>
+          </ul>
+        </article>
+        <article class="card card--wide reveal">
+          <div class="card-head"><h3>Взвешивания</h3></div>
+          <p>Из любых весов или приложения, которые пишут в Health Connect, загружаются в Garmin Connect как одно взвешивание. Первая синхронизация забирает последние 30 дней.</p>
+          <div class="chips"><span class="chip mono">Вес</span><span class="chip mono">Жир</span><span class="chip mono">ИМТ</span><span class="chip mono">Масса костей</span><span class="chip mono">Мышечная масса</span><span class="chip mono">Вода</span><span class="chip mono">Базальный метаболизм</span></div>
+        </article>
+        <article class="card card--wide card--new reveal">
+          <div class="card-head"><h3>Экспорт из Garmin</h3><span class="chip chip--new mono">Новое в 3.5.0</span></div>
+          <p>Включается по метрике: ночная вариабельность сердечного ритма, SpO2, дыхание, VO2 max и температура кожи переносятся из Garmin Connect в Health Connect. <strong>По умолчанию выключено.</strong> При включении метрики загружаются последние 30 дней; без дублей.</p>
+        </article>
+        <div class="card strip reveal">
+          <div>
+            <h3>Гидратация <span class="small">(по желанию)</span></h3>
+            <p>Новые записи о воде из Health Connect добавляются к дневной сумме Garmin; удаление или изменение записи её исправляет.</p>
+          </div>
+          <div>
+            <h3>Обновления приложения <span class="small">3.5.0</span></h3>
+            <p>После одноразового разрешения Android приложение само устанавливает обновления из GitHub Releases. Проверки — не чаще чем раз в 12 часов; ручная проверка всегда под рукой.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="how-it-works" class="section section--tight">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="kicker">Как это работает</span>
+        <h2>Ничто не покидает ваш телефон, кроме Garmin.</h2>
+      </div>
+      <div class="how">
+        <div class="reveal">
+          <ol class="flow" aria-label="Поток данных: Health Connect и тонометр Omron, через Extra Health Garmin на вашем телефоне, в Garmin Connect; экспорт 3.5.0 возвращает ночные метрики обратно">
+            <li><span class="flow-kicker">Откуда</span>Health Connect · тонометр Omron</li>
+            <li class="flow-connector" aria-hidden="true"><div class="ecg"><span class="ecg-line"></span><svg viewBox="0 0 64 48"><path d="M0 24h14l7-14 9 32 7-18h20"/></svg><span class="ecg-line"></span></div></li>
+            <li class="is-app"><span class="flow-kicker">На вашем телефоне</span>Extra Health Garmin</li>
+            <li class="flow-connector" aria-hidden="true"><div class="ecg"><span class="ecg-line"></span><svg viewBox="0 0 64 48"><path d="M0 24h14l7-14 9 32 7-18h20m-8-8 8 8-8 8"/></svg><span class="ecg-line"></span></div></li>
+            <li><span class="flow-kicker">Куда</span>Garmin Connect</li>
+          </ol>
+          <div class="flow-back" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-back"/></svg><span class="ecg-line"></span><span>3.5.0 · экспорт, по желанию</span><span class="ecg-line"></span></div>
+          <p class="small" style="color:var(--text-muted);margin-top:12px">Экспорт идёт в обратную сторону: ночная HRV, SpO2, дыхание, VO2 max и температура кожи из Garmin Connect в Health Connect — только для метрик, которые вы включили.</p>
+        </div>
+        <ul class="privacy-list reveal">
+            <li>Синхронизация только <strong>читает</strong> Health Connect: взвешивания, гидратацию, давление.</li>
+            <li>Экспорт 3.5.0 <strong>записывает только то, что вы включили</strong>: ночную HRV, SpO2, дыхание, VO2 max и температуру кожи.</li>
+            <li>Электронная почта и пароль Garmin существуют только в памяти во время входа; токены и ключ сопряжения Omron зашифрованы AES в Android Keystore.</li>
+            <li>Показания давления хранятся в закрытой базе приложения, исключённой из облачных резервных копий.</li>
+            <li>Релизные сборки не записывают в лог значения измерений.</li>
+            <li>Проверки обновлений обращаются только к GitHub и не отправляют персональные данные.</li>
+        </ul>
+        <p class="privacy-more reveal"><a href="https://zamotkin.github.io/extrahealthgarmin/privacy-policy">Полная политика конфиденциальности</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="screens" class="section section--tight">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="kicker">Экраны</span>
+        <h2>Одно спокойное приложение, три вкладки.</h2>
+      </div>
+      <div class="gallery" role="region" aria-label="Скриншоты" tabindex="0">
+        <figure class="shot reveal">
+          <div class="phone"><img src="/extrahealthgarmin/assets/img/phone-home.webp" width="1344" height="2992" alt="Главный экран: последнее взвешивание как главная метрика, последнее давление с точкой категории и синхронизация" loading="lazy" decoding="async"></div>
+          <figcaption>Главная — последнее взвешивание, последнее давление, одна синхронизация.</figcaption>
+        </figure>
+        <figure class="shot reveal">
+          <div class="phone"><img src="/extrahealthgarmin/assets/img/phone-measurements.webp" width="1344" height="2992" alt="Измерения: одна карточка на источник давления с чтением, над показаниями по дням" loading="lazy" decoding="async"></div>
+          <figcaption>Измерения — карточка на источник над показаниями по дням.</figcaption>
+        </figure>
+        <figure class="shot reveal">
+          <div class="phone"><img src="/extrahealthgarmin/assets/img/phone-settings.webp" width="1344" height="2992" alt="Настройки: подключения с одним источником Omron, Garmin Connect, Health Connect и «О приложении»" loading="lazy" decoding="async"></div>
+          <figcaption>Настройки — подключения, Garmin Connect, Health Connect, о приложении.</figcaption>
+        </figure>
+        <figure class="shot reveal">
+          <div class="phone"><img src="/extrahealthgarmin/assets/img/phone-reverse-export.webp" width="1344" height="2992" alt="Настройки, Health Connect: блок «Экспорт из Garmin» с одним переключателем на метрику" loading="lazy" decoding="async"></div>
+          <figcaption>Экспорт из Garmin — переключатель на каждую метрику, по умолчанию выключен.</figcaption>
+        </figure>
+        <figure class="shot reveal">
+          <div class="phone"><img src="/extrahealthgarmin/assets/img/phone-updates.webp" width="1344" height="2992" alt="Настройки, о приложении: блок «Обновления приложения» с текущей версией, переключателем автоматических обновлений, проверкой обновлений и строкой состояния" loading="lazy" decoding="async"></div>
+          <figcaption>Обновления приложения — версия, автоматические обновления, проверка обновлений.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="install" class="section">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="kicker">Установка</span>
+        <h2>Установка вручную — по шагам.</h2>
+      </div>
+      <div class="install-grid">
+      <div class="reveal">
+      <ol class="steps">
+        <li>Скачайте APK со страницы <a href="https://github.com/zamotkin/extrahealthgarmin/releases/latest">релизов GitHub</a> (v3.5.0, Android 8.0+).</li>
+        <li>Разрешите «Установка неизвестных приложений» для браузера или файлового менеджера, которым вы пользовались.</li>
+        <li>Откройте APK и установите его.</li>
+        <li>Один раз войдите в Garmin (электронная почта, пароль и, если включено, код MFA), выдайте разрешения Health Connect, добавьте источник давления.</li>
+      </ol>
+      <div class="install-note">
+        <p>Первая синхронизация загружает взвешивания за последние 30 дней.</p>
+        <p><strong>Обновления:</strong> с версии 3.5.0 приложение само проверяет GitHub Releases и после одноразового разрешения устанавливает обновление; ручная установка APK тоже работает.</p>
+      </div>
+      </div>
+      <aside class="card install-aside reveal" aria-labelledby="install-need">
+        <h3 id="install-need">Что понадобится</h3>
+        <ul>
+            <li>Телефон или планшет с Android 8.0 или новее.</li>
+            <li>Аккаунт Garmin Connect (garmin.com).</li>
+            <li>Health Connect на устройстве.</li>
+            <li>При желании — Bluetooth-тонометр.</li>
+        </ul>
+        <div class="cta-row">
+          <a class="btn btn--primary" href="https://github.com/zamotkin/extrahealthgarmin/releases/latest"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-download"/></svg>Скачать APK</a>
+          <span class="chip mono">v3.5.0 · Android 8.0+</span>
+        </div>
+      </aside>
+      </div>
+    </div>
+  </section>
+
+  <section id="limits" class="section section--tight">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="kicker">Совместимость и ограничения</span>
+        <h2>Что умеет, а что нет.</h2>
+      </div>
+      <dl class="limits reveal">
+        <div><dt>Android</dt><dd>8.0 (API 26) или новее. Чтение сразу после измерения требует Android 12+.</dd></div>
+        <div><dt>Тонометры Omron</dt><dd>Собственный BLE-протокол реализован для Omron M7 Intelli IT (HEM-7361T); другие тонометры Omron работают через стандартный источник 0x1810.</dd></div>
+        <div><dt>Стандартные BLE-тонометры</dt><dd>Читаются только через профиль Blood Pressure Service; фирменные расширения не декодируются.</dd></div>
+        <div><dt>Аккаунт Garmin</dt><dd>Garmin Connect (garmin.com). Аккаунты Garmin Connect China (garmin.cn) не поддерживаются.</dd></div>
+        <div><dt>Загрузка</dt><dd>Использует неофициальный эндпоинт DI, который Garmin может изменить или заблокировать.</dd></div>
+        <div><dt>Экспорт из Garmin</dt><dd>Включается по желанию и по умолчанию выключен; нужно разрешение на запись в Health Connect для каждой метрики.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section id="faq" class="section">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="kicker">Частые вопросы</span>
+        <h2>Отвечаем прямо.</h2>
+      </div>
+      <div class="faq reveal">
+        <details><summary>Это действительно бесплатно?</summary><p>Да. Лицензия MIT, без рекламы, аналитики и собственного сервера.</p></details>
+        <details><summary>Куда уходят мои данные о здоровье?</summary><p>Только в ваш собственный аккаунт Garmin Connect. Показания остаются на телефоне; токены входа зашифрованы в Android Keystore. См. <a href="https://zamotkin.github.io/extrahealthgarmin/privacy-policy">полную политику конфиденциальности</a>.</p></details>
+        <details><summary>Что-то записывается в Health Connect?</summary><p>Только то, что вы включите: экспорт 3.5.0 ночной HRV, SpO2, дыхания, VO2 max и температуры кожи из Garmin Connect. Синхронизация взвешиваний, гидратации и давления только читает.</p></details>
+        <details><summary>Как установить APK?</summary><p>Скачайте из GitHub Releases, разрешите «Установка неизвестных приложений», откройте файл. Те же три шага, что в разделе <a href="#install">«Установка»</a>.</p></details>
+        <details><summary>Как работают обновления?</summary><p>С версии 3.5.0 приложение проверяет GitHub Releases (не чаще чем раз в 12 часов, плюс ручная «Проверить обновления») и после одноразового разрешения Android устанавливает обновление само; на Android 8–11 или до выдачи разрешения система попросит подтвердить установку.</p></details>
+        <details><summary>Какие тонометры работают?</summary><p>Omron M7 Intelli IT, любой тонометр со стандартным BLE-сервисом артериального давления или любое приложение, которое пишет давление в Health Connect.</p></details>
+        <details><summary>Безопасен ли вход в Garmin?</summary><p>Электронная почта и пароль существуют только в памяти во время входа и никогда не записываются на диск; хранятся только зашифрованные токены; MFA поддерживается.</p></details>
+        <details><summary>Есть ли русская версия?</summary><p>Да: английский и русский.</p></details>
+      </div>
+    </div>
+  </section>
+
+  <section id="open-source" class="section section--tight">
+    <div class="wrap oss reveal">
+      <span class="kicker">Открытый код</span>
+      <h2>Разрабатывается открыто, по лицензии MIT.</h2>
+      <p class="stack">Kotlin · Jetpack Compose · Material 3 · MIT</p>
+      <ul class="oss-links">
+        <li><a href="https://github.com/zamotkin/extrahealthgarmin">Репозиторий</a></li>
+        <li><a href="https://github.com/zamotkin/extrahealthgarmin/issues">Задачи</a></li>
+        <li><a href="https://github.com/zamotkin/extrahealthgarmin/blob/main/CONTRIBUTING.md" hreflang="en" lang="en">Как внести вклад</a></li>
+        <li><a href="https://zamotkin.github.io/extrahealthgarmin/omron-protocol" hreflang="en" lang="en">Протокол Omron M7</a></li>
+        <li><a href="https://zamotkin.github.io/extrahealthgarmin/ble-1810-protocol" hreflang="en" lang="en">Протокол BLE 0x1810</a></li>
+      </ul>
+    </div>
+  </section>
+</main>
+<footer class="site-footer">
+  <div class="wrap foot-grid">
+    <ul class="foot-links">
+      <li><a href="https://zamotkin.github.io/extrahealthgarmin/privacy-policy" hreflang="en" lang="en">Политика конфиденциальности</a></li>
+      <li><a href="https://github.com/zamotkin/extrahealthgarmin/blob/main/LICENSE" hreflang="en" lang="en">Лицензия</a></li>
+      <li><a href="https://4pda.to/forum/index.php?showtopic=1133162">Тема на 4PDA</a></li>
+      <li><a href="https://zamotkin.github.io/extrahealthgarmin/omron-protocol" hreflang="en" lang="en">Документация</a></li>
+    </ul>
+    <p class="mono" style="margin:0">v3.5.0 · © 2027 zamotkin</p>
+  </div>
+</footer>
+</body>
+</html>

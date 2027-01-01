@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://zamotkin.github.io/extrahealthgarmin/</loc>
+    <lastmod>2027-01-02</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://zamotkin.github.io/extrahealthgarmin/" />
+    <xhtml:link rel="alternate" hreflang="ru" href="https://zamotkin.github.io/extrahealthgarmin/ru/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://zamotkin.github.io/extrahealthgarmin/" />
+  </url>
+  <url>
+    <loc>https://zamotkin.github.io/extrahealthgarmin/ru/</loc>
+    <lastmod>2027-01-02</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://zamotkin.github.io/extrahealthgarmin/" />
+    <xhtml:link rel="alternate" hreflang="ru" href="https://zamotkin.github.io/extrahealthgarmin/ru/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://zamotkin.github.io/extrahealthgarmin/" />
+  </url>
+  <url>
+    <loc>https://zamotkin.github.io/extrahealthgarmin/privacy-policy</loc>
+    <lastmod>2027-01-01</lastmod>
+  </url>
+</urlset>

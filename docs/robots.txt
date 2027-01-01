@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://zamotkin.github.io/extrahealthgarmin/sitemap.xml

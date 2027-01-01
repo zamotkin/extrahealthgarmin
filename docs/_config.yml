@@ -1,0 +1,14 @@
+title: Extra Health Garmin
+tagline: Health Connect and blood-pressure monitors, straight into Garmin Connect
+description: >-
+  Free, open-source Android app that moves weigh-ins, hydration and blood-pressure
+  readings from Health Connect and Bluetooth monitors into your own Garmin Connect
+  account, and brings nightly HRV, SpO2, respiration, VO2 max and skin temperature
+  back into Health Connect. No server, no ads, no analytics. English and Russian.
+url: https://zamotkin.github.io
+baseurl: /extrahealthgarmin
+lang: en
+theme: jekyll-theme-primer
+exclude:
+  - images/play-feature-graphic.py
+  - images/play-icon-512.py
