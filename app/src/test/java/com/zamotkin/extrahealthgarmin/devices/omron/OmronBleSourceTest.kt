@@ -135,16 +135,22 @@ class OmronBleSourceTest {
     }
 
     @Test
-    fun `bonding required and auth failure both mean the connection is missing`() = runTest {
+    fun `bonding required means the connection is missing`() = runTest {
         bleResult = OmronBleResult.BondingRequired("bond")
         assertEquals(
             SourceReadResult.ConnectionRequired("bond"),
             source.read(SourceReadRequest(SyncMode.CURRENT, userSlot = 1))
         )
+    }
 
+    @Test
+    fun `auth failure is a typed key rejection not a bonding problem`() = runTest {
+        // Bug tefal2garmin-20e: an unlock rejection means the monitor holds
+        // another installation's key - the repair is the key import, so the
+        // variant must let the UI point there instead of bonding guidance.
         bleResult = OmronBleResult.AuthFailed("key rejected")
         assertEquals(
-            SourceReadResult.ConnectionRequired("key rejected"),
+            SourceReadResult.KeyRejected("key rejected"),
             source.read(SourceReadRequest(SyncMode.CURRENT, userSlot = 1))
         )
     }

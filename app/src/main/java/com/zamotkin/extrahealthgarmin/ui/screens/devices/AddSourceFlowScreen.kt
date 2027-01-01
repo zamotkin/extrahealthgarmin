@@ -130,6 +130,8 @@ fun AddSourceFlowScreen(
                 },
             )
 
+            is AddSourceUiState.PairingDevice -> PairingDeviceContent()
+
             AddSourceUiState.Saving -> SavingContent()
 
             is AddSourceUiState.Done -> DoneContent(onFinished)
@@ -448,6 +450,28 @@ private fun ManualKeyFields(
         onClick = onSubmit,
         tonal = tonalSubmit,
         modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/**
+ * The guided device pairing pass (bug tefal2garmin-20e): progress plus the
+ * one instruction set that makes it succeed - the monitor in transfer mode
+ * and the OS pairing request confirmed. No buttons: the pass either
+ * completes into Saving/Done or lands on the honest error with a retry.
+ */
+@Composable
+private fun PairingDeviceContent() {
+    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+    Spacer(modifier = Modifier.height(12.dp))
+    Text(
+        text = stringResource(R.string.add_source_pairing_title),
+        style = MaterialTheme.typography.titleMedium,
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    Text(
+        text = stringResource(R.string.add_source_pairing_instruction),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 

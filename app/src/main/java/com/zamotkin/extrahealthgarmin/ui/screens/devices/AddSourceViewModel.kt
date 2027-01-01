@@ -17,7 +17,14 @@ import com.zamotkin.extrahealthgarmin.devices.api.DiscoveredBleDevice
 import com.zamotkin.extrahealthgarmin.devices.api.SyncMode
 import com.zamotkin.extrahealthgarmin.devices.api.UserAttribution
 import com.zamotkin.extrahealthgarmin.devices.ble.BleServiceScanner
+import com.zamotkin.extrahealthgarmin.devices.omron.OmronBleSource
 import com.zamotkin.extrahealthgarmin.devices.omron.OmronBleSourceType
+import com.zamotkin.extrahealthgarmin.omron.ble.FileKeyPersistence
+import com.zamotkin.extrahealthgarmin.omron.ble.KeystoreAesPairingKeyCrypto
+import com.zamotkin.extrahealthgarmin.omron.ble.OmronBleClient
+import com.zamotkin.extrahealthgarmin.omron.ble.OmronBleResult
+import com.zamotkin.extrahealthgarmin.omron.ble.OmronKeyStore
+import java.io.File
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSource
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSourceStore
 import com.zamotkin.extrahealthgarmin.health.HealthPermissions
@@ -117,6 +124,21 @@ sealed interface AddSourceUiState {
         val slotError: Boolean = false,
     ) : AddSourceUiState
 
+    /**
+     * The guided device pairing pass is running (bug tefal2garmin-20e): the
+     * app connects, the monitor's SMP Security Request brings up the OS
+     * pairing dialog (the user confirms once), and the app-level key is
+     * programmed while that completes - so the saved source reads right
+     * away instead of failing its first unlock. [keyRef] is the already
+     * obtained stored-key reference [persist] writes into the row.
+     */
+    data class PairingDevice(
+        val option: SourceTypeOption,
+        val device: DiscoveredBleDevice?,
+        val selectedUserSlot: Int?,
+        val keyRef: String,
+    ) : AddSourceUiState
+
     /** The ConnectedSource row is being persisted. */
     data object Saving : AddSourceUiState
 
@@ -155,6 +177,7 @@ open class AddSourceViewModel(
     private val hcBpPermissionGranted: suspend () -> Boolean,
     private val storePairingKey: (typeId: String, key: ByteArray) -> String,
     private val autoPairingKeyRef: (typeId: String) -> String,
+    private val guidedPairing: suspend (typeId: String) -> String? = { null },
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
@@ -403,9 +426,16 @@ open class AddSourceViewModel(
      * Saves the source with no key input: keyless types (standard 0x1810)
      * persist directly; auto-key types (task xlg.17, the Omron flow's
      * happy path) first obtain the app-supplied key through the seam -
-     * one random 16-byte key per install, stored by the key store, so the
-     * first read unlocks the monitor with it. Key types without
-     * automation still demand [submitPairingKey].
+     * one random 16-byte key per install, stored by the key store - and
+     * then run the GUIDED DEVICE PAIRING (bug tefal2garmin-20e) before the
+     * row is saved: the app connects, the monitor's SMP Security Request
+     * brings up the OS pairing dialog (the user confirms it once on the
+     * screen the PairingDevice state instructs), and the app-level key is
+     * programmed into the monitor while that completes, so the first read
+     * unlocks instead of answering "key not registered". A failed pass
+     * saves nothing - the error state tells the user to put the monitor in
+     * transfer mode and retry. Key types without automation still demand
+     * [submitPairingKey].
      */
     fun saveSource() {
         val state = _uiState.value as? AddSourceUiState.Pairing ?: return
@@ -422,7 +452,26 @@ open class AddSourceViewModel(
                 )
                 return
             }
-            persist(state.option, state.device, keyRef, state.selectedUserSlot)
+            _uiState.value =
+                AddSourceUiState.PairingDevice(state.option, state.device, state.selectedUserSlot, keyRef)
+            viewModelScope.launch {
+                val failure = try {
+                    guidedPairing(state.option.typeId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    e.message ?: e.javaClass.simpleName
+                }
+                val current = _uiState.value as? AddSourceUiState.PairingDevice ?: return@launch
+                if (failure == null) {
+                    persist(current.option, current.device, current.keyRef, current.selectedUserSlot)
+                } else {
+                    _uiState.value = AddSourceUiState.Error(
+                        messageRes = R.string.add_source_pairing_failed,
+                        detail = failure,
+                    )
+                }
+            }
             return
         }
         if (missingUserSlot(state)) return
@@ -556,6 +605,35 @@ class AddSourceViewModelFactory(
                     // unregistered monitor accepts any 16-byte key) and
                     // returns the stored-key ref for the saved source.
                     OmronBleSourceType.obtainAutoPairingKeyRef(application)
+                },
+                // Bug tefal2garmin-20e: the guided pairing pass - connect,
+                // let the monitor's SMP Security Request bring up the OS
+                // pairing dialog, program the app key while that completes
+                // (OmronPairingSession, spec 3.2). Null = success; the
+                // returned string rides along as the error detail.
+                guidedPairing = { typeId ->
+                    when (typeId) {
+                        OmronBleSource.TYPE_ID -> {
+                            val keyStore = OmronKeyStore(
+                                crypto = KeystoreAesPairingKeyCrypto(),
+                                // The same key file OmronBleSourceType reads
+                                // (private constant there).
+                                persistence = FileKeyPersistence(
+                                    File(application.filesDir, "omron-pairing-key")
+                                ),
+                            )
+                            when (val r = OmronBleClient.programPairingKey(application, keyStore.getOrCreate())) {
+                                is OmronBleResult.Success -> null
+                                is OmronBleResult.BondingRequired -> r.reason
+                                is OmronBleResult.AuthFailed -> r.reason
+                                is OmronBleResult.Timeout -> r.state
+                                is OmronBleResult.Disconnected -> r.state
+                                is OmronBleResult.Failed -> r.reason
+                            }
+                        }
+
+                        else -> "no guided pairing for $typeId"
+                    }
                 },
             )
         }

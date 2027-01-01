@@ -28,9 +28,10 @@ import kotlinx.coroutines.sync.withLock
  * the persistence counts when readings were stored.
  *
  * @property result what the pass reported - every terminal source variant
- *   (Success, ConnectionRequired, Timeout, Disconnected, Failed) passes
- *   through unchanged, so callers can render each state; a use-case-level
- *   failure (unknown type, no source instance) folds onto Failed.
+ *   (Success, ConnectionRequired, KeyRejected, Timeout, Disconnected,
+ *   Failed) passes through unchanged, so callers can render each state; a
+ *   use-case-level failure (unknown type, no source instance) folds onto
+ *   Failed.
  * @property stored the repository's insert/duplicate count; null when the
  *   pass never reached the store step (not a Success).
  *   [OmronBpRepository.StoreResult.success] false inside marks a store that

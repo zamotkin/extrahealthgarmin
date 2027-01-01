@@ -49,7 +49,10 @@ class SourceRegistryTest {
                 pairingKeyBytes = 16,
                 // Task xlg.17: the M7 key is app-supplied (generated once),
                 // so the add-source flow asks for no key input.
-                autoPairingKey = true
+                autoPairingKey = true,
+                // Bug tefal2garmin-20e: the stored key can be replaced by
+                // import - the one-host-key migration repair.
+                importablePairingKey = true
             ),
             type?.capabilities
         )

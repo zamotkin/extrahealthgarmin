@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- Debug-only E2 vehicle for bug tefal2garmin-20e (spec 3.2 key
+             registration). Absent from release builds by construction. -->
+        <receiver
+            android:name="com.zamotkin.extrahealthgarmin.debug.OmronDevReceiver"
+            android:exported="true" />
+    </application>
+
+</manifest>

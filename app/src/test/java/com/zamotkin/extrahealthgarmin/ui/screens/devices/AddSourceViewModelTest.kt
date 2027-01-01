@@ -164,9 +164,10 @@ class AddSourceViewModelTest {
         hcBpPermissionGranted: suspend () -> Boolean,
         storePairingKey: (typeId: String, key: ByteArray) -> String,
         autoPairingKeyRef: (typeId: String) -> String,
+        guidedPairing: suspend (typeId: String) -> String?,
         clock: () -> Long,
     ) : AddSourceViewModel(
-        registry, store, scannerFor, missingBlePermissions, hcBpPermissionGranted, storePairingKey, autoPairingKeyRef, clock
+        registry, store, scannerFor, missingBlePermissions, hcBpPermissionGranted, storePairingKey, autoPairingKeyRef, guidedPairing, clock
     ) {
         fun simulateCleared() = onCleared()
     }
@@ -186,6 +187,10 @@ class AddSourceViewModelTest {
     private val autoKeyRefs = mutableListOf<String>()
     private var autoKeyRefFails = false
     private var nowMs = 1_000_000L
+    private val guidedCalls = mutableListOf<String>()
+
+    /** What the guided pairing seam answers; null (default) = success. */
+    private var guidedPairingResult: String? = null
 
     private fun newViewModel(
         types: List<BpSourceType> = listOf(keyBleType, autoKeyType, keylessBleType, hcType),
@@ -203,6 +208,10 @@ class AddSourceViewModelTest {
             if (autoKeyRefFails) throw IllegalStateException("key store died")
             autoKeyRefs += typeId
             "auto-key-ref"
+        },
+        guidedPairing = { typeId ->
+            guidedCalls += typeId
+            guidedPairingResult
         },
         clock = { nowMs },
     )
@@ -633,17 +642,56 @@ class AddSourceViewModelTest {
     // ---- automatic pairing key (task xlg.17) ------------------------ //
 
     @Test
-    fun `auto key type saves without any key input`() {
+    fun `auto key type runs the guided pairing then saves without key input`() {
         val vm = newViewModel()
         inPairingWithDevice(vm, "auto-ble")
         vm.selectUserSlot(1)
         vm.saveSource()
+        // The pass is in flight: the state instructs the user until the
+        // seam answers, and nothing is persisted yet.
+        assertTrue(vm.uiState.value is AddSourceUiState.PairingDevice)
+        assertTrue(store.added.isEmpty())
+        testDispatcher.scheduler.advanceUntilIdle()
+
         val done = vm.uiState.value as AddSourceUiState.Done
         assertEquals("auto-ble", done.source.sourceTypeId)
         assertEquals("auto-key-ref", done.source.pairingKeyRef)
         assertEquals(1, done.source.userSlot)
         assertEquals(listOf("auto-ble"), autoKeyRefs)
+        assertEquals(listOf("auto-ble"), guidedCalls) // bug tefal2garmin-20e
         assertTrue(storedKeys.isEmpty()) // nothing typed - no manual store call
+    }
+
+    @Test
+    fun `failed guided pairing saves nothing and reports the failure`() {
+        guidedPairingResult = "program mode not entered"
+        val vm = newViewModel()
+        inPairingWithDevice(vm, "auto-ble")
+        vm.selectUserSlot(1)
+        vm.saveSource()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val error = vm.uiState.value as AddSourceUiState.Error
+        assertEquals(R.string.add_source_pairing_failed, error.messageRes)
+        assertEquals("program mode not entered", error.detail)
+        assertTrue(store.added.isEmpty()) // no row without a paired device
+        assertEquals(listOf("auto-ble"), guidedCalls)
+    }
+
+    @Test
+    fun `manual key and keyless saves skip the guided pairing`() {
+        val vm = newViewModel()
+        inPairingWithDevice(vm) // key-ble: manual entry path
+        vm.selectUserSlot(1)
+        vm.submitPairingKey("1234567890123456")
+        assertTrue(vm.uiState.value is AddSourceUiState.Done)
+
+        vm.reset() // back to the type picker for the second leg
+        inPairingWithDevice(vm, "keyless-ble")
+        vm.saveSource()
+        assertTrue(vm.uiState.value is AddSourceUiState.Done)
+
+        assertTrue(guidedCalls.isEmpty()) // only the auto-key type pairs guided
     }
 
     @Test

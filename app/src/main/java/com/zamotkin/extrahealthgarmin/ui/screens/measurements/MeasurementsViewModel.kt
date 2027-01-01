@@ -341,6 +341,11 @@ open class MeasurementsViewModel(
                 R.string.ble1810_error_bonding
             }
 
+        // Bug tefal2garmin-20e: a rejected key is not a bonding problem -
+        // the monitor holds another installation's key; the import entry in
+        // the source detail is the repair, so the headline points there.
+        is SourceReadResult.KeyRejected -> R.string.omron_key_rejected
+
         is SourceReadResult.Timeout -> R.string.ble1810_error_timeout
 
         is SourceReadResult.Disconnected -> R.string.ble1810_error_disconnected
@@ -352,6 +357,7 @@ open class MeasurementsViewModel(
     /** The raw reason/step of the failing layer, shown under the headline. */
     private fun readFailureDetail(result: SourceReadResult): String? = when (result) {
         is SourceReadResult.ConnectionRequired -> result.reason
+        is SourceReadResult.KeyRejected -> result.reason
         is SourceReadResult.Timeout -> result.reason
         is SourceReadResult.Disconnected -> result.reason
         is SourceReadResult.Failed -> result.reason

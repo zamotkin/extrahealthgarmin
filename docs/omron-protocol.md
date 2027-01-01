@@ -128,6 +128,23 @@ in every capture the device accepted plain unlock (§3.3) without ever being reg
 flow above remains the only sourced registration procedure; keep it for variants that require
 it (Decision Log #7).
 
+`[CAPTURE 2027-01-01, bug tefal2garmin-20e]` — the flow ran end-to-end on the real HEM-7361T-ALRU,
+twice, and the preconditions are now pinned:
+
+- The connect → enable-notifications step is what makes the device send its **SMP Security
+  Request**; the OS pairing dialog must be confirmed while the step-3 retry loop runs. A bond
+  created OUTSIDE this dance (e.g. a bare `createBond()` without the connection) is not
+  recognized by the device: the next `LL_ENC_REQ` is answered **PIN_OR_KEY_MISSING (status 6)**
+  and the phone drops the bond.
+- From a host whose link is not encrypted, or when the device is not in `-P-`, step 3 is
+  refused with a 17-byte notify `82 08` / `82 0F` on every attempt — the retry loop exists
+  precisely to span the background pairing, and it succeeds only once the pairing completed.
+- The registered key is **host-independent**: a key programmed from one phone unlocks the
+  device from another phone that holds the same key bytes and completes its own pairing dance.
+- Repeated unlock attempts with a WRONG key leave the device in a sticky error state: even the
+  correct key answers `81 04` until the device is power-cycled (Start/Stop) — omblepy issue #40
+  documents the same behavior.
+
 ### 3.3 Unlock flow (every session) `[SRC]` — `unlockWithUnlockKey`
 
 1. Enable notify on the unlock characteristic.
@@ -141,6 +158,14 @@ even though NO app-level registration was ever performed (no client wrote opcode
 to the unlock characteristic in any capture). Unlock with an arbitrary 16-byte key succeeds on
 an unregistered device, at least in `-P-` transfer mode; whether this holds outside `-P-` mode
 is untested (§10).
+
+`[CAPTURE 2027-01-01, bug tefal2garmin-20e]` — `81 04` has a second cause beyond a mismatched
+key: **an unlock sent over a not-yet-encrypted link**. On a fresh connection the device's SMP
+Security Request (fired by the notification enables) completes the encryption a moment later,
+and unlock attempts sent before that answer `81 04` even with the correct key. The unlock must
+therefore be RETRIED (~1 s apart, 5 attempts is enough in practice) — the same window omblepy's
+program-mode loop spans. See also §3.2's capture notes: a bond the device does not recognize
+never encrypts, and every unlock fails with `81 04` until the pairing dance is redone.
 
 ### 3.4 Discrepancy vs docs/omron.md
 
@@ -387,8 +412,9 @@ specified (§4.1, §5); CAPTURE-7 = `8f00` with count=0, NO status byte (§4.1);
 
 ## 10. Known Gaps
 
-- Registration flow (§3.2) unexercised on-device: no client ever wrote opcodes `02` or `00` to
-  the unlock characteristic; the `00 || key` write is the single unexercised constant.
+- ~~Registration flow (§3.2) unexercised on-device~~ **RESOLVED `[CAPTURE 2027-01-01]`** (§3.2
+  capture notes): `02`/`00` writes observed on-device, both refusal codes (`82 08`, `82 0F`)
+  characterized, the SMP/consent precondition and the wrong-key sticky state pinned.
 - Unlock response (§3.3): a 17-byte notification starting `81 00` — the trailing 15 bytes are
   unknown.
 - `8858eb40-…` characteristic (§1.2): present in the proprietary service, props `0x10` (notify);

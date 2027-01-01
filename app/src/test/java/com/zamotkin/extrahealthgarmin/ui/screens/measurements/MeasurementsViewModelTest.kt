@@ -813,6 +813,7 @@ class MeasurementsViewModelTest {
 /** The raw reason each non-success variant carries (test-only accessor). */
 private fun SourceReadResult.reasonOfTest(): String? = when (this) {
     is SourceReadResult.ConnectionRequired -> reason
+    is SourceReadResult.KeyRejected -> reason
     is SourceReadResult.Timeout -> reason
     is SourceReadResult.Disconnected -> reason
     is SourceReadResult.Failed -> reason

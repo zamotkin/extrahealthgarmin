@@ -48,6 +48,12 @@ android {
 
     buildTypes {
         debug {
+            // Install alongside the release app (bug tefal2garmin-20e): a
+            // debug signature cannot update the release install, and
+            // uninstalling it would wipe the Garmin tokens and the upload
+            // dedup journal (duplicate weigh-ins on re-sync). The suffix
+            // keeps both on one device; debug_setup.sh tracks it.
+            applicationIdSuffix ".debug"
             // Debug-only credentials for the Garmin DI-auth live spike
             // (garmin-api-import-j5e.1). Declared HERE, not in
             // defaultConfig, so the release BuildConfig does not even carry

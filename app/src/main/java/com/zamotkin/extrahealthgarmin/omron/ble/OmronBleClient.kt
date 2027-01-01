@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.zamotkin.extrahealthgarmin.omron.protocol.OmronPairingSession
 import com.zamotkin.extrahealthgarmin.omron.protocol.OmronSession
 import com.zamotkin.extrahealthgarmin.omron.protocol.OmronSessionException
 import com.zamotkin.extrahealthgarmin.omron.protocol.UnlockRejectedException
@@ -52,15 +53,48 @@ object OmronBleClient {
             val result = OmronSession.readOut(transport, key, userSlot, readFullRing = fullRead)
             OmronBleResult.Success(result.readings)
         } catch (e: Exception) {
-            if (e !is CancellationException) log(labelFor(e), e)
+            if (e !is CancellationException) log("readNewRecords", labelFor(e), e)
             mapCaughtFailure(e)
         } finally {
             connection?.close()
         }
     }
 
-    private fun log(what: String, e: Exception) {
-        Log.w(TAG, "readNewRecords: $what - ${e.message}")
+    /**
+     * One guided re-pairing pass (bug tefal2garmin-20e): connect, program
+     * [key] into the monitor through the spec §3.2 registration flow and
+     * verify the unlock. The monitor must be in transfer mode (`-P-`) — the
+     * caller's UI guides that. Succeeds with an empty reading list (the pass
+     * programs the key, it transfers no data); every failure folds onto
+     * [OmronBleResult] exactly like [readNewRecords].
+     */
+    suspend fun programPairingKey(
+        context: Context,
+        key: ByteArray,
+    ): OmronBleResult = withContext(Dispatchers.IO) {
+        val missing = missingPermissions(context)
+        if (missing.isNotEmpty()) {
+            return@withContext OmronBleResult.Failed(
+                "Missing permissions for Bluetooth: ${missing.joinToString()} - grant them for this app",
+            )
+        }
+        var connection: OmronGattConnection? = null
+        try {
+            connection = OmronGattConnection.connect(context)
+            val transport = GattChannelTransport(connection)
+            transport.initialize()
+            OmronPairingSession.registerKey(transport, key)
+            OmronBleResult.Success(emptyList())
+        } catch (e: Exception) {
+            if (e !is CancellationException) log("programPairingKey", labelFor(e), e)
+            mapCaughtFailure(e)
+        } finally {
+            connection?.close()
+        }
+    }
+
+    private fun log(caller: String, what: String, e: Exception) {
+        Log.w(TAG, "$caller: $what - ${e.message}")
     }
 }
 

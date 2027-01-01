@@ -167,7 +167,11 @@ class OmronSessionTest {
     @Test
     fun `unlock_rejection_aborts_before_session_start`() = runTest {
         val transport = FakeTransport(
-            unlockResponses = ArrayDeque(listOf(byteArrayOf(0x99.toByte(), 0x99.toByte()))),
+            // The unlock retries (encryption window): every attempt refuses,
+            // so the full budget is spent before the typed rejection fires.
+            unlockResponses = ArrayDeque(
+                List(OmronProtocol.UNLOCK_MAX_ATTEMPTS) { byteArrayOf(0x99.toByte(), 0x99.toByte()) }
+            ),
             commandResponses = ArrayDeque(),
         )
         try {
@@ -179,6 +183,39 @@ class OmronSessionTest {
             assertTrue(e is OmronSessionException)
         }
         assertEquals(0, transport.commandWrites.size)
+        assertEquals(OmronProtocol.UNLOCK_MAX_ATTEMPTS, transport.unlockWrites.size)
+    }
+
+    @Test
+    fun `unlock_succeeds_after_encryption_window_retries`() = runTest {
+        // bug tefal2garmin-20e: a fresh connection's link is not encrypted
+        // yet — the first unlock(s) answer 0x8104 until the SMP-triggered
+        // encryption lands; a later attempt unlocks and the pass proceeds.
+        val record = validRecord()
+        val transport = FakeTransport(
+            unlockResponses = ArrayDeque(
+                listOf(
+                    byteArrayOf(0x81.toByte(), 0x04.toByte()),
+                    byteArrayOf(0x81.toByte(), 0x04.toByte()),
+                    byteArrayOf(0x81.toByte(), 0x00.toByte()),
+                )
+            ),
+            commandResponses = ArrayDeque(
+                listOf(
+                    okFrame(OmronProtocol.RESP_SESSION_START, 0x0010),
+                    settingsResponse(),
+                    okFrame(OmronProtocol.RESP_READ, 0x0098, record),
+                    okFrame(OmronProtocol.RESP_WRITE, 0x0054),
+                    okFrame(OmronProtocol.RESP_SESSION_END, 0x0000, byteArrayOf(0x00)),
+                ),
+            ),
+        )
+
+        val result = OmronSession.readOut(transport, key, userSlot = 1)
+
+        assertEquals(1, result.readings.size)
+        assertEquals(3, transport.unlockWrites.size)
+        transport.unlockWrites.forEach { assertArrayEquals(UnlockCodec.unlock(key), it) }
     }
 
     @Test

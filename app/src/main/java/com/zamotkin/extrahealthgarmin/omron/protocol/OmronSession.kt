@@ -1,6 +1,7 @@
 package com.zamotkin.extrahealthgarmin.omron.protocol
 
 import com.zamotkin.extrahealthgarmin.omron.BloodPressureReading
+import kotlinx.coroutines.delay
 
 /**
  * Thrown when a session step fails (unlock rejected, unexpected response, device
@@ -83,11 +84,13 @@ object OmronSession {
         var skipped = 0
 
         try {
-            // 1. unlock with the application-level key (spec §3.3)
-            val unlockResponse = UnlockCodec.classify(transport.writeUnlock(UnlockCodec.unlock(key)))
-            if (unlockResponse != UnlockCodec.Response.Unlocked) {
-                throw UnlockRejectedException("unlock rejected: $unlockResponse — key not registered on device?")
-            }
+            // 1. unlock with the application-level key (spec §3.3). Retried:
+            // a fresh connection's link is not encrypted yet — the device's
+            // SMP Security Request (fired by the RX-notification enables)
+            // completes the encryption a moment later, and an unlock sent
+            // before that is answered 0x8104 (see OmronProtocol unlock
+            // constants; omblepy retries for the same window).
+            unlockWithRetry(transport, key)
 
             // 2. session start (spec §4.1)
             val start = transport.writeCommand(SessionFrameCodec.SESSION_START_FRAME)
@@ -172,6 +175,23 @@ object OmronSession {
                 }
             }
         }
+    }
+
+    /**
+     * Spec §3.3 unlock with the encryption-window retry: each attempt writes
+     * `01 || key`; success = [UnlockCodec.Response.Unlocked]. Exhausting
+     * [OmronProtocol.UNLOCK_MAX_ATTEMPTS] means the key itself is rejected —
+     * the typed [UnlockRejectedException] the BLE layer maps onto AuthFailed.
+     */
+    private suspend fun unlockWithRetry(transport: OmronTransport, key: ByteArray) {
+        val payload = UnlockCodec.unlock(key)
+        var last: UnlockCodec.Response? = null
+        for (attempt in 0 until OmronProtocol.UNLOCK_MAX_ATTEMPTS) {
+            if (attempt > 0) delay(OmronProtocol.UNLOCK_RETRY_DELAY_MS)
+            last = UnlockCodec.classify(transport.writeUnlock(payload))
+            if (last == UnlockCodec.Response.Unlocked) return
+        }
+        throw UnlockRejectedException("unlock rejected: $last — key not registered on device?")
     }
 
     /** Reads [size] bytes in READ_BLOCK_SIZE chunks, concatenating the payloads. */

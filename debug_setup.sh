@@ -3,7 +3,7 @@
 # Extra Health Garmin Debug Setup Script
 # Builds, installs and launches the debug APK on a connected device/emulator.
 
-APP_ID="com.zamotkin.extrahealthgarmin"
+APP_ID="com.zamotkin.extrahealthgarmin.debug"
 APK="app/build/outputs/apk/debug/app-debug.apk"
 
 echo "=== Extra Health Garmin Debug Setup ==="

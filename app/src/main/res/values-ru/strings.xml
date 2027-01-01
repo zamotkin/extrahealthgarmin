@@ -106,6 +106,17 @@
     <string name="measurement_bp_unit">мм рт. ст.</string>
     <string name="source_detail_autosync">Загружать в Garmin автоматически</string>
     <string name="source_detail_autosync_hint">После каждого успешного чтения новые измерения загружаются в Garmin</string>
+    <!-- Pairing-key import (bug tefal2garmin-20e): the monitor remembers one
+         host key, so a device first paired elsewhere rejects this install's
+         generated key until that key is imported. -->
+    <string name="source_detail_pairing_key_title">Ключ сопряжения</string>
+    <string name="source_detail_pairing_key_hint">Если тонометр впервые был сопряжён на другом телефоне или в другом приложении — введите ключ той установки (32 hex-символа), и следующее чтение разблокирует прибор им</string>
+    <string name="source_detail_pairing_key_field_hint">32 hex-символа</string>
+    <string name="source_detail_pairing_key_import">Импортировать ключ</string>
+    <string name="source_detail_pairing_key_imported">Ключ сохранён — попробуйте прочитать показания</string>
+    <string name="source_detail_pairing_key_invalid">Ожидается ровно 32 hex-символа</string>
+    <string name="source_detail_pairing_key_failed">Не удалось сохранить ключ — попробуйте ещё раз</string>
+    <string name="omron_key_rejected">Тонометр отверг ключ приложения — он сопряжён с другим телефоном или приложением. Импортируйте ключ той установки в настройках источника</string>
 
     <!-- Каркас приложения (redesign v3, задача xlg.1): нижняя навигация и
          промежуточное содержимое «Измерений» и «Настроек» -->
@@ -159,6 +170,12 @@
     <string name="add_source_hc_unavailable">Health Connect не установлен или требует обновления.</string>
     <string name="add_source_save">Сохранить</string>
     <string name="add_source_saving">Сохранение…</string>
+    <!-- Guided device pairing (bug tefal2garmin-20e): the monitor needs the
+         transfer mode and the OS pairing confirmation while the app programs
+         its key - the pass runs right before the source is saved. -->
+    <string name="add_source_pairing_title">Настройка тонометра</string>
+    <string name="add_source_pairing_instruction">Удерживайте кнопку Bluetooth на тонометре, пока не появится «-P-», держите его рядом и подтвердите запрос сопряжения на этом телефоне. Это нужно только один раз.</string>
+    <string name="add_source_pairing_failed">Не удалось сопрячь тонометр. Введите его в режим передачи («-P-»), держите рядом и попробуйте ещё раз — запрос сопряжения нужно подтвердить на телефоне.</string>
     <string name="add_source_done_title">Источник добавлен</string>
     <string name="add_source_done_text">Источник готов к чтению.</string>
     <string name="add_source_done">Готово</string>

@@ -46,6 +46,22 @@ object OmronProtocol {
     const val PAIRING_KEY_BYTES = 16
     const val UNLOCK_PROGRAM_MODE_MAX_ATTEMPTS = 10
 
+    /** Delay between program-mode attempts (spec §3.2 step 3: "1 s apart"). */
+    const val UNLOCK_PROGRAM_MODE_RETRY_DELAY_MS = 1000L
+
+    /**
+     * Unlock attempts per session and the delay between them. The unlock is
+     * retried because the device answers a plain-text unlock with 0x8104
+     * until the link is encrypted: enabling the RX-channel notifications
+     * makes the device send its SMP Security Request, and the Android stack
+     * finishes encryption a moment later — the first unlock(s) of a fresh
+     * connection can legitimately fail (omblepy's program-mode retry loop
+     * exists for the same window; issue #40 of the omblepy tracker pins
+     * 0x8104 to the unencrypted link).
+     */
+    const val UNLOCK_MAX_ATTEMPTS = 5
+    const val UNLOCK_RETRY_DELAY_MS = 1000L
+
     // ------------------------------------------------------------------ //
     //  Session frame types (spec §4) [SRC]                               //
     // ------------------------------------------------------------------ //
