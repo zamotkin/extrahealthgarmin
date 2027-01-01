@@ -142,7 +142,7 @@ Every Play Console graphics/text field mapped to its repo artifact or an explici
 | Full description | ru-RU | `docs/play/listing.md` → RU Полное | READY — 2773/4000 |
 | App icon — 512×512, 32-bit PNG, ≤1 MB | — | `docs/images/play-icon-512.png` | READY — rasterized from the launcher vector drawables (`ic_launcher_background` + `ic_launcher_foreground`) at native 512, no upscaling; generator `docs/images/play-icon-512.py` |
 | Feature graphic — 1024×500, 24-bit PNG without alpha, ≤1 MB | — | `docs/images/play-feature-graphic.png` | READY — generator `docs/images/play-feature-graphic.py` (adapted from the social-preview banner); all text inside the 918×450 safe zone |
-| Phone screenshots (2 min, 4+ recommended) | en-US | `docs/screenshots/home.png`, `docs/screenshots/settings.png`, `docs/screenshots/addsource-typepicker-en.png`, `docs/screenshots/addsource-blescan-en.png` | 4 of 4+ READY — only the Measurements tab (needs a connected BP source) remains → follow-up device session |
+| Phone screenshots (2 min, 4+ recommended) | en-US | `docs/screenshots/home.png`, `docs/screenshots/settings.png`, `docs/screenshots/measurements.png`, `docs/screenshots/source-detail.png`, `docs/screenshots/addsource-typepicker-en.png`, `docs/screenshots/addsource-blescan-en.png` | 6 of 4+ READY — the Measurements and source-detail shots were captured on a real monitor and committed with 3.3.0 (`f0671ef`) |
 | Phone screenshots | ru-RU | — (session captures `home-ru.png`/`settings-ru.png` sit in `/tmp/gpp-task3-shots/ru/` pending the owner's personal-data decision) | NOT READY — 0 committed RU shots. The two `docs/images/screenshot-add-source-*.png` are NOT valid RU seeds (the type-picker file actually shows an English Settings screen — likely a phantom-frame capture). Full RU set → follow-up device session; OPTIONAL at launch — Play falls back to EN graphics for locales without overrides |
 | Feature video | — | — | NOT PLANNED — optional field, skipped for the first release |
 
@@ -152,9 +152,9 @@ task; they are entered directly in Play Console per epic Requirements 4–5.
 
 ## Gaps for the follow-up device session
 
-1. **EN Measurements screenshot** — the only EN gap left (needs a connected BP source:
-   Settings → Add source → Health Connect blood pressure, grant + a few readings);
-   the add-source flow EN captures are committed (`7de77b2`).
+1. **EN screenshots — closed 2027-01-01**: `measurements.png` and `source-detail.png`
+   were captured on a real monitor and committed with 3.3.0 (`f0671ef`); all six
+   English screenshots are committed. Re-shoot only a picture whose screen changed.
 2. **RU screenshot set** — Home/Settings captured to the session's `/tmp` (owner-data
    decision pending); Measurements RU still uncaptured (same BP-source dependency);
    locale switch on this firmware:
@@ -186,10 +186,12 @@ docs/images/play-feature-graphic.png: 1024x500 mode=RGB 73.3 KB
 docs/images/play-icon-512.png: 512x512 mode=RGBA 19.5 KB
   -> OK (need 512x512 32-bit <1 MB)
 
-docs/screenshots/home.png:                       1344x2992 aspect=2.226  84 KB -> OK
-docs/screenshots/settings.png:                   1344x2992 aspect=2.226 136 KB -> OK
-docs/screenshots/addsource-typepicker-en.png:    1344x2992 aspect=2.226 249 KB -> OK
-docs/screenshots/addsource-blescan-en.png:       1344x2992 aspect=2.226 181 KB -> OK
+docs/screenshots/home.png:                       1344x2992 aspect=2.226 197 KB -> OK
+docs/screenshots/settings.png:                   1344x2992 aspect=2.226 314 KB -> OK
+docs/screenshots/measurements.png:               1344x2992 aspect=2.226 456 KB -> OK
+docs/screenshots/source-detail.png:              1344x2992 aspect=2.226 413 KB -> OK
+docs/screenshots/addsource-typepicker-en.png:     1344x2992 aspect=2.226 250 KB -> OK
+docs/screenshots/addsource-blescan-en.png:        1344x2992 aspect=2.226 181 KB -> OK
   (screenshot constraints: min side >=320, max side <=3840, aspect <=2.3, PNG <8 MB;
    the invalidated docs/images seeds are not listing assets and are not checked here)
 

@@ -89,8 +89,10 @@ Expected: every printed line carries the byte-identical string; the policy URL a
 three files (plus the tester invite); the email appears in the policy and this guide (the listing
 has no contact-email field by design, so zero matches there is correct); the non-affiliation core
 appears in the listing and this guide (the policy's broader project-scoped sentence is asserted by
-reading, see below); the disclaimer greps show all three claims present in the listing, the policy
-and this guide.
+reading, see below); the disclaimer greps show all three claims present in the listing and this
+guide; in the policy the third claim matches through "consult a" and the second is asserted by
+reading §8 (the policy words it as "Do not use it as a basis for medical decisions", so "informational
+only" does not match there — a miss of that one grep in the policy is expected).
 
 ---
 
