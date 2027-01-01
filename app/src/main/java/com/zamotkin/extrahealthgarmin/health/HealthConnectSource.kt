@@ -61,9 +61,15 @@ data class ChangesPage(
 )
 
 /**
- * Thin [HealthDataSource] over a [HealthConnectClient] — no caching, no
- * writes, just reads and token plumbing. Deletion changes are ignored:
- * uploaded weigh-ins are append-only on the Garmin side.
+ * Thin [HealthDataSource] over a [HealthConnectClient] — no caching, reads
+ * and token plumbing, plus the reverse export's write sink. Deletion
+ * changes are ignored: uploaded weigh-ins are append-only on the Garmin
+ * side.
+ *
+ * The blood pressure and hydration mappers filter every record through
+ * [HcOriginPolicy] against [ownPackage] - the same guard the weigh-in
+ * aggregator applies on its own - so a record this app wrote into Health
+ * Connect for the reverse export is never uploaded back to Garmin.
  *
  * Construct via [create] (null when Health Connect is unavailable on the
  * device); the UI-facing members ([sdkStatus], [grantedPermissions],
@@ -71,7 +77,8 @@ data class ChangesPage(
  * [SyncEngine].
  */
 class HealthConnectSource private constructor(
-    private val client: HealthConnectClient
+    private val client: HealthConnectClient,
+    private val ownPackage: String
 ) : HealthDataSource, BloodPressureSource, HydrationSource {
 
     override suspend fun readRecords(since: Instant, to: Instant): List<WeighInRawRecord> {
@@ -132,7 +139,7 @@ class HealthConnectSource private constructor(
     override suspend fun readBloodPressure(since: Instant, to: Instant): List<HcBloodPressure> =
         client.readRecords(
             ReadRecordsRequest(BloodPressureRecord::class, TimeRangeFilter.between(since, to))
-        ).records.mapNotNull { it.toHcBloodPressure() }
+        ).records.mapNotNull { it.toHcBloodPressure(ownPackage) }
 
     override suspend fun pullBloodPressureChanges(token: String): BloodPressureChanges {
         var currentToken = token
@@ -146,7 +153,7 @@ class HealthConnectSource private constructor(
             response.changes.forEach { change ->
                 when (change) {
                     is UpsertionChange ->
-                        (change.record as? BloodPressureRecord)?.toHcBloodPressure()?.let { upserts += it }
+                        (change.record as? BloodPressureRecord)?.toHcBloodPressure(ownPackage)?.let { upserts += it }
                     is DeletionChange -> deleted += change.recordId
                 }
             }
@@ -171,7 +178,7 @@ class HealthConnectSource private constructor(
     override suspend fun readHydration(since: Instant, to: Instant): List<HcHydration> =
         client.readRecords(
             ReadRecordsRequest(HydrationRecord::class, TimeRangeFilter.between(since, to))
-        ).records.mapNotNull { it.toHcHydration() }
+        ).records.mapNotNull { it.toHcHydration(ownPackage) }
 
     override suspend fun pullHydrationChanges(token: String): HydrationChanges {
         var currentToken = token
@@ -185,7 +192,7 @@ class HealthConnectSource private constructor(
             response.changes.forEach { change ->
                 when (change) {
                     is UpsertionChange ->
-                        (change.record as? HydrationRecord)?.toHcHydration()?.let { upserts += it }
+                        (change.record as? HydrationRecord)?.toHcHydration(ownPackage)?.let { upserts += it }
                     is DeletionChange -> deleted += change.recordId
                 }
             }
@@ -199,6 +206,13 @@ class HealthConnectSource private constructor(
 
     override suspend fun newHydrationToken(): String =
         client.getChangesToken(ChangesTokenRequest(setOf(HydrationRecord::class)))
+
+    // ------------------------------------------------------------------ //
+    //  Reverse export (Garmin Connect -> Health Connect)                 //
+    // ------------------------------------------------------------------ //
+
+    /** The write seam of the reverse export, over this source's client. */
+    fun recordSink(): HealthRecordSink = HealthConnectRecordSink(client)
 
     // ------------------------------------------------------------------ //
     //  UI-facing members (later wiring phases)                           //
@@ -250,7 +264,7 @@ class HealthConnectSource private constructor(
          */
         suspend fun create(context: Context): HealthConnectSource? {
             if (!isAvailable(context)) return null
-            return HealthConnectSource(HealthConnectClient.getOrCreate(context))
+            return HealthConnectSource(HealthConnectClient.getOrCreate(context), context.packageName)
         }
 
         /** Hard cap on change pages per pull so a runaway loop cannot hang. */
@@ -279,9 +293,13 @@ private fun Record.toWeighInRawRecord(): WeighInRawRecord? = when (this) {
     else -> null
 }
 
-private fun BloodPressureRecord.toHcBloodPressure(): HcBloodPressure? {
-    // Garmin Connect's own readings would echo straight back into Garmin.
-    if (metadata.dataOrigin.packageName == GARMIN_CONNECT_PACKAGE) return null
+/**
+ * Flattens one connect-client blood pressure record for the forward sync;
+ * `null` for a reading Garmin Connect echoed back or this app wrote itself
+ * (the reverse export's loop guard, [HcOriginPolicy]).
+ */
+internal fun BloodPressureRecord.toHcBloodPressure(ownPackage: String): HcBloodPressure? {
+    if (!HcOriginPolicy.isReadable(metadata.dataOrigin.packageName, ownPackage)) return null
     return HcBloodPressure(
         id = metadata.id,
         epochMs = time.toEpochMilli(),
@@ -291,9 +309,13 @@ private fun BloodPressureRecord.toHcBloodPressure(): HcBloodPressure? {
     )
 }
 
-private fun HydrationRecord.toHcHydration(): HcHydration? {
-    // Garmin Connect's own entries would echo straight back into Garmin.
-    if (metadata.dataOrigin.packageName == GARMIN_CONNECT_PACKAGE) return null
+/**
+ * Flattens one connect-client hydration record for the forward sync; `null`
+ * for an entry Garmin Connect echoed back or this app wrote itself (the
+ * reverse export's loop guard, [HcOriginPolicy]).
+ */
+internal fun HydrationRecord.toHcHydration(ownPackage: String): HcHydration? {
+    if (!HcOriginPolicy.isReadable(metadata.dataOrigin.packageName, ownPackage)) return null
     return HcHydration(
         id = metadata.id,
         epochMs = startTime.toEpochMilli(),
@@ -301,8 +323,6 @@ private fun HydrationRecord.toHcHydration(): HcHydration? {
         volumeMl = volume.inMilliliters
     )
 }
-
-private const val GARMIN_CONNECT_PACKAGE = "com.garmin.android.apps.connectmobile"
 
 private fun Record.raw(
     type: RawMeasurementType,
