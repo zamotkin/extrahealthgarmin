@@ -242,10 +242,31 @@ class GarminAuthClient(
      * Every 2xx status is a success: a 204 ("no content", Garmin's answer
      * to a range that holds nothing) comes back with an empty body.
      * Returns the body plus the (possibly refreshed) tokens.
+     *
+     * [onTokensRotated] sees every new token pair the call runs on - after
+     * the expiry refresh and after the one refresh that follows a 401 -
+     * before the request using that pair is made. A caller that persists the
+     * session therefore keeps the pair even when that request then answers
+     * 404 or 429 and this call throws before any result exists (a 404 is
+     * the reverse export's routine "no data"). Callers that only read the
+     * returned tokens keep their behavior.
      */
-    suspend fun apiGet(tokens: GarminTokens, path: String): ApiGetResult =
+    suspend fun apiGet(
+        tokens: GarminTokens,
+        path: String,
+        onTokensRotated: (GarminTokens) -> Unit = {}
+    ): ApiGetResult =
         withContext(Dispatchers.IO) {
-            var current = refreshIfNeeded(tokens)
+            var current = tokens
+
+            /** Moves the call onto [rotated] and reports it, whenever the pair actually changed. */
+            fun rotateTo(rotated: GarminTokens) {
+                if (rotated == current) return
+                current = rotated
+                onTokensRotated(rotated)
+            }
+
+            rotateTo(refreshIfNeeded(tokens))
             var refreshedAfter401 = false
             var attempt = 0
             while (true) {
@@ -263,7 +284,7 @@ class GarminAuthClient(
                     call.code in 200..299 -> return@withContext ApiGetResult(call.bodyText, current)
                     call.code == HTTP_UNAUTHORIZED && !refreshedAfter401 -> {
                         Log.d(TAG, "API $path: HTTP 401 - refreshing DI token once and retrying")
-                        current = refreshTokens(current)
+                        rotateTo(refreshTokens(current))
                         refreshedAfter401 = true
                     }
                     call.code == HTTP_UNAUTHORIZED ->

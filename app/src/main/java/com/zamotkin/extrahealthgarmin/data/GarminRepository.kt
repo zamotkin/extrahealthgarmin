@@ -113,8 +113,19 @@ internal interface GarminRemote {
      * body plus the possibly refreshed tokens. The reverse export's only
      * Garmin read (task tefal2garmin-reverse-export-l9k.4); the default body
      * keeps every test fake of this seam untouched.
+     *
+     * [onTokensRotated] is invoked with every rotated pair the read runs on
+     * before the request that uses it (see
+     * [com.zamotkin.extrahealthgarmin.garmin.GarminAuthClient.apiGet]), so
+     * a caller persisting the session keeps the pair even when the read then
+     * throws; its default keeps the callers that read only the result
+     * untouched.
      */
-    suspend fun wellnessGet(path: String, tokens: GarminTokens): ApiGetResult =
+    suspend fun wellnessGet(
+        path: String,
+        tokens: GarminTokens,
+        onTokensRotated: (GarminTokens) -> Unit = {}
+    ): ApiGetResult =
         throw UnsupportedOperationException("wellness reads are not available on this remote")
 }
 
@@ -165,9 +176,17 @@ internal class HttpGarminRemote(
         tokens: GarminTokens
     ): UploadResult = uploadClient.uploadBloodPressure(records, tokens)
 
-    /** The same authenticated GET the existing-weigh-ins and profile reads use: refresh-on-expiry, one retry after a 401. */
-    override suspend fun wellnessGet(path: String, tokens: GarminTokens): ApiGetResult =
-        authClient.apiGet(tokens, path)
+    /**
+     * The same authenticated GET the existing-weigh-ins and profile reads
+     * use: refresh-on-expiry, one retry after a 401 - and every rotated pair
+     * reported through [onTokensRotated] before the request that uses it.
+     */
+    override suspend fun wellnessGet(
+        path: String,
+        tokens: GarminTokens,
+        onTokensRotated: (GarminTokens) -> Unit
+    ): ApiGetResult =
+        authClient.apiGet(tokens, path, onTokensRotated)
 
     override fun logout() = authClient.logout()
 }
@@ -540,24 +559,33 @@ class GarminRepository internal constructor(
      * [CancellationException] is rethrown.
      *
      * The reply table: no stored token is [WellnessReply.LoginRequired]
-     * without a request; a successful read saves its rotated tokens through
-     * [persistRotatedTokens] — the sign-out gate, so a read in flight during
-     * a sign-out cannot resurrect the session — and answers
-     * [WellnessReply.Ok]; HTTP 404 is [WellnessReply.NoData] (nothing
-     * recorded is not an error); a rejected token clears the stored tokens
-     * and answers [WellnessReply.LoginRequired], exactly like the weigh-in
-     * upload path; HTTP 429 is [WellnessReply.RateLimited]; anything else is
-     * [WellnessReply.Unavailable] carrying the exception's simple class name
-     * and, for a connection error that has one, its HTTP status — never a
-     * message (a network failure's names the path) and never a response body.
+     * without a request; every rotated pair the read runs on is saved
+     * through [persistRotatedTokens] the moment the remote reports it —
+     * before the request that uses it, so a pair survives even when that
+     * request then answers 404 or 429 and the read throws (RS-4 review) —
+     * and the sign-out gate holds for each save, so a read in flight during
+     * a sign-out cannot resurrect the session. A successful read answers
+     * [WellnessReply.Ok] (its final pair is saved only if it was not
+     * already reported - one save per pair); HTTP 404 is
+     * [WellnessReply.NoData] (nothing recorded is not an error); a rejected
+     * token clears the stored tokens and answers [WellnessReply.LoginRequired],
+     * exactly like the weigh-in upload path; HTTP 429 is
+     * [WellnessReply.RateLimited]; anything else is [WellnessReply.Unavailable]
+     * carrying the exception's simple class name and, for a connection error
+     * that has one, its HTTP status — never a message (a network failure's
+     * names the path) and never a response body.
      */
     suspend fun wellnessGet(path: String): WellnessReply =
         withContext(Dispatchers.IO) {
             try {
                 val tokens = tokenStore.load()
                     ?: return@withContext WellnessReply.LoginRequired
-                val result = remote.wellnessGet(path, tokens)
-                persistRotatedTokens(result.tokens)
+                var reported: GarminTokens? = null
+                val result = remote.wellnessGet(path, tokens) { rotated ->
+                    reported = rotated
+                    persistRotatedTokens(rotated)
+                }
+                if (result.tokens != reported) persistRotatedTokens(result.tokens)
                 WellnessReply.Ok(result.body)
             } catch (e: GarminNotFoundError) {
                 WellnessReply.NoData

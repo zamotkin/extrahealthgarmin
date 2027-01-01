@@ -52,13 +52,16 @@ class GarminWellnessRemoteTest {
      * test unless it staged [result] or [exception]; the forward paths and
      * login/MFA/logout are not under test here and fail on touch. The
      * sign-out race hooks ([reached], [release]) hold a read in flight with
-     * its tokens loaded, exactly when a signOut() lands.
+     * its tokens loaded, exactly when a signOut() lands. [rotatesTo] is a
+     * pair the read runs on before it answers, reported through the
+     * callback the way the real remote reports a refresh.
      */
     private class FakeRemote : GarminRemote {
         var result: ApiGetResult? = null
         var exception: Exception? = null
         var reached: CompletableDeferred<Unit>? = null
         var release: CompletableDeferred<Unit>? = null
+        var rotatesTo: GarminTokens? = null
 
         var calls = 0
             private set
@@ -67,12 +70,17 @@ class GarminWellnessRemoteTest {
         var lastTokens: GarminTokens? = null
             private set
 
-        override suspend fun wellnessGet(path: String, tokens: GarminTokens): ApiGetResult {
+        override suspend fun wellnessGet(
+            path: String,
+            tokens: GarminTokens,
+            onTokensRotated: (GarminTokens) -> Unit
+        ): ApiGetResult {
             calls++
             lastPath = path
             lastTokens = tokens
             reached?.complete(Unit)
             release?.await()
+            rotatesTo?.let(onTokensRotated)
             exception?.let { throw it }
             return result
                 ?: throw AssertionError("wellnessGet must not be called without a staged result")
@@ -194,6 +202,81 @@ class GarminWellnessRemoteTest {
         assertTrue("the read itself still answers, was $reply", reply is WellnessReply.Ok)
         assertEquals("{}", (reply as WellnessReply.Ok).body)
         assertNull("the late token save must not resurrect the session", tokenStore.load())
+        assertFalse(repository.hasStoredToken())
+        assertEquals("no write may reach the token persistence after the sign-out", writesBefore, tokenPersistence.writeCount)
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Rotated tokens on a read that fails                                //
+    // ------------------------------------------------------------------ //
+
+    /**
+     * Catches the rotated pair being dropped when the read then answers 404
+     * (RS-4 review): the pair is only REPORTED while the call runs - the
+     * result that would carry it is never returned - so it must be saved the
+     * moment the remote reports it. A 404 is the export's routine "no data".
+     */
+    @Test
+    fun `rotated_tokens_are_kept_when_the_read_answers_404`() = runTest {
+        tokenStore.save(TOKENS)
+        val writesBefore = tokenPersistence.writeCount
+        val rotated = GarminTokens("jwt-rotated", "rt-rotated", TOKENS.diClientId)
+        remote.rotatesTo = rotated
+        remote.exception = GarminNotFoundError("API $PATH returned HTTP 404")
+
+        val reply = repository.wellnessGet(PATH)
+
+        assertEquals(WellnessReply.NoData, reply)
+        assertEquals("the pair the read ran on must replace the stored ones", rotated, tokenStore.load())
+        assertEquals("exactly one token save: the reported pair, through the gate", writesBefore + 1, tokenPersistence.writeCount)
+        assertEquals("a 404 is not an auth problem - nothing is removed", 0, tokenPersistence.removeCount)
+    }
+
+    /** The same for a rate limit: the pair is kept and the reply stays RateLimited. */
+    @Test
+    fun `rotated_tokens_are_kept_when_the_read_is_rate_limited`() = runTest {
+        tokenStore.save(TOKENS)
+        val writesBefore = tokenPersistence.writeCount
+        val rotated = GarminTokens("jwt-rotated", "rt-rotated", TOKENS.diClientId)
+        remote.rotatesTo = rotated
+        remote.exception = GarminTooManyRequestsError("API $PATH returned HTTP 429 - rate limited")
+
+        val reply = repository.wellnessGet(PATH)
+
+        assertEquals(WellnessReply.RateLimited, reply)
+        assertEquals("the pair the read ran on must replace the stored ones", rotated, tokenStore.load())
+        assertEquals("exactly one token save: the reported pair, through the gate", writesBefore + 1, tokenPersistence.writeCount)
+        assertEquals("a rate limit is not an auth problem - nothing is removed", 0, tokenPersistence.removeCount)
+    }
+
+    /**
+     * The sign-out twin of the 404 case - the same read, only the sign-out
+     * added: a pair reported while the read is in flight goes through the
+     * same gate, so a sign-out that lands before the report keeps it from
+     * resurrecting the session.
+     */
+    @Test
+    fun `a_rotation_reported_during_a_pass_in_flight_at_sign_out_is_not_saved`() = runTest {
+        tokenStore.save(TOKENS)
+        val writesBefore = tokenPersistence.writeCount
+        remote.rotatesTo = GarminTokens("jwt-late", "rt-late", TOKENS.diClientId)
+        remote.exception = GarminNotFoundError("API $PATH returned HTTP 404")
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        remote.reached = reached
+        remote.release = release
+
+        var reply: WellnessReply? = null
+        val read = launch { reply = repository.wellnessGet(PATH) }
+        reached.await() // the read is in flight, its tokens loaded
+        repository.signOut()
+        assertFalse("sign-out clears the stored session", repository.hasStoredToken())
+
+        release.complete(Unit) // the read reports its rotated pair, then answers 404
+        read.join()
+
+        assertEquals(WellnessReply.NoData, reply)
+        assertNull("the reported pair must not resurrect the session", tokenStore.load())
         assertFalse(repository.hasStoredToken())
         assertEquals("no write may reach the token persistence after the sign-out", writesBefore, tokenPersistence.writeCount)
     }

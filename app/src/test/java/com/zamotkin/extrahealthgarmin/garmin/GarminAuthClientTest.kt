@@ -1,5 +1,6 @@
 package com.zamotkin.extrahealthgarmin.garmin
 
+import com.zamotkin.extrahealthgarmin.data.HttpGarminRemote
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -637,6 +638,97 @@ class GarminAuthClientTest {
         assertEquals("the untouched token passes through", tokens.diToken, result.tokens.diToken)
         assertEquals("204 is final: exactly one request, no retry", 1, server.requestCount)
         assertEquals("/hrv-service/hrv/daily/2026-01-01/2026-01-28", server.takeRequest().path)
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Rotated tokens reported to the caller (RS-4 review)               //
+    // ------------------------------------------------------------------ //
+
+    /**
+     * Catches a pair rotated after a 401 being reported twice, or only with
+     * a result that never comes: a 404 on the retry throws before any result
+     * exists, so the pair must be reported right after the refresh (two
+     * requests in) and before the retry that runs on it - exactly once.
+     */
+    @Test
+    fun `rotated_tokens_after_a_401_refresh_are_reported_once`() = runBlocking {
+        val tokens = GarminTokens(farFutureJwt(), "rt-old", CLIENT_ID_2025Q2)
+        val freshJwt = farFutureJwt()
+        server.enqueue(jsonResponse("", code = 401))
+        server.enqueue(jsonResponse(tokenJson(freshJwt, refreshToken = "rt-new")))
+        server.enqueue(jsonResponse("", code = 404))
+
+        val reports = mutableListOf<Pair<GarminTokens, Int>>()
+        try {
+            client.apiGet(tokens, WELLNESS_PATH) { reports += it to server.requestCount }
+            fail("expected GarminNotFoundError")
+        } catch (e: GarminNotFoundError) {
+            // the export's routine "no data"
+        }
+
+        assertEquals(
+            "exactly one report: the pair after the 401 refresh, before the retry",
+            listOf(GarminTokens(freshJwt, "rt-new", CLIENT_ID_2025Q2) to 2),
+            reports
+        )
+        server.takeRequest()
+        server.takeRequest()
+        val retry = server.takeRequest()
+        assertEquals("the retry runs on the reported pair", "Bearer $freshJwt", retry.getHeader("Authorization"))
+    }
+
+    /**
+     * The expiry refresh's pair is reported before the request that uses it,
+     * and a session that needs no refresh reports nothing at all.
+     */
+    @Test
+    fun `rotated_tokens_after_the_expiry_refresh_are_reported_before_the_request`() = runBlocking {
+        val expiring = GarminTokens(fakeJwt(System.currentTimeMillis() / 1000 + 600), "rt-old", CLIENT_ID_2025Q2)
+        val freshJwt = farFutureJwt()
+        server.enqueue(jsonResponse(tokenJson(freshJwt, refreshToken = "rt-new")))
+        server.enqueue(jsonResponse("{}"))
+
+        val reports = mutableListOf<Pair<GarminTokens, Int>>()
+        val result = client.apiGet(expiring, WELLNESS_PATH) { reports += it to server.requestCount }
+
+        assertEquals("{}", result.body)
+        assertEquals(
+            "exactly one report, right after the refresh (one request in)",
+            listOf(GarminTokens(freshJwt, "rt-new", CLIENT_ID_2025Q2) to 1),
+            reports
+        )
+        server.takeRequest()
+        assertEquals("the request runs on the reported pair", "Bearer $freshJwt", server.takeRequest().getHeader("Authorization"))
+
+        server.enqueue(jsonResponse("{}"))
+        reports.clear()
+        client.apiGet(GarminTokens(freshJwt, "rt-new", CLIENT_ID_2025Q2), WELLNESS_PATH) { reports += it to server.requestCount }
+        assertTrue("no rotation, no report", reports.isEmpty())
+    }
+
+    /**
+     * Catches the production remote dropping the report on its way from the
+     * client to the repository (a lost callback would lose the pair as
+     * silently as the original bug): the 404 comes back as the typed error
+     * AND the rotated pair is reported.
+     */
+    @Test
+    fun `http_remote_wellness_get_reports_rotated_tokens_before_a_404`() = runBlocking {
+        val expiring = GarminTokens(fakeJwt(System.currentTimeMillis() / 1000 + 600), "rt-old", CLIENT_ID_2025Q2)
+        val freshJwt = farFutureJwt()
+        server.enqueue(jsonResponse(tokenJson(freshJwt, refreshToken = "rt-new")))
+        server.enqueue(jsonResponse("", code = 404))
+        val remote = HttpGarminRemote(client, GarminUploadClient(client))
+
+        val reports = mutableListOf<GarminTokens>()
+        try {
+            remote.wellnessGet(WELLNESS_PATH, expiring) { reports += it }
+            fail("expected GarminNotFoundError")
+        } catch (e: GarminNotFoundError) {
+            // expected
+        }
+
+        assertEquals(listOf(GarminTokens(freshJwt, "rt-new", CLIENT_ID_2025Q2)), reports)
     }
 
     // ------------------------------------------------------------------ //
