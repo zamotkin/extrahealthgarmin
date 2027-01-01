@@ -1,4 +1,8 @@
-# Extra Health Garmin — Health Connect & blood-pressure monitor to Garmin Connect sync
+# Extra Health Garmin — Health Connect ⇄ Garmin Connect: body metrics in, recovery metrics back
+
+[Project site](https://zamotkin.github.io/extrahealthgarmin/)
+
+Extra Health Garmin moves your health data between Health Connect and your own Garmin Connect account in both directions: weigh-ins, water intake and blood-pressure readings from Health Connect and your Bluetooth monitor go into Garmin Connect, and the nightly recovery metrics your Garmin watch records — heart-rate variability, blood oxygen, respiration, VO2 max and skin temperature — come back into Health Connect, where the apps you already use can read them.
 
 <p align="center"><img src="docs/images/social-preview.png" alt="Extra Health Garmin" width="640"></p>
 
@@ -13,6 +17,8 @@
 
 - Weigh-ins from Health Connect land in Garmin Connect: weight, body fat, BMI and the other body-composition values — and your water intake, if you want it.
 - Blood pressure from the monitor you own — an Omron M7 Intelli IT, any BLE monitor with the standard blood-pressure service, or Health Connect.
+- Recovery metrics come back the other way: the nightly HRV, SpO2, respiration, VO2 max and skin temperature your Garmin watch records are written into Health Connect — opt-in, off until you turn a metric on, one switch per metric, and never twice.
+- The GitHub Releases build keeps itself current: it checks for a new release, verifies the APK against the digest GitHub publishes and installs it by itself after a one-time Android permission. (A Google Play build has no updater; Play updates it.)
 - Nothing to press — sync runs when you open the app and about every 3 hours in the background, and the app tells you when it needs your attention.
 - On Android 12+, an opt-in setting lets Android itself wake the app right after each blood-pressure measurement — no tap, no notification.
 - One-time Garmin sign-in — email, password and MFA code; the session refreshes itself afterwards.
@@ -58,13 +64,36 @@ Every connected source then behaves the same way:
 
 **Pairing an Omron** — pick the monitor in the add-source flow and choose your monitor user, then press and hold the monitor's Bluetooth button until `-P-` appears on the display and tap **Save**: confirm the pairing request on the phone, and behind a "Setting up the monitor" screen the app bonds with the monitor and programs its own key into it — the monitor confirms with `[OK]`, and the first read just works. No key is typed. The M7 Intelli IT pairs with **one app at a time**: if it is currently paired to Omron Connect, unpair it there first.
 
+### 🔄 Recovery metrics — Garmin Connect → Health Connect (opt-in)
+
+Garmin Connect shares steps, pulse, sleep, weight and workouts with Health Connect by itself — but keeps five recovery and physiology metrics to itself. This direction brings them into Health Connect, so every app that reads Health Connect can see them:
+
+- **What syncs**: five nightly metrics, one record per night — heart-rate variability (the night's average RMSSD), blood oxygen (the nightly sleep average), respiration (the nightly sleep average), VO2 max (the running and the cycling estimate, one record each per day) and skin temperature (the night's deviation from your baseline — Garmin reports no absolute value, so none is invented)
+- **Off until you turn it on**: Settings → Health Connect holds one switch per metric under a master switch, and nothing is read or written until you flip one. Turning a metric on asks for exactly that metric's Health Connect write permission — nothing else; a metric whose permission is missing, or that your phone's Health Connect cannot store, shows as off with a one-line reason and is never asked for again by itself
+- **Backfill and anchors**: the first pass backfills the last 30 days; from then on each metric reads only the dates beyond its own anchor plus a two-day overlap, so a night Garmin revises later is corrected. Settings offers the same window picker as the weigh-in backfill to re-run a shorter window
+- **No duplicates, no loops**: every record carries an id built from the metric and the date alone, so a repeated pass, an overlap re-read or a backfill lands on the same Health Connect record instead of a second one. Records are attributed to your Garmin watch as automatically recorded, and the app's own weigh-in, blood-pressure and hydration syncs never read back what this export (or Garmin Connect itself) wrote into Health Connect
+- **Gentle on Garmin's API**: range reads come in chunks of at most 28 days, one request per night for the sleep-derived metrics with a one-second pause between requests (at most 60 night requests per pass — a longer backfill continues in the next pass). A failure of one metric never touches another or moves its anchor; only a rate-limit answer (HTTP 429) or a rejected Garmin session ends the whole pass, and then no anchor moves either
+- **Same Garmin session**: the export reads through the Garmin account you already signed into — no second login — and honours sign-out exactly like the upload paths
+- **Requirements**: skin temperature needs Android 14 or newer and a Garmin watch that measures it; on older Android versions that metric shows as unavailable and the other four keep working
+- **Quiet status**: Home shows one line about the export only while it is on — which metrics can sync and when the export last ran — and turns loud when nothing can sync or the last export failed. Settings → Health Connect names the block **From Garmin to Health Connect** (master switch, one switch per metric with its reason when it cannot sync, **Backfill from Garmin**); Settings → About → Diagnostics lists per metric how many records were written, the last success, the last error and — after a schema change — the keys-only digest as a small line under it
+
+### 🔄 In-app updates (the build from GitHub Releases)
+
+The APK published on GitHub Releases keeps itself current — no third-party library, no Play in-app update path:
+
+- **The check**: on every app open and in every background sync pass, at most one request per 12 hours across both, to `api.github.com` for the project's latest release — unauthenticated, no credentials, nothing about you; a "Check now" button bypasses the throttle. A release is offered only when its tag is a strict `vMAJOR.MINOR.PATCH` newer than the running version
+- **Integrity first**: the release's single `.apk` asset is downloaded from `github.com` over HTTPS into app-private storage and its SHA-256 must equal the digest GitHub publishes for that asset — a missing digest or a mismatch deletes the file and reports a failed update without any install attempt. Android's own signature check stays the trust anchor of the install
+- **One-time permission, then by itself**: before you have allowed the app to install apps (Android's `REQUEST_INSTALL_PACKAGES` — the "allow from this source" screen), an update is only announced (one line on Home, one notification when notifications are allowed) and your tap opens that screen after a one-sentence explanation; returning from it continues straight into the install. Once that permission exists, a found update is downloaded and installed without further input — from the background only, never while the app is in the foreground (a silent install would kill the running app). On Android 8–11 the system's confirmation always appears, which is expected
+- **Where it lives**: Settings → About → **App updates** — the current version, an automatic-updates switch (on by default), **Check now** and a status line; Diagnostics shows when the last automatic check ran and the last error. A failed check, download or install never crashes the app and never fails a sync pass
+- **Not in a Google Play build**: every Play build is compiled with `-Pehg.selfUpdate=false`, which strips the two install permissions and the status receiver from the APK's manifest and turns every updater entry point off — Play forbids an app to update itself outside Play's mechanism (see Limitations below)
+
 ### 🎨 Unified Material 3 interface
 
 One activity, one design system: the whole app is Jetpack Compose with Material 3 — **dynamic color** that follows your wallpaper on Android 12+ (a health-brand palette elsewhere), a full **dark theme**, and a three-tab layout:
 
-- **Home** — a data-first dashboard: the last weigh-in as a large hero metric (weight, fat, BMI, time), the latest blood pressure as a quieter second metric (category dot included) when a reading exists, one quiet status line that only gets loud when something needs fixing, a transient sync outcome, and the single **Sync now** action
+- **Home** — a data-first dashboard: the last weigh-in as a large hero metric (weight, fat, BMI, time), the latest blood pressure as a quieter second metric (category dot included) when a reading exists, one quiet status line that only gets loud when something needs fixing, a transient sync outcome, and the single **Sync now** action; two more quiet lines appear only when they have something to say — one about the recovery-metrics export while it is on, one "Update available" line while an update waits for you (GitHub Releases build)
 - **Measurements** — the single blood-pressure page (appears once a BP source is connected): a slim card per source with its latest reading and **Read now**, over day-grouped one-line readings with a colored AHA/ACC 2017 category dot and the time beside each value
-- **Settings** — exactly four groups: **Connections** (blood-pressure sources listed inline by type name — "Omron M7 Intelli IT" over the raw BLE name as small service text — + **Add source**; everything per-source lives in its detail screen), **Garmin Connect** (sign in/out, status), **Health Connect** (permissions, backfill) and **About** (version, diagnostics tucked behind a disclosure)
+- **Settings** — exactly four groups: **Connections** (blood-pressure sources listed inline by type name — "Omron M7 Intelli IT" over the raw BLE name as small service text — + **Add source**; everything per-source lives in its detail screen), **Garmin Connect** (sign in/out, status), **Health Connect** (permissions, backfill, and the opt-in recovery-metrics export with its master switch and one switch per metric) and **About** (version, the **App updates** block — GitHub Releases build — and diagnostics tucked behind a disclosure)
 
 ### 📸 Screenshots
 
@@ -75,7 +104,7 @@ One activity, one design system: the whole app is Jetpack Compose with Material 
 
 *Home — the data-first dashboard: last weigh-in hero, latest blood pressure, one quiet status line, one Sync now action.*
 
-*Settings — exactly four groups; each connected source opens its own detail screen (sync mode, automatic upload, stored readings).*
+*Settings — exactly four groups; each connected source opens its own detail screen (sync mode, automatic upload, stored readings). The recovery-metrics export lives inside the Health Connect group and the updater inside About.*
 
 *Measurements — one card per connected source over one-line readings with their AHA/ACC 2017 category dots.*
 
@@ -95,7 +124,7 @@ The add-source flow, captured on a real phone:
 2. Enable "Install from unknown sources" in Android settings
 3. Install the APK (Android 8.0+ / API 26+)
 
-On first sync the app backfills weigh-ins from the last 30 days; after that it picks up only new Health Connect records.
+From 3.5.0 on, the app keeps itself current from GitHub Releases: when it announces an update, tap it once, allow the app to install apps on the Android screen that opens, and from then on updates install by themselves in the background. On first sync the app backfills weigh-ins from the last 30 days; after that it picks up only new Health Connect records.
 
 #### Usage
 
@@ -103,23 +132,27 @@ On first sync the app backfills weigh-ins from the last 30 days; after that it p
 2. **Connect Garmin** — sign in once with your Garmin email, password and (if enabled) MFA code; tokens are refreshed automatically afterwards
 3. **Add a blood-pressure source** — Settings → Connections → **Add source**: pick Omron M7 Intelli IT, a standard BLE monitor or Health Connect, and follow the pairing or grant steps
 4. **Sync** — tap **Sync now** on Home (or let the ~3-hourly background sync or the pass on each app open do it); blood pressure syncs by itself once a source's automatic upload is on (in its detail screen) — the monitor is read on every app open and by each background pass while it is awake — and **Read now** on the Measurements tab stays for on-demand reads
+5. **Turn on recovery metrics (optional)** — Settings → Health Connect → **From Garmin to Health Connect**: switch on a metric and grant its write permission when Android asks; the first pass backfills the last 30 days, and Home then shows one line about the export
+6. **Let the app update itself (GitHub Releases build)** — nothing to do until an update is found: the app announces it, and your first tap opens Android's "allow from this source" screen; after that one permission, updates install by themselves in the background. Settings → About → **App updates** has the switch, **Check now** and the status
 
 ### ⚠️ Limitations
 
-- **Unofficial API** — the upload uses Garmin's DI endpoint (the wire contract of [garth](https://github.com/matin/garth) / python-garminconnect). Garmin can change or block it at any time.
+- **Unofficial API** — both the upload and the recovery-metrics export use Garmin's unofficial endpoints (the wire contract of [garth](https://github.com/matin/garth) / python-garminconnect and the Garmin Connect web API). Garmin can change or block them at any time; a response whose shape changes is reported in Diagnostics as a digest of key names only, never as an error dialog.
 - **garmin.com only** — Garmin Connect China (garmin.cn) accounts are not supported.
+- **No updater in a Google Play build** — the self-update exists only in the APK published on GitHub Releases; a Play build carries no install permission and no update UI and is updated by Play itself.
 - **Background reads** — on some providers the Health Connect background-read permission cannot be granted; the periodic sync then quietly does nothing and manual foreground sync keeps working.
 - **Omron support is model-specific** — the proprietary BLE readout is implemented for the Omron M7 Intelli IT (HEM-7361T); other Omron monitors are untested (standard-BLE Omron models work through the 0x1810 source).
 - **Standard BLE monitors** — the 0x1810 source uses only the standard Blood Pressure Service profile; vendor-specific extensions are not decoded.
 - **Right-after-measurement reads need Android 12+** — on Android 8–11, after a force-stop, or with Bluetooth off, readings wait for the next regular pass (every app open and the ~3-hourly background sync).
+- **Skin temperature needs Android 14+** — and a Garmin watch that measures it; on Android 13 and below the metric is shown as unavailable and is never substituted by another record type.
 
 ### 🔒 Privacy & Security
 
-- The app **only reads** Health Connect data — it never adds, changes or deletes anything there.
-- **Nothing is sent anywhere except Garmin Connect.** No analytics, no telemetry, no third parties.
-- The weight-sync pipeline stores no measurement values — only record identifiers (for dedup) and sync bookkeeping (a changes token and a timestamp), in app-private storage. Blood-pressure readings are the one deliberate exception: they live in an app-private on-device database until uploaded, are excluded from cloud backups and device transfers, and are sent nowhere except Garmin Connect.
-- The Garmin email and password exist only in memory during the login dialog and are never written to disk. The only persisted credentials are DI OAuth2 tokens, AES-encrypted with an Android Keystore key; the BLE pairing key is protected the same way.
-- **Logs stay clean** — no log statement in any build variant prints a Bluetooth device address or a measurement value; a guard test enforces it.
+- The app reads Health Connect for the syncs you enable, and writes into it only for the recovery metrics you turn on — it never changes or deletes anything there. What it writes is attributed to your Garmin watch and is never read back into its own syncs.
+- **Nothing is sent anywhere except Garmin Connect and, for the update check, GitHub.** The update check (GitHub Releases build) is one unauthenticated request to `api.github.com`, plus one APK download from `github.com` when an update is found — no credentials, no identifiers, nothing about you; GitHub sees an ordinary anonymous request. No analytics, no telemetry, no third parties.
+- The weight-sync pipeline stores no measurement values — only record identifiers (for dedup) and sync bookkeeping (a changes token and a timestamp), in app-private storage; the recovery-metrics export keeps the same kind of bookkeeping per metric (handled dates, a last-success time, a written count). Blood-pressure readings are the one deliberate exception: they live in an app-private on-device database until uploaded, are excluded from cloud backups and device transfers, and are sent nowhere except Garmin Connect.
+- The Garmin email and password exist only in memory during the login dialog and are never written to disk. The only persisted credentials are DI OAuth2 tokens, AES-encrypted with an Android Keystore key; the BLE pairing key is protected the same way. The updater stores no credential at all — its requests are anonymous.
+- **Logs stay clean** — no log statement in any build variant prints a Bluetooth device address or a measurement value (blood pressure, body composition, heart-rate variability, blood oxygen, respiration, VO2 max, skin temperature); a guard test enforces it, and a changed Garmin response is logged as a digest of key names and JSON types only.
 - **Debug builds** log the HTTP exchanges of the Garmin traffic with every secret redacted (`Authorization` headers, password, MFA code, tokens → `<redacted>`); **release builds** log none of it.
 
 <details>
@@ -132,45 +165,52 @@ MVVM, single activity, Jetpack Compose (Material 3, dynamic color + dark theme)
 ├── ui/                          — the whole UI: Home / Measurements / Settings
 │   ├── kit/                     — EhgTheme + shared components (HeroMetric, InfoNote…)
 │   ├── common/                  — shared status/date/source-name mappers (StatusTone)
-│   ├── navigation/AppRoot       — bottom nav + app-level Garmin login dialog
+│   ├── navigation/AppRoot       — bottom nav + app-level Garmin login dialog + update-permission dialog
 │   ├── screens/home             — last-weigh-in hero + latest-BP dashboard + Sync now
 │   ├── screens/measurements     — BP page: source cards + one-line category-dot readings
 │   ├── screens/settings         — Connections / Garmin Connect / Health Connect / About
-│   └── screens/devices          — add-source flow (guided pairing) + source detail
+│   ├── screens/devices          — add-source flow (guided pairing) + source detail
+│   └── updates/AppUpdateUi      — the About "App updates" block, Home's update line, the permission dialog
 ├── devices/                     — pluggable blood-pressure sources
 │   ├── api/ + SourceRegistry    — vendor-neutral BpSource seam
 │   ├── store/                   — connected-sources state (atomic JSON)
 │   ├── omron/ · ble1810/ · healthconnect/  — the three source drivers
-├── health/                      — Health Connect weigh-in sync core
-│   ├── HealthConnectSource      — record reads + changes tokens
+├── health/                      — Health Connect sync core, both directions
+│   ├── HealthConnectSource      — record reads + changes tokens (+ its record sink for writes)
 │   ├── BodyMeasurementAggregator— correlates measurements into weigh-ins
 │   ├── SyncEngine + SyncWorker  — one sync pass: foreground, ~3-hourly background, app open
+│   ├── ReverseSync · ReverseRecordMapper · ReverseMetric · HcOriginPolicy
+│   │                            — Garmin Connect → Health Connect: per-metric anchors, idempotent writes, loop guard
 │   └── SyncAlerts · BloodPressureSync · HydrationSync · BleBpBackgroundSync
 ├── omron/                       — Omron M7 wire protocol, BLE transport, Room store
 ├── garmin/                      — DI OAuth2 auth (Keystore tokens), FIT builders,
-│                                  upload client, dedup journals, redacting logger
-└── data/GarminRepository        — upload orchestration gateway (never throws)
+│   │                             upload client, dedup journals, redacting logger
+│   └── wellness/                — parsers of Garmin's HRV / sleep / VO2-max responses (keys-only digests)
+├── update/                      — self-update from GitHub Releases: feed, downloader (SHA-256),
+│                                  PackageInstaller session, state machine, 12-hour throttle, notifier
+└── data/GarminRepository        — upload orchestration gateway + the wellness read seam (never throws)
 ```
 
-Sync state is deliberately plain JSON in `filesDir` (no DataStore): weigh-in bookkeeping in `hc-sync-state.json`, connected sources in `bp-sources.json`. The only Room database in the app is the blood-pressure store, uniquely keyed by (timestamp, user slot, source) so device re-reads stay idempotent. See [CLAUDE.md](CLAUDE.md) for the full architecture notes.
+Sync state is deliberately plain JSON in `filesDir` (no DataStore): weigh-in bookkeeping in `hc-sync-state.json`, connected sources in `bp-sources.json`, the recovery-metrics export's per-metric anchors and journal in `reverse-sync-state.json`. The updater keeps its small bookkeeping (last check, pending release, the automatic-updates switch) in one SharedPreferences file. The only Room database in the app is the blood-pressure store, uniquely keyed by (timestamp, user slot, source) so device re-reads stay idempotent. See [CLAUDE.md](CLAUDE.md) for the full architecture notes.
 
 ### 🧰 Tech Stack
 
-- **Kotlin** on Android (minSdk 26 / targetSdk 36, compileSdk 36), single-module Gradle build
+- **Kotlin** on Android (minSdk 26 / targetSdk 36, compileSdk 36), single-module Gradle build — wrapper 9.9.4, AGP 9.5.3, KSP 2.3.16, Compose plugin 2.5.0, kotlinx-coroutines 1.11.0, mockito-core 5.25.0
 - **Jetpack Compose + Material 3** — the entire UI, with dynamic color on Android 12+ and a full dark scheme
-- **Health Connect API** — reads seven body-composition record types via changes tokens
+- **Health Connect API** — reads seven body-composition record types via changes tokens; writes five recovery-metric record types (HRV, oxygen saturation, respiratory rate, VO2 max, skin temperature) with deterministic client record ids
 - **Bluetooth LE (GATT)** — the Omron M7 Intelli IT over its proprietary channel ([docs/omron-protocol.md](docs/omron-protocol.md)) and standard Blood Pressure Service monitors ([docs/ble-1810-protocol.md](docs/ble-1810-protocol.md))
 - **Official Garmin FIT SDK** — encodes weigh-ins into a `weight_scale` FIT file and blood-pressure readings into a `blood_pressure` FIT file
 - **Room** — on-device blood-pressure history with a unique (timestamp, user-slot, source) index
 - **WorkManager** — network-constrained ~3-hourly periodic sync with exponential backoff
 - **Android Keystore (AES)** — DI OAuth2 tokens and BLE pairing keys encrypted at rest
+- **PackageInstaller** — the in-app update from GitHub Releases behind the `ehg.selfUpdate` Gradle switch (`-Pehg.selfUpdate=false` strips it from a Google Play build)
 - MVVM + LiveData, manual wiring, no DI framework — see [CLAUDE.md](CLAUDE.md) for the full architecture notes
 
 ### 🔧 Development
 
 #### Prerequisites
 - Android Studio with AGP 9 support (a current version)
-- JDK 26 (project toolchain: Gradle 9.6.0 / AGP 9.4.1)
+- JDK 25 at `JAVA_HOME` (project toolchain: Gradle 9.9.4 / AGP 9.5.3)
 - Android SDK API 36
 
 #### Build Commands
@@ -180,6 +220,9 @@ Sync state is deliberately plain JSON in `filesDir` (no DataStore): weigh-in boo
 
 # Release build (needs local app/release.keystore — gitignored)
 ./gradlew assembleRelease
+
+# Google Play build: no updater, no install permissions (-Pehg.selfUpdate=false)
+./gradlew assembleRelease -Pehg.selfUpdate=false
 
 # Run the unit tests
 ./gradlew testDebugUnitTest
@@ -200,7 +243,11 @@ Debug builds contain a hidden trigger that runs one live Garmin DI OAuth2 login 
 
 ### 📚 Documentation
 
+- [Project site](https://zamotkin.github.io/extrahealthgarmin/) — the showcase page (English and Russian)
 - [Release Notes](RELEASE_NOTES.md) — version history
+- [Privacy policy](docs/privacy-policy.md) — what the app reads, stores and transmits; published at <https://zamotkin.github.io/extrahealthgarmin/privacy-policy>
+- [Debugging guide](docs/DEBUGGING_GUIDE.md) — logs, where to look, and how to read the Diagnostics rows
+- [Google Play listing texts](docs/play/listing.md) — the store description in English and Russian
 - [docs/omron-protocol.md](docs/omron-protocol.md) — reverse-engineered BLE/EEPROM protocol of the Omron M7 Intelli IT
 - [docs/ble-1810-protocol.md](docs/ble-1810-protocol.md) — the standard BLE Blood Pressure Service (0x1810) as implemented by the second monitor source
 - [docs/](docs/) — historical design and setup notes

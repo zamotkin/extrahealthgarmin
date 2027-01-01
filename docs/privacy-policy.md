@@ -5,12 +5,14 @@ canonical_url: https://zamotkin.github.io/extrahealthgarmin/privacy-policy
 
 # Privacy Policy — Extra Health Garmin
 
-**Effective date:** 2027-01-01
+**Effective date:** 2027-01-02
 **Canonical URL:** <https://zamotkin.github.io/extrahealthgarmin/privacy-policy>
 
 This policy describes what the Android app **Extra Health Garmin** ("the app") reads, stores and
 transmits, and how you can delete your data. It applies to the app as distributed on Google Play
-and from the project's source repository.
+and in the APK published on the project's GitHub Releases. The two differ in one feature only — the
+in-app updater, which a Google Play build does not contain — and the text below says so wherever it
+matters.
 
 ## 1. Who is responsible
 
@@ -23,8 +25,9 @@ only to describe interoperability with their services.
 
 ## 2. Data the app reads
 
-**From Health Connect** (only after you grant the permissions; read-only — the app never adds,
-changes or deletes anything in Health Connect):
+**From Health Connect** (only after you grant the permissions — the app never changes or deletes
+anything in Health Connect; the one thing it writes there is the optional recovery-metrics export
+described next):
 
 - weight, body fat, bone mass, lean body mass, body water, basal metabolic rate and height — the
   basis of the weigh-in sync;
@@ -33,6 +36,18 @@ changes or deletes anything in Health Connect):
 Reads happen when you tap "Sync now", once each time you open the app, and periodically in the
 background (approximately every 3 hours) while the sync is enabled, so new measurements reach
 your Garmin Connect account without manual action.
+
+**From Garmin Connect, into Health Connect** (only if you turn on the recovery-metrics export;
+it is off until you do): the app reads five nightly metrics from *your own* Garmin Connect account
+through the Garmin session you signed into — heart-rate variability (the night's average), blood
+oxygen and respiration (the nightly sleep averages), VO2 max (the running and the cycling estimate)
+and skin temperature (the night's deviation from your baseline) — and writes them as records into
+Health Connect on your device, attributed to your Garmin watch. Each metric has its own switch and
+its own Health Connect write permission, which the app asks for only when you turn that metric on.
+Every record carries an identifier built from the metric and the date, so a repeated sync never
+creates a second copy, and the app's own weigh-in, blood-pressure and hydration syncs never read
+back what the export wrote. The first pass reads the last 30 days; later passes read only new
+dates plus a two-day overlap. Nothing is sent to Garmin in this direction.
 
 **From Bluetooth blood-pressure monitors** (only if you connect one): the Omron M7 Intelli IT
 (Omron's vendor-specific protocol) and monitors implementing the standard Bluetooth Blood
@@ -58,16 +73,23 @@ keeps only the OAuth tokens Garmin returns.
 
 ## 3. Purposes
 
-Everything the app reads is used for exactly two things:
+Everything the app reads is used for exactly three things:
 
 1. syncing your measurements **into your own Garmin Connect account** (weigh-ins as
    weight-scale entries, blood-pressure readings, daily hydration totals) — initiated by you or
    by the automatic reads described above;
-2. keeping small amounts of local bookkeeping (record identifiers, sync timestamps, upload
+2. bringing your Garmin watch's nightly recovery metrics **into Health Connect on your device**
+   (the optional export described above) — initiated by you when you turn a metric on, then run
+   by the same sync passes;
+3. keeping small amounts of local bookkeeping (record identifiers, sync timestamps, upload
    journals) so the same measurement is never read twice or uploaded twice.
 
 The system-triggered read after a measurement (when you have enabled that setting) changes only
 when a blood-pressure read happens — never what is read or where it goes.
+
+Separate from all of this, the build published on GitHub Releases checks for app updates: one
+unauthenticated request to GitHub named in section 4. It carries no measurement, no identifier
+and nothing about you.
 
 There is no other use. The app has no user profiles, no accounts of its own and no server
 operated by the developer.
@@ -79,37 +101,56 @@ All data is stored **on your device only**:
 - Weigh-in bookkeeping (record identifiers, sync anchors, cached height, upload journal) — small
   JSON files and identifiers in the app's private storage.
 - Blood-pressure readings from your monitors — a local database inside the app's private storage.
+- Recovery-metrics export bookkeeping (per metric: which dates were handled, when the last pass
+  succeeded, how many records were written) — a local JSON file; no values.
 - Connected-source settings (device name/address, user slot, sync mode, automatic-upload flag) —
   a local JSON file.
+- The updater's bookkeeping (GitHub Releases build: when it last checked, which release is
+  waiting, the automatic-updates switch) — a small local preferences file; a downloaded update
+  APK lives in the app's private cache until it is installed or deleted after a failed attempt.
 - Garmin OAuth tokens and the Bluetooth pairing key — encrypted at rest with AES keys that live
   in the Android Keystore and never leave the device in usable form.
 
 Blood-pressure records and their upload journal are additionally **excluded from Android's cloud
 backup and device-to-device transfer** (`res/xml/backup_rules.xml`, `res/xml/data_extraction_rules.xml`).
-Other local files contain no credentials and no readings — record identifiers, sync timestamps
-and the most recent height value (used to compute BMI) — and may be included in Android's
-standard device backup as ciphertext or non-sensitive bookkeeping.
+Other local files contain no credentials and no readings — record identifiers, sync timestamps,
+the most recent height value (used to compute BMI) and the export's dates and counts — and may be
+included in Android's standard device backup as ciphertext or non-sensitive bookkeeping.
 
 The blood-pressure category shown next to each reading in the app (AHA/ACC 2017 thresholds) is
 computed on your device from that reading, for display only — it is neither stored nor
 transmitted.
 
-Everything the app transmits goes to Garmin over HTTPS (TLS): the sign-in exchange with Garmin's
-single sign-on and token services, and the measurement uploads to Garmin Connect — always into
-your own account. The developer operates **no server** and has no access to your account or your
-measurements.
+Everything the app transmits goes over HTTPS (TLS). To Garmin: the sign-in exchange with Garmin's
+single sign-on and token services, the measurement uploads to Garmin Connect — always into your
+own account — and the reads of your recovery metrics from Garmin Connect. To GitHub, only in the
+build published on GitHub Releases: the update check (`api.github.com`, at most one request every
+12 hours, triggered when you open the app or a background sync pass runs, plus a manual "Check
+now") and the download of a new version (a `github.com` URL that redirects to a GitHub-owned
+asset host — over HTTPS only; a redirect to plain HTTP is not followed). Both requests are
+unauthenticated — no credential, no account, no identifier, nothing about you or your
+measurements is sent; the app does not hold a GitHub token at all, and the one header it adds
+asks GitHub for JSON. A Google Play build makes no request to GitHub. The developer operates
+**no server** and has no access to your account or your measurements.
 
 ## 5. Third parties
 
-The only third party involved is **Garmin** (Garmin Connect), acting under your own account and
-Garmin's own privacy policy. The app contains **no advertising, no analytics, no crash reporters
-and no tracking SDKs of any kind** — the dependency list of the build contains none.
+Two third parties are involved. **Garmin** (Garmin Connect), acting under your own account and
+Garmin's own privacy policy, for everything described above. And **GitHub** (github.com), which
+hosts the project's releases and serves the update check and download — only in the build published
+on GitHub Releases, never in a Google Play build. The app contains **no advertising, no
+analytics, no crash reporters and no tracking SDKs of any kind** — the dependency list of the
+build contains none.
 
 ## 6. Permissions the app requests and why
 
 - **Health Connect read permissions** (weight, body fat, bone mass, lean body mass, body water,
   basal metabolic rate, height, and — optionally — blood pressure and hydration): to read the
-  measurements you asked to sync. The app requests no Health Connect write permissions.
+  measurements you asked to sync.
+- **Health Connect write permissions** (heart rate variability, oxygen saturation, respiratory
+  rate, VO2 max and skin temperature — optionally): only for the recovery-metrics export. Each is
+  requested at the moment you turn its metric on, and only that one; nothing is requested while
+  the export is off, and a metric you do not turn on is never asked for.
 - **Health Connect background read**: for the approximately 3-hourly periodic sync, so new data
   reaches Garmin Connect without opening the app.
 - **Bluetooth (scan/connect)**: to find and read your blood-pressure monitor. On Android 12+ the
@@ -117,7 +158,9 @@ and no tracking SDKs of any kind** — the dependency list of the build contains
   permission to scan for Bluetooth devices — it is used solely for that scan result and capped to
   those Android versions.
 - **Notifications**: only to alert you when the background sync needs your attention (for
-  example, the Garmin sign-in expired or Health Connect access was revoked).
+  example, the Garmin sign-in expired or Health Connect access was revoked), and — in the build
+  published on GitHub Releases — once when an app update is waiting for you. The updater never
+  asks for the notification permission itself.
 - **Companion-device presence (Android 12+)**: the `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE`
   permission — a normal permission, granted at install with no prompt — lets the app tell the
   system which associated monitor to watch for the optional "Read right after each measurement"
@@ -125,7 +168,15 @@ and no tracking SDKs of any kind** — the dependency list of the build contains
 - **Boot completion**: the `RECEIVE_BOOT_COMPLETED` permission (also normal, no prompt) lets the
   app re-register that watch after a device restart or an app update, so the setting keeps
   working.
-- **Internet**: to reach Garmin's services described above.
+- **Install packages** (`REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION`) — only
+  in the build published on GitHub Releases: the in-app updater needs them. The first becomes
+  effective only when you approve the app as an install source on Android's own screen — a
+  one-time approval you are asked for at the first update you tap, never at install; the second
+  is a normal permission granted at install with no prompt and lets the update install without a
+  confirmation dialog once the first exists. A Google Play build declares neither and is updated
+  by Google Play itself.
+- **Internet**: to reach Garmin's services described above and — in the build published on
+  GitHub Releases — GitHub's release service.
 
 ## 7. Your data and how to delete it
 
@@ -134,16 +185,22 @@ and no tracking SDKs of any kind** — the dependency list of the build contains
 - **Blood-pressure readings:** Settings → Connections → open a source → "Stored readings" →
   delete (per user slot or all stored readings); removing the source deletes its settings and,
   for a Bluetooth monitor, its Android pairing bond.
+- **Recovery-metrics export:** turning a metric off (Settings → Health Connect) stops all further
+  writes for it; the records already written into Health Connect can be deleted through Health
+  Connect's own data management — the app itself never deletes anything in Health Connect.
 - **Everything:** uninstalling the app removes every file, database and key the app keeps on the
   device. Clearing the app's data via Android Settings (Settings → Apps → Extra Health Garmin →
   Clear data) has the same effect. Nothing remains on any server of the developer, because
   there is no such server.
-- **Health Connect access:** you can revoke the app's Health Connect permissions at any time in
-  the Health Connect settings; from that moment the app can no longer read that data.
+- **Health Connect access:** you can revoke the app's Health Connect permissions — read and
+  write alike — at any time in the Health Connect settings; from that moment the app can no
+  longer read that data, and a metric whose write permission is revoked is shown as off and
+  written no more.
 
 Measurements already uploaded to Garmin Connect live in your Garmin account and are governed by
 Garmin's own tools and policy; deleting data inside the app does not delete it from Garmin
-Connect.
+Connect. Records written into Health Connect by the recovery-metrics export live there under this
+app's name and are governed by Health Connect's own tools; the app never deletes them.
 
 ## 8. Not a medical device
 
@@ -160,12 +217,14 @@ date. Material changes are highlighted in the project's release notes.
 
 # Политика конфиденциальности — Extra Health Garmin
 
-**Дата вступления в силу:** 2027-01-01
+**Дата вступления в силу:** 2027-01-02
 **Канонический URL:** <https://zamotkin.github.io/extrahealthgarmin/privacy-policy>
 
 Эта политика описывает, какие данные читает, хранит и передаёт Android-приложение **Extra Health
 Garmin** («приложение») и как вы можете их удалить. Она действует для приложения, распространяемого
-в Google Play и из исходного репозитория проекта.
+в Google Play и в APK, публикуемом на GitHub Releases проекта. Эти две сборки отличаются только
+одной возможностью — встроенным обновлением, которого в сборке для Google Play нет, — и там, где
+это важно, текст ниже об этом говорит.
 
 ## 1. Кто отвечает
 
@@ -178,8 +237,9 @@ Connect» и «Health Connect» — товарные знаки их владе�
 
 ## 2. Данные, которые читает приложение
 
-**Из Health Connect** (только после выдачи вами разрешений; только чтение — приложение никогда не
-добавляет, не изменяет и не удаляет ничего в Health Connect):
+**Из Health Connect** (только после выдачи вами разрешений — приложение никогда не изменяет и не
+удаляет ничего в Health Connect; единственное, что оно туда записывает, — необязательный экспорт
+метрик восстановления, описанный ниже):
 
 - вес, процент жира, массу костей, мышечную массу, воду в организме, базальный метаболизм и рост —
   основа синхронизации взвешиваний;
@@ -189,6 +249,19 @@ Connect» и «Health Connect» — товарные знаки их владе�
 Чтение происходит по нажатию «Синхронизировать», при каждом открытии приложения и периодически
 в фоне (примерно раз в 3 часа), пока включена синхронизация, чтобы новые измерения попадали в
 ваш аккаунт Garmin Connect без ручных действий.
+
+**Из Garmin Connect в Health Connect** (только если вы включите экспорт метрик восстановления —
+он выключен, пока вы это не сделаете): приложение читает пять ночных метрик из *вашего
+собственного* аккаунта Garmin Connect через сеанс Garmin, в который вы уже вошли, — вариабельность
+сердечного ритма (среднее за ночь), кислород в крови и дыхание (средние за ночной сон), VO2 max
+(оценка для бега и для велосипеда) и температуру кожи (отклонение за ночь от вашей базовой
+линии) — и записывает их как записи в Health Connect на вашем устройстве, атрибутируя их вашим
+часам Garmin. У каждой метрики свой переключатель и своё разрешение Health Connect на запись,
+которое приложение запрашивает только тогда, когда вы включаете эту метрику. Каждая запись несёт
+идентификатор, построенный из метрики и даты, поэтому повторная синхронизация никогда не создаёт
+вторую копию, а собственные синхронизации взвешиваний, давления и жидкости в приложение никогда
+не читают обратно то, что экспорт записал. Первый проход читает последние 30 дней; следующие —
+только новые даты плюс двухдневное перекрытие. В этом направлении в Garmin ничего не отправляется.
 
 **С Bluetooth-тонометров** (только если вы их подключили): Omron M7 Intelli IT (фирменный протокол
 Omron) и приборы со стандартным Bluetooth-сервисом артериального давления. Приложение считывает
@@ -215,16 +288,23 @@ Bluetooth. Поиск по Bluetooth никогда не используетс�
 
 ## 3. Цели
 
-Всё прочитанное используется ровно для двух вещей:
+Всё прочитанное используется ровно для трёх вещей:
 
 1. синхронизации ваших измерений **в ваш собственный аккаунт Garmin Connect** (взвешивания как
    записи весов, показания давления, дневные объёмы жидкости) — по вашей команде или
    описанными выше автоматическими чтениями;
-2. небольшой локальной бухгалтерии (идентификаторы записей, метки времени синхронизации, журналы
+2. переноса ночных метрик восстановления с ваших часов Garmin **в Health Connect на вашем
+   устройстве** (необязательный экспорт, описанный выше) — по вашему включению метрики, а далее
+   теми же проходами синхронизации;
+3. небольшой локальной бухгалтерии (идентификаторы записей, метки времени синхронизации, журналы
    загрузок), чтобы одно и то же измерение не читалось и не загружалось дважды.
 
 Вызванное системой чтение сразу после измерения (если вы включили эту настройку) меняет лишь
 момент, когда читается давление, — но не то, что читается, и не то, куда уходят данные.
+
+Отдельно от всего этого сборка, публикуемая на GitHub Releases, проверяет обновления приложения:
+один анонимный запрос к GitHub, названному в разделе 4. В нём нет ни измерений, ни идентификаторов,
+ни чего-либо о вас.
 
 Иного использования нет. В приложении нет профилей пользователей, собственных аккаунтов и сервера
 разработчика.
@@ -236,30 +316,46 @@ Bluetooth. Поиск по Bluetooth никогда не используетс�
 - Бухгалтерия взвешиваний (идентификаторы записей, метки синхронизации, кэшированный рост, журнал
   загрузок) — небольшие JSON-файлы и идентификаторы в приватном хранилище приложения.
 - Показания давления с ваших тонометров — локальная база данных в приватном хранилище приложения.
+- Бухгалтерия экспорта метрик восстановления (по каждой метрике: какие даты обработаны, когда
+  последний проход прошёл успешно, сколько записей сделано) — локальный JSON-файл; без значений.
 - Настройки подключённых источников (имя/адрес прибора, слот пользователя, режим
   синхронизации, признак автоматической загрузки) — локальный JSON-файл.
+- Бухгалтерия обновления (сборка с GitHub Releases: когда была последняя проверка, какой релиз
+  ждёт, переключатель автоматических обновлений) — небольшой локальный файл настроек; скачанный
+  APK обновления лежит в приватном кэше приложения, пока не установится или не будет удалён после
+  неудачной попытки.
 - OAuth-токены Garmin и ключ сопряжения Bluetooth — зашифрованы AES-ключами, которые живут в
   Android Keystore и никогда не покидают устройство в пригодном для использования виде.
 
 Записи давления и их журнал загрузок дополнительно **исключены из облачного резервного
 копирования Android и переноса между устройствами** (`res/xml/backup_rules.xml`,
 `res/xml/data_extraction_rules.xml`). Остальные локальные файлы не содержат ни учётных данных, ни
-показаний — только идентификаторы записей, метки синхронизации и последнее значение роста
-(для расчёта ИМТ) — и могут попадать в стандартный бэкап Android как шифротекст или незначащая
-бухгалтерия.
+показаний — только идентификаторы записей, метки синхронизации, последнее значение роста
+(для расчёта ИМТ) и даты с количеством записей экспорта — и могут попадать в стандартный бэкап
+Android как шифротекст или незначащая бухгалтерия.
 
 Категория давления, показываемая в приложении у каждого измерения (пороги AHA/ACC 2017),
 вычисляется на устройстве из самого измерения и только для отображения — она не сохраняется и
 не передаётся.
 
-Всё, что приложение передаёт, уходит в Garmin по HTTPS (TLS): обмен входа с сервисами единого
-входа и токенов Garmin и загрузка измерений в Garmin Connect — всегда в ваш собственный аккаунт.
-Разработчик **не имеет сервера** и не имеет доступа к вашему аккаунту и вашим измерениям.
+Всё, что приложение передаёт, уходит по HTTPS (TLS). В Garmin: обмен входа с сервисами единого
+входа и токенов Garmin, загрузка измерений в Garmin Connect — всегда в ваш собственный аккаунт —
+и чтение ваших метрик восстановления из Garmin Connect. В GitHub — только в сборке, публикуемой
+на GitHub Releases: проверка обновлений (`api.github.com`, не чаще одного запроса в 12 часов —
+при открытии приложения или фоновым проходом синхронизации, плюс ручная «Проверить обновления») и
+загрузка новой версии (адрес на `github.com`, который перенаправляет на хост ассетов GitHub —
+только по HTTPS; перенаправление на простой HTTP не выполняется). Оба запроса анонимны: ни
+учётных данных, ни аккаунта, ни идентификаторов, ни чего-либо о вас и ваших измерениях не
+отправляется; токена GitHub у приложения нет вовсе, а единственный добавляемый заголовок лишь
+просит GitHub отдать JSON. Сборка для Google Play к GitHub не обращается. Разработчик **не имеет
+сервера** и не имеет доступа к вашему аккаунту и вашим измерениям.
 
 ## 5. Третьи лица
 
-Единственная задействованная сторона — **Garmin** (Garmin Connect), действующий в рамках вашего
-собственного аккаунта и собственной политики конфиденциальности Garmin. В приложении **нет
+Задействованы две стороны. **Garmin** (Garmin Connect) — для всего описанного выше, в рамках
+вашего собственного аккаунта и собственной политики конфиденциальности Garmin. И **GitHub**
+(github.com), который хостит релизы проекта и обслуживает проверку обновлений и загрузку — только
+в сборке, публикуемой на GitHub Releases, и никогда в сборке для Google Play. В приложении **нет
 рекламы, аналитики, отчётов о сбоях и каких-либо трекинговых SDK** — их нет в списке зависимостей
 сборки.
 
@@ -267,8 +363,12 @@ Bluetooth. Поиск по Bluetooth никогда не используетс�
 
 - **Разрешения на чтение Health Connect** (вес, жир, масса костей, мышечная масса, вода,
   базальный метаболизм, рост и — необязательно — давление и потребление жидкости): чтобы читать
-  измерения, которые вы попросили синхронизировать. Приложение не запрашивает прав на запись в
-  Health Connect.
+  измерения, которые вы попросили синхронизировать.
+- **Разрешения на запись в Health Connect** (вариабельность сердечного ритма, насыщение крови
+  кислородом, частота дыхания, VO2 max и температура кожи — необязательно): только для экспорта
+  метрик восстановления. Каждое запрашивается в момент включения его метрики, и только оно; пока
+  экспорт выключен, ничего не запрашивается, а метрику, которую вы не включили, приложение не
+  спросит никогда.
 - **Фоновое чтение Health Connect**: для периодической синхронизации примерно раз в 3 часа, чтобы
   новые данные попадали в Garmin Connect без открытия приложения.
 - **Bluetooth (поиск/подключение)**: чтобы находить и читать ваш тонометр. На Android 12+ поиск
@@ -276,7 +376,9 @@ Bluetooth. Поиск по Bluetooth никогда не используетс�
   местоположения для поиска Bluetooth-устройств — оно используется только для результата этого
   поиска и ограничено этими версиями Android.
 - **Уведомления**: только чтобы сообщить, когда фоновой синхронизации нужно ваше внимание
-  (например, истёк вход в Garmin или отозван доступ к Health Connect).
+  (например, истёк вход в Garmin или отозван доступ к Health Connect), и — в сборке, публикуемой
+  на GitHub Releases, — один раз, когда обновление приложения ждёт вас. Само обновление
+  разрешение на уведомления никогда не запрашивает.
 - **Наблюдение за сопутствующим устройством (Android 12+)**: разрешение
   `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` — обычное разрешение, выдаётся при установке без
   запроса — позволяет приложению указать системе, за каким связанным тонометром наблюдать для
@@ -285,7 +387,15 @@ Bluetooth. Поиск по Bluetooth никогда не используетс�
 - **Запуск при загрузке устройства**: разрешение `RECEIVE_BOOT_COMPLETED` (тоже обычное, без
   запроса) позволяет приложению заново зарегистрировать это наблюдение после перезагрузки
   устройства или обновления приложения, чтобы настройка продолжала работать.
-- **Интернет**: для доступа к описанным сервисам Garmin.
+- **Установка пакетов** (`REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION`) —
+  только в сборке, публикуемой на GitHub Releases: они нужны встроенному обновлению. Первое
+  начинает действовать только после того, как вы на системном экране Android разрешите
+  приложению установку — одно подтверждение, о котором вас спросят при первом обновлении, на
+  которое вы нажмёте, и никогда при установке; второе — обычное разрешение, выдающееся при
+  установке без запроса, оно позволяет установить обновление без диалога подтверждения, когда
+  первое уже есть. В сборке для Google Play нет ни того, ни другого — её обновляет сам Google Play.
+- **Интернет**: для доступа к описанным сервисам Garmin и — в сборке, публикуемой на GitHub
+  Releases — к сервису релизов GitHub.
 
 ## 7. Ваши данные и способы их удаления
 
@@ -293,16 +403,23 @@ Bluetooth. Поиск по Bluetooth никогда не используетс�
 - **Показания давления:** Настройки → Подключения → открыть источник → «Сохранённые показания» →
   удалить (по слоту пользователя или все сохранённые); удаление источника удаляет его настройки
   и, для Bluetooth-тонометра, его связь Bluetooth Android.
+- **Экспорт метрик восстановления:** выключение метрики (Настройки → Health Connect) останавливает
+  всю дальнейшую запись для неё; уже записанные в Health Connect записи можно удалить средствами
+  самого Health Connect для управления данными — приложение никогда не удаляет ничего в Health
+  Connect.
 - **Всё:** удаление приложения стирает все файлы, базы данных и ключи, которые приложение хранит
   на устройстве. Очистка данных приложения в настройках Android (Настройки → Приложения →
   Extra Health Garmin → Очистить данные) даёт тот же результат. На серверах разработчика ничего
   не остаётся, потому что такого сервера нет.
 - **Доступ к Health Connect:** вы можете отозвать разрешения приложения в настройках Health
-  Connect в любой момент; после этого приложение больше не может читать эти данные.
+  Connect в любой момент — и на чтение, и на запись; после этого приложение больше не может
+  читать эти данные, а метрика с отозванным разрешением на запись показывается как выключенная и
+  больше не записывается.
 
 Измерения, уже загруженные в Garmin Connect, находятся в вашем аккаунте Garmin и управляются
 средствами и политикой самого Garmin; удаление данных внутри приложения не удаляет их из Garmin
-Connect.
+Connect. Записи, которые экспорт метрик восстановления записал в Health Connect, находятся там под
+именем этого приложения и управляются средствами самого Health Connect; приложение их не удаляет.
 
 ## 8. Не медицинский прибор
 

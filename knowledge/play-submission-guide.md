@@ -13,11 +13,15 @@ Inputs this guide quotes verbatim (never paraphrased):
 - `docs/privacy-policy.md` — policy URL and contact email
 - `docs/play/listing.md` — titles, short/full descriptions, asset manifest
 - Epic research findings (settled 2026-12-31; do not re-research)
-- Task 2 census facts (evidence base for Data safety and Ads):
+- Task 2 census facts (evidence base for Data safety and Ads), updated for 3.5.0:
   - all user data is stored **on the device only** (app-private files, Room DB, Keystore-encrypted
     tokens);
-  - every network endpoint the app talks to is a **Garmin HTTPS endpoint** (single sign-on, token
-    service, Garmin Connect upload) — no developer server exists;
+  - every network endpoint a **Play build** talks to is a **Garmin HTTPS endpoint** (single
+    sign-on, token service, Garmin Connect upload, and — the 3.5.0 reverse export — Garmin
+    Connect wellness reads) — no developer server exists. The build published on GitHub Releases
+    additionally talks to two GitHub endpoints for its self-update (`api.github.com` for the
+    release feed, `github.com` for the APK download); both are unauthenticated and carry no
+    personal data, and **neither exists in a Play build** (see the rule in §5);
   - the dependency list contains **zero advertising, analytics, crash-reporting and tracking SDKs**.
 
 ## How to use this guide
@@ -221,10 +225,11 @@ every Health Connect data type the app requests.
 
 - `Nutrition and weight management` — **selected** (weigh-in/body-composition sync is the core
   feature).
-- `Activity and fitness` — **not selected** (the app does not track workouts/steps; adding it
-  would be over-declaration). If a reviewer question ever makes this bucket feel required
-  because BP readings are "fitness", the defensible alternative is to add it — but start
-  minimal.
+- `Activity and fitness` — **not selected** (the app tracks no workouts, steps or activity of its
+  own; the 3.5.0 recovery-metrics export moves physiology records the user's Garmin watch already
+  measured, it does not track anything). If a reviewer question ever makes this bucket feel
+  required because BP readings or VO2 max are "fitness", the defensible alternative is to add it —
+  but start minimal.
 
 **Per-data-type justifications.** The console shows one justification box per requested
 permission. Paste the matching block verbatim. Every text below follows the framing rule:
@@ -232,8 +237,11 @@ user-initiated export into the user's own account, signed into inside the app; n
 shared or analyzed; the Health Connect permission-usage rationale opens the in-app privacy
 dialog. Every transfer runs on the user's explicit action or on a sync the user has enabled —
 including, for a Bluetooth monitor on Android 12+, the opt-in read the system itself triggers
-right after a measurement. (Never write "needed for app functionality" — that is an officially
-listed rejection reason.)
+right after a measurement. The five **write** permissions added in 3.5.0 follow the same
+framing from the other side: an opt-in export the user turns on per metric, moving the user's
+own data from their own Garmin account into Health Connect on the device — nothing leaves the
+device for them. (Never write "needed for app functionality" — that is an officially listed
+rejection reason.)
 
 **READ_WEIGHT**
 
@@ -300,13 +308,62 @@ its privacy dialog in-app before permission flows, and the manifest exports a pe
 rationale activity (VIEW_PERMISSION_USAGE) that opens the same dialog from Health Connect's own
 screen — the demo video (§4) shows the full flow.
 
+**Write permissions (3.5.0 — the optional recovery-metrics export).** Garmin Connect shares only
+steps, pulse, sleep, weight and workouts with Health Connect; these five permissions let the app
+write the nightly recovery metrics a Garmin watch records into Health Connect, so the apps that
+read Health Connect can show them. The export is **off until the user turns a metric on**, and
+each permission is requested **at that moment and only for the metric being turned on**. Every
+record is attributed to the user's Garmin watch and written on the device; nothing is transmitted
+anywhere for these permissions — the data arrives from the user's own Garmin account, which the
+user signed into inside the app. The console shows one justification box per write permission;
+paste the matching block verbatim.
+
+**WRITE_HEART_RATE_VARIABILITY**
+
+```text
+Extra Health writes heart-rate variability into the user's own Health Connect on their device — the nightly average RMSSD their own Garmin watch already recorded, read from the user's own Garmin Connect account, which the user signs into inside the app. This is an optional feature the user enables explicitly, metric by metric: the permission is requested only when the user turns this metric on, and nothing is written until then. The written record is attributed to the user's Garmin watch and carries an identifier built from the metric and the date, so the same night is never written twice. Nothing is sold, shared with any third party, or analyzed, and nothing leaves the device for this feature; its sole purpose is that the apps the user already uses can read the metric from Health Connect. Health Connect's permission-usage screen opens the app's in-app privacy dialog, which explains exactly this use.
+```
+
+**WRITE_OXYGEN_SATURATION**
+
+```text
+Extra Health writes blood oxygen (SpO2) into the user's own Health Connect on their device — the nightly sleep average their own Garmin watch already recorded, read from the user's own Garmin Connect account, which the user signs into inside the app. This is an optional feature the user enables explicitly, metric by metric: the permission is requested only when the user turns this metric on, and nothing is written until then. The written record is attributed to the user's Garmin watch and carries an identifier built from the metric and the date, so the same night is never written twice. Nothing is sold, shared with any third party, or analyzed, and nothing leaves the device for this feature; its sole purpose is that the apps the user already uses can read the metric from Health Connect. Health Connect's permission-usage screen opens the app's in-app privacy dialog, which explains exactly this use.
+```
+
+**WRITE_RESPIRATORY_RATE**
+
+```text
+Extra Health writes respiratory rate into the user's own Health Connect on their device — the nightly sleep average their own Garmin watch already recorded, read from the user's own Garmin Connect account, which the user signs into inside the app. This is an optional feature the user enables explicitly, metric by metric: the permission is requested only when the user turns this metric on, and nothing is written until then. The written record is attributed to the user's Garmin watch and carries an identifier built from the metric and the date, so the same night is never written twice. Nothing is sold, shared with any third party, or analyzed, and nothing leaves the device for this feature; its sole purpose is that the apps the user already uses can read the metric from Health Connect. Health Connect's permission-usage screen opens the app's in-app privacy dialog, which explains exactly this use.
+```
+
+**WRITE_VO2_MAX**
+
+```text
+Extra Health writes VO2 max estimates into the user's own Health Connect on their device — the running and cycling estimates their own Garmin watch already produced, read from the user's own Garmin Connect account, which the user signs into inside the app. This is an optional feature the user enables explicitly, metric by metric: the permission is requested only when the user turns this metric on, and nothing is written until then. Each written record is attributed to the user's Garmin watch and carries an identifier built from the metric, the sport and the date, so the same day is never written twice. Nothing is sold, shared with any third party, or analyzed, and nothing leaves the device for this feature; its sole purpose is that the apps the user already uses can read the metric from Health Connect. Health Connect's permission-usage screen opens the app's in-app privacy dialog, which explains exactly this use.
+```
+
+**WRITE_SKIN_TEMPERATURE**
+
+```text
+Extra Health writes skin temperature into the user's own Health Connect on their device — the nightly deviation from the user's own baseline that their own Garmin watch already recorded, read from the user's own Garmin Connect account, which the user signs into inside the app. This is an optional feature the user enables explicitly, metric by metric: the permission is requested only when the user turns this metric on, and nothing is written until then. No absolute temperature is written — only the deviation Garmin reports — and the record is attributed to the user's Garmin watch with an identifier built from the metric and the date, so the same night is never written twice. Nothing is sold, shared with any third party, or analyzed, and nothing leaves the device for this feature; its sole purpose is that the apps the user already uses can read the metric from Health Connect. Health Connect's permission-usage screen opens the app's in-app privacy dialog, which explains exactly this use.
+```
+
 Android (manifest) permissions added in 3.4.0 for the same opt-in read, for whoever asks about
 the APK's permission list: `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` and
 `RECEIVE_BOOT_COMPLETED` — both **normal** install-time permissions granted with no prompt. The
 first lets the app register the user-associated monitor with the system's companion-device
 presence watch (Android 12+ only; the feature stays hidden where the system does not provide
 it); the second re-registers that watch after a device reboot or an app update. Neither reads
-any data — they change only when the system may wake the app.
+any data — they change only when the system may wake the app. The permissions the app itself
+declares for a **Play** build of 3.5.0 are therefore: the ten Health Connect permissions above
+(seven body-composition reads, blood pressure, hydration and the background read), the five
+Health Connect write permissions above, `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE`,
+`RECEIVE_BOOT_COMPLETED`, `INTERNET`, `POST_NOTIFICATIONS`, `BLUETOOTH_SCAN` (neverForLocation),
+`BLUETOOTH_CONNECT`, and the legacy `BLUETOOTH`/`BLUETOOTH_ADMIN`/`ACCESS_FINE_LOCATION` capped
+at API 30 (the merged APK may additionally carry permissions AndroidX libraries declare on their
+own behalf). It contains **no** `REQUEST_INSTALL_PACKAGES` and **no**
+`UPDATE_PACKAGES_WITHOUT_USER_ACTION`: the GitHub-Release build's self-update and its two
+permissions are removed from every Play build by the rule in §5.
 
 ### 2.8 Data safety — full toggle table
 
@@ -317,14 +374,16 @@ the conservative declaration below still names Garmin openly in the privacy poli
 carries its reasoning so the answer survives UI drift and any reviewer cross-check.
 
 Top-level question — "Does your app collect or share any of the required user data types?" →
-**Yes** (health measurements and the login email are transmitted off the device, to Garmin only).
+**Yes** (health measurements and the login email are transmitted off the device, to Garmin only;
+a Play build has no other endpoint — the GitHub endpoints of the GitHub-Release build's
+self-update do not exist in a Play build, and they carry no data in either case).
 
 | # | Console asks (semantic) | Data type | Answer | Reasoning |
 | --- | --- | --- | --- | --- |
-| 1 | Collected? | Health and fitness → Health info | **Yes** | Weigh-ins (weight, body fat, bone mass, lean body mass, body water, BMR, height/BMI), blood pressure and hydration are transmitted off device — uploaded into the user's own Garmin Connect account (Task 2 census: Garmin HTTPS endpoints are the only network calls). |
+| 1 | Collected? | Health and fitness → Health info | **Yes** | Weigh-ins (weight, body fat, bone mass, lean body mass, body water, BMR, height/BMI), blood pressure and hydration are transmitted off device — uploaded into the user's own Garmin Connect account (Task 2 census: in a Play build Garmin HTTPS endpoints are the only network calls). The 3.5.0 reverse export adds no collection: its requests to Garmin carry a date, never a measurement — the data flows *into* the device. |
 | 2 | Shared? | Health info | **No** | No third party receives the data. The only transfer is user-initiated (or user-enabled periodic) export into the user's own Garmin account — the specific-action exception; the privacy policy names Garmin as the sole recipient, so nothing is hidden from users. |
 | 3 | Purposes | Health info | **App functionality** | The upload-to-the-user's-own-account sync IS the app's purpose; no analytics/advertising/personalization purpose exists (zero such SDKs). |
-| 4 | Encrypted in transit? | Health info | **Yes** | All traffic is HTTPS/TLS to Garmin endpoints; no plaintext endpoint exists in the codebase. |
+| 4 | Encrypted in transit? | Health info | **Yes** | All traffic is HTTPS/TLS to Garmin endpoints; no plaintext endpoint exists in the codebase (the GitHub-Release build's GitHub calls are HTTPS too, and not part of a Play build). |
 | 5 | Deletion mechanism? | Health info | **Yes** | In-app paths (policy §7): Settings → Garmin Connect → Sign out deletes tokens; Settings → Connections → source → "Stored readings" deletes BP readings; uninstall removes every local file/DB/key. Data already in Garmin Connect is governed by Garmin's own tools (stated in the policy). |
 | 6 | Optional or required? | Health info | Required (the sync is the app) | If the console asks whether collection is optional: the weigh-in sync cannot run without reading weigh-ins — mark as required rather than claiming optionality. BP and hydration sub-sources are optional in-app toggles, but keep the single Health-info row "required" to stay conservative. |
 | 7 | Collected? | Personal info → Email address | **Yes** | The user's Garmin account email is entered in-app for the login exchange with Garmin's single sign-on and transmitted to Garmin (login request, token refresh). It is not stored beyond the encrypted OAuth tokens Garmin returns. |
@@ -354,6 +413,18 @@ blood-pressure readings are read and uploaded, into the same user's own Garmin C
 over the same HTTPS endpoints. **No new data type is collected, no new recipient exists**, and
 the two new manifest permissions (`REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE`,
 `RECEIVE_BOOT_COMPLETED`) are normal install-time permissions that collect nothing.
+
+3.5.0 note — the reverse export and the self-update change **no** answer above. The reverse
+export is opt-in and off by default; it reads the user's own recovery metrics from the user's
+own Garmin Connect account and writes them into Health Connect **on the device** — the data
+flows into the device, its requests carry only dates and the session token Garmin already
+issued, and nothing is uploaded or shared for it. The self-update is **not in a Play build**
+(every Play build passes `-Pehg.selfUpdate=false`, see §5): its two GitHub endpoints
+(`api.github.com`, `github.com`) are therefore not part of a Play build's traffic — and even in
+the GitHub-Release build they are unauthenticated and send no user data of any type, so they
+would change no row here. **No new data type is collected, no new recipient exists** in a Play
+build; the five new Health Connect write permissions are requested only when the user turns a
+metric on and collect nothing.
 
 ### 2.9 Other App-content declarations — all "No"
 
@@ -403,13 +474,13 @@ allows in descriptions).
 | --- | --- | --- |
 | App name (en-US) | `docs/play/listing.md` → EN Title — `Extra Health for Garmin` | READY (23/30) |
 | Short description (en-US) | → EN Short description | READY (71/80) |
-| Full description (en-US) | → EN Full description | READY (3054/4000) |
+| Full description (en-US) | → EN Full description | READY (3748/4000) |
 | App icon 512×512 | `docs/images/play-icon-512.png` | READY (32-bit PNG, 19.5 KB) |
 | Feature graphic 1024×500 | `docs/images/play-feature-graphic.png` | READY (24-bit no-alpha, 73.3 KB) |
 | Phone screenshots (en-US) | `docs/screenshots/home.png`, `docs/screenshots/settings.png`, `docs/screenshots/measurements.png`, `docs/screenshots/source-detail.png`, `docs/screenshots/addsource-typepicker-en.png`, `docs/screenshots/addsource-blescan-en.png` | 6 of 4+ READY — all six committed (the 3.3.0 refresh added Measurements and source detail); the Russian screenshot set is still missing (see the ru-RU row below) |
 | App name (ru-RU) | → RU Название (identical Latin brand title) | READY (23/30) |
 | Short description (ru-RU) | → RU Краткое описание | READY (64/80) |
-| Full description (ru-RU) | → RU Полное описание | READY (3097/4000) |
+| Full description (ru-RU) | → RU Полное описание | READY (3880/4000) |
 | Phone screenshots (ru-RU) | RU set (Home/Settings/Measurements/add-source) | NOT READY — 0 committed (session captures pending the owner's personal-data decision); OPTIONAL at launch: Play falls back to EN graphics — add the RU set in a later release |
 
 Adding the RU translation (after the device-session screenshots exist): Main store listing →
@@ -430,14 +501,15 @@ Storyboard (each beat 6–12 s):
 
 | # | Beat | What is on screen | Say/show |
 | --- | --- | --- | --- |
-| 1 | Fresh install | Launcher → app opened, Home empty state | "Extra Health syncs your Health Connect data into your own Garmin Connect account." |
+| 1 | Fresh install | Launcher → app opened, Home empty state | "Extra Health syncs your Health Connect data into your own Garmin Connect account — and can bring your Garmin watch's recovery metrics back into Health Connect." |
 | 2 | Health Connect grant | In-app Settings → Health Connect → permission screen with the app's permission list | Show granting the read permissions; show the in-app privacy dialog that precedes it. |
 | 3 | Garmin login | App-level login dialog (email + password, MFA field visible) | Use the TEST account; type a dummy-looking password (never the real one on camera — pause recording while typing or use a throwaway value, then resume). |
 | 4 | Sync now | Home screen, "Sync now" tap | Sample weigh-ins exist (added before recording via a HC sample-data app). |
 | 5 | Upload outcome | Home status line turns OK; last-weigh-in hero shows the value | "Weigh-ins become standard weight-scale entries in Garmin Connect." |
 | 6 | Proof in Garmin Connect | Garmin Connect (web or app) → weight/glance or blood-pressure view | Show the just-uploaded entries visible in the account. |
 | 7 | Omron "Read now" | Measurements tab → source card → "Read now" → reading lands in the list | Quick clip; an automatic read also runs on every app open when the monitor is awake (automatic upload on) — no tap needed; if no monitor at hand, show the add-source scan flow instead and say hardware is optional. |
-| 8 | Disclaimer | Settings → About → the not-a-medical-device row visible | End on it: "A data-synchronization tool — not a medical device." |
+| 8 | Recovery metrics (optional export) | Settings → Health Connect → turn one metric on → the Android permission screen shows exactly that one write permission → Health Connect's data view lists the record under Extra Health Garmin | "Off until you turn a metric on — and then only that metric's write permission is asked for." Needs a test Garmin account whose watch records the metric; if none, show the switch staying off and say the feature is opt-in. |
+| 9 | Disclaimer | Settings → About → the not-a-medical-device row visible | End on it: "A data-synchronization tool — not a medical device." |
 
 Recording tips:
 
@@ -452,10 +524,19 @@ Recording tips:
 
 ## 5. AAB upload and Play App Signing (existing-key transfer)
 
-1. Build the bundle:
+1. **Build the bundle — always with the self-update switched off.** Every Google Play build MUST
+   pass `-Pehg.selfUpdate=false` (since 3.5.0). Reason: the GitHub-Release APK can update itself
+   from the project's GitHub Releases (`update/`, two install permissions, a status receiver),
+   and Play's **Device and Network Abuse** policy forbids an app to update itself by any method
+   other than Play's, and requires package installs to be user-initiated. The switch is on by
+   default (`app/build.gradle`), so a plain `bundleRelease` would ship the updater. With the
+   switch off, `StripSelfUpdateManifestTask` removes `REQUEST_INSTALL_PACKAGES`,
+   `UPDATE_PACKAGES_WITHOUT_USER_ACTION` and the `update.UpdateStatusReceiver` component from the
+   merged manifest — and fails the build if any of them survives — while `BuildConfig.GITHUB_SELF_UPDATE=false`
+   turns every updater entry point off (no "App updates" block, no Home line, no worker phase).
 
    ```bash
-   ./gradlew bundleRelease
+   ./gradlew bundleRelease -Pehg.selfUpdate=false
    # → app/build/outputs/bundle/release/app-release.aab
    ```
 
@@ -469,8 +550,10 @@ Recording tips:
 
    ```bash
    java -jar bundletool.jar dump manifest --bundle=app/build/outputs/bundle/release/app-release.aab \
-     | grep -E 'versionCode|versionName'
-   # expect versionCode="11" versionName="3.4.0" (bump the expectations on future releases)
+     | grep -E 'versionCode|versionName|REQUEST_INSTALL_PACKAGES|UPDATE_PACKAGES_WITHOUT_USER_ACTION|UpdateStatusReceiver'
+   # expect versionCode="12" versionName="3.5.0" (bump the expectations on future releases)
+   # and NO line mentioning either install permission or the status receiver — a hit means the
+   # build forgot -Pehg.selfUpdate=false: rebuild, never upload it
    ```
 
 2. Upload the AAB to the first track (§6a: internal testing; §6b: the closed test you create
@@ -575,7 +658,7 @@ effectively restarts the clock. Recruit 15–20 testers to have margin over 12.
 
    - *What does your app do?* —
      ```text
-     Extra Health syncs the user's own health data — weigh-ins and body composition from Health Connect, blood pressure from the user's Bluetooth monitor or Health Connect, and hydration totals — into the user's own Garmin Connect account. Every transfer is user-initiated or runs on the user-enabled periodic sync; the app stores everything on the device, has no server, no ads and no analytics.
+     Extra Health syncs the user's own health data — weigh-ins and body composition from Health Connect, blood pressure from the user's Bluetooth monitor or Health Connect, and hydration totals — into the user's own Garmin Connect account; when the user turns it on, it also brings the user's own Garmin watch recovery metrics (heart-rate variability, blood oxygen, respiration, VO2 max, skin temperature) into Health Connect on the device. Every transfer is user-initiated or runs on the user-enabled periodic sync; the app stores everything on the device, has no server, no ads and no analytics.
      ```
    - *How was the test run / who were the testers?* —
      ```text
@@ -618,12 +701,13 @@ promises.
    updates arrive a bit later than GitHub releases).`
 
 2. **versionCode discipline.** Every Play upload bumps `versionCode` monotonically — the Play
-   submission version being prepared is **11** (versionName 3.4.0; handled together with the
-   3.4.0 release notes; this guide only pins the rule). Never reuse or regress a versionCode
+   submission version being prepared is **12** (versionName 3.5.0; handled together with the
+   3.5.0 release notes; this guide only pins the rule). Never reuse or regress a versionCode
    already shipped to Play.
 3. Keep both channels alive: GitHub Releases continue publishing with the SAME certificate
    (§5 key transfer is what makes users interchangeable between the two without data loss —
-   epic Requirement 7).
+   epic Requirement 7). The two builds differ in one feature: the GitHub-Release APK updates
+   itself from GitHub Releases, the Play build carries no updater (§5) and is updated by Play.
 4. First post-approval housekeeping: re-run the consistency gate; capture the pre-launch report
    and vitals baselines in the epic; only then close the epic.
 
@@ -646,3 +730,13 @@ promises.
   manifest-permission note covers the two new normal permissions; the §2.8 note states that no
   data-safety answer changes (no new data collection); the listing recount after both full
   descriptions gained the watch sentences (EN 2707 → 3054, RU 2773 → 3097) is carried into §3.
+- 2027-01-02 — updated for the 3.5.0 submission: the reverse export (Garmin Connect → Health
+  Connect, opt-in) is declared in §2.7 with five write-permission justifications
+  (WRITE_HEART_RATE_VARIABILITY, WRITE_OXYGEN_SATURATION, WRITE_RESPIRATORY_RATE, WRITE_VO2_MAX,
+  WRITE_SKIN_TEMPERATURE) and the Play build's permission list; the §2.8 note states that the
+  export and the self-update change no data-safety answer; the census input names the two GitHub
+  endpoints of the GitHub-Release build and the rule that every Play build passes
+  `-Pehg.selfUpdate=false` (§5, with the manifest check in the verify step — Play's Device and
+  Network Abuse policy); the demo-video script gains a recovery-metrics beat; the listing recount
+  after both full descriptions gained the export sentences (EN 3054 → 3748, RU 3097 → 3880) is
+  carried into §3; the release expectation moved to versionCode 12 / versionName 3.5.0.

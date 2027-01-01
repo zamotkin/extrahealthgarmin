@@ -1,5 +1,145 @@
 # Extra Health Garmin — Release Notes
 
+## Version 3.5.0 — Recovery Metrics Back Into Health Connect, In-App Updates
+
+### Overview
+
+Two new capabilities. The **reverse export** brings the nightly recovery and
+physiology metrics Garmin Connect keeps to itself — heart-rate variability,
+blood oxygen, respiration, VO2 max and skin temperature — into Health
+Connect, so the apps that read Health Connect can see them; it is opt-in,
+off until you turn a metric on, and writes without duplicates. The **in-app
+updater** lets the APK published on GitHub Releases keep itself current: it
+checks for a new release, verifies the APK against the digest GitHub
+publishes and installs it by itself once you have allowed it to install
+apps. The toolchain moved with seven dependency updates (Gradle 9.9.4,
+AGP 9.5.3, KSP 2.3.16, Compose plugin 2.5.0, coroutines 1.11.0,
+mockito-core 5.25.0); the unit suite grew from 886 to 1263 tests at the time
+of writing and stays green.
+
+### What changed
+
+- **Recovery metrics from Garmin Connect into Health Connect (opt-in)**:
+  Garmin Connect shares steps, pulse, sleep, weight and workouts with Health
+  Connect by itself but keeps five metrics to itself. Under Settings →
+  Health Connect, one switch per metric under a master switch turns on the
+  export of the night's HRV (average RMSSD), blood oxygen and respiration
+  (nightly sleep averages), VO2 max (the running and the cycling estimate)
+  and skin temperature (the night's deviation from your baseline — no
+  absolute value is invented). Nothing is read or written until you turn a
+  metric on, and turning one on asks for exactly its own Health Connect
+  write permission. The first pass backfills the last 30 days; every record
+  carries an id built from the metric and the date, so a repeated pass, an
+  overlap re-read or a backfill never creates a second record. Each metric
+  keeps its own anchor, so a failure of one never holds back another;
+  range reads come in 28-day chunks, the sleep-derived metrics share one
+  request per night with a one-second pause, and a rate-limit answer ends
+  the pass without retrying. Records are attributed to your Garmin watch,
+  and the app's own weigh-in, blood-pressure and hydration syncs never read
+  back what the export (or Garmin Connect itself) wrote into Health
+  Connect. Home shows one line about the export only while it is on;
+  Settings → About → Diagnostics shows per metric how many records were
+  written, the last success and the last error. Skin temperature needs
+  Android 14 or newer and a watch that measures it; on older versions it
+  shows as unavailable and nothing else is written in its place
+- **In-app updates from GitHub Releases**: on every app open and in every
+  background sync pass — at most one request per 12 hours across both — the
+  app reads the project's latest release from `api.github.com`
+  (unauthenticated: no credentials, nothing about you). A release is offered
+  only when its tag is a strict `vMAJOR.MINOR.PATCH` newer than the running
+  version; drafts and pre-releases can never be, because only the `latest`
+  endpoint is read. The release's single `.apk` asset is downloaded from
+  `github.com` over HTTPS and its SHA-256 must equal the digest GitHub
+  publishes for it — a missing digest or a mismatch deletes the file and
+  reports a failed update without any install attempt; Android's own
+  signature check stays the trust anchor of the install. Before you have
+  allowed the app to install apps, an update is only announced (one line on
+  Home, one notification when notifications are allowed) and your tap opens
+  Android's "allow from this source" screen after a one-sentence
+  explanation, continuing straight into the install on return. Once that
+  permission exists, a found update is downloaded and installed without
+  further input — from the background only, never while the app is in the
+  foreground; on Android 8–11 the system's confirmation always appears,
+  which is expected. Settings → About gains an "App updates" block
+  (automatic-updates switch on by default, "Check now", a status line), and
+  Diagnostics shows the last automatic check and the last error. A failed
+  check, download or install never crashes the app and never fails a sync
+  pass. A Google Play build carries none of it (see the upgrade notes)
+- **Loop prevention**: every existing Health Connect reader — weigh-ins,
+  blood pressure, hydration — now excludes records whose origin is this
+  app's own package as well as Garmin Connect's, so nothing the export
+  writes can be uploaded to Garmin again; the exclusion is pinned by unit
+  tests for all three readers, and a test pins that no forward permission
+  set contains any of the export's write permissions — the export writes
+  only record types no forward pipeline reads
+- **Documentation and the project site**: the README describes both sync
+  directions and the updater; the privacy policy (English and Russian)
+  covers the Garmin reads, the Health Connect writes and the two GitHub
+  endpoints; the in-app Health Connect permission rationale describes the
+  new writes; the Google Play texts and the Play Console declarations gain
+  the reverse export (never the updater — a Play build has none); the
+  knowledge base carries ADR-12 and ADR-13; a showcase site is published at
+  <https://zamotkin.github.io/extrahealthgarmin/> (English and Russian,
+  no analytics or third-party trackers). A guard test,
+  `DocumentationConsistencyTest`, pins the facts that go stale — both
+  directions, the GitHub endpoints, the five write permissions, the
+  toolchain versions — so the documents cannot drift back
+- **Toolchain**: Gradle wrapper 9.9.4, AGP 9.5.3, KSP 2.3.16, Compose plugin
+  2.5.0, kotlinx-coroutines 1.11.0, mockito-core 5.25.0 (seven Dependabot
+  updates merged); the three updates that need compileSdk 37 are not part of
+  this release
+
+**Verification status.** Verified so far: the whole unit suite (1263 tests
+at the time of writing) is green and `./gradlew lintDebug` reports 0
+errors; a build with `-Pehg.selfUpdate=false` was verified for the debug
+variant — it compiles, its APK declares neither install permission and it
+shows no updater (the release variant is verified by the release-candidate
+step). Not verified by unit tests: the updater's Android glue — the install
+session, the status receiver, the notification and the permission dialog —
+has no unit tests and is exercised on the emulator by the release-candidate
+step. Not yet run: the live check of the reverse export against a real
+Garmin account, and the end-to-end self-update run. Both results are
+recorded below before publication.
+
+RELEASE-GATE: LIVE-CHECK — Owner's phone (Android 17, Garmin signed in, Health Connect installed), all five metrics turned on: this line is replaced with the observed outcome before publication — whether records of each metric the watch provides appear under this app in Health Connect, whether Diagnostics shows their status, whether a second pass adds nothing, and whether the app stays crash-free.
+RELEASE-GATE: EMULATOR-E2E — Emulator (API 35), end-to-end self-update: this line is replaced with the observed outcome before publication — whether a release-signed build with a lower version offers the published release, installs it after the one-time permission and reports the new version, and whether the pre-permission path shows the notice and the permission screen.
+
+### Upgrade notes
+
+Installs directly over 3.4.0 (same application id, same signing key); no
+data migrations. The reverse export is off until you turn a metric on, so
+nothing changes for existing users until they do.
+
+New permissions:
+
+- **Five Health Connect write permissions** —
+  `android.permission.health.WRITE_HEART_RATE_VARIABILITY`,
+  `android.permission.health.WRITE_OXYGEN_SATURATION`,
+  `android.permission.health.WRITE_RESPIRATORY_RATE`,
+  `android.permission.health.WRITE_VO2_MAX` and
+  `android.permission.health.WRITE_SKIN_TEMPERATURE`. Each is granted by you
+  when you turn its metric on, and only then; none is asked for at install
+  or by the forward syncs. They exist in every build of 3.5.0, the Google
+  Play build included, and stay inert until you use the export
+- **`android.permission.REQUEST_INSTALL_PACKAGES`** — the "install unknown
+  apps" permission you approve once on Android's own screen when you first
+  tap an update announcement; until then the app only announces updates
+- **`android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION`** — a normal
+  permission granted at install with no prompt; it lets the update session
+  install without a confirmation dialog once the permission above exists
+
+Both install permissions exist only in the APK published on GitHub Releases.
+Every Google Play build is compiled with `-Pehg.selfUpdate=false`, which
+strips them and the updater's status receiver from the APK and turns every
+updater entry point off — Play forbids an app to update itself outside
+Play's mechanism — so a Play build has no updater and is updated by Play.
+
+New network endpoints, GitHub Releases build only: `api.github.com` (the
+release feed, one unauthenticated request at most every 12 hours) and
+`github.com` (the APK download). Neither receives credentials or personal
+data. The reverse export adds no endpoint: it reads Garmin Connect through
+the session you already signed into.
+
 ## Version 3.4.0 — Read Right After Each Measurement, Private Logs, Guided-Only Pairing
 
 ### Overview

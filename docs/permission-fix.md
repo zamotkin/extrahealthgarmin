@@ -1,7 +1,7 @@
 # Permission Fix for Gradle Build on macOS
 
 > **Historical note:** early-project troubleshooting record from the original Gradle 8.x /
-> JDK 17 setup era. The build now runs on AGP 9 / Gradle 9.6.0 / JDK 26 (see
+> JDK 17 setup era. The build now runs on AGP 9 / Gradle 9.9.4 / JDK 25 (see
 > [CLAUDE.md](../CLAUDE.md)); kept as a record only.
 
 ## Problem

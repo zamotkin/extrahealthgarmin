@@ -1,5 +1,10 @@
 # Gradle Version Compatibility Testing
 
+> **Historical note:** compatibility-testing record of October 2026, ending in the dated
+> "Outcome (2026-10-14)" below — the versions it names were current that day and are kept as a
+> record only. The build has moved on since; the current toolchain is in
+> [CLAUDE.md](../CLAUDE.md).
+
 ## Test Results
 
 ### Java 17 Direct Build ✅
