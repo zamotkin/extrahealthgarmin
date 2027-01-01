@@ -1,5 +1,38 @@
 # Extra Health Garmin — Release Notes
 
+## Version 3.3.0 — Automatic Blood-Pressure Sync
+
+### Overview
+
+The release that takes the blood-pressure monitor out of the sync loop: the
+Omron M7 Intelli IT is now read automatically whenever it has something to
+say, and pairing a new monitor walks the full protocol dance by itself. The
+754-test unit suite stays green; the sync engine and Garmin upload paths are
+unchanged.
+
+### What changed
+
+- **Automatic BP reads (no "Read now" needed)**: the monitor self-advertises
+  right after each measurement — the periodic ~3-hourly background pass and a
+  one-time pass on every app open now run the same read+upload pipeline for
+  every BLE source with autosync on. A monitor that is asleep costs one quiet
+  skip; a rejected pairing key never auto-retries (the monitor needs a
+  power-cycle then, and the app says so)
+- **Guided pairing**: adding an Omron source now bonds, confirms the system
+  pairing request and programs the app's key into the monitor before the
+  source is saved — the first read just works, with honest instructions when
+  the monitor is not in transfer mode
+- **Reliable unlock**: the unlock now retries through the Bluetooth
+  encryption window (a fresh connection's first unlock used to fail with a
+  misleading "pairing not completed" message)
+- **Measurements list redesign**: every reading carries an AHA/ACC 2017
+  category dot (green/yellow/amber/red, spoken for accessibility), rows are
+  one quiet line, and the latest blood pressure also shows on the Home
+  screen
+- **Clearer source naming**: "Omron M7 Intelli IT" leads everywhere, the raw
+  BLE identifier is small service text; removing a source also drops the
+  Bluetooth bond so re-adding always starts clean
+
 ## Version 3.2.0 — Google Play Release
 
 ### Overview
