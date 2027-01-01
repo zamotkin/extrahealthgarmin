@@ -36,7 +36,7 @@ import com.zamotkin.extrahealthgarmin.devices.api.SyncMode
 import com.zamotkin.extrahealthgarmin.devices.api.UserAttribution
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSource
 import com.zamotkin.extrahealthgarmin.ui.common.formatDate
-import com.zamotkin.extrahealthgarmin.ui.common.sourceDisplayName
+import com.zamotkin.extrahealthgarmin.ui.common.sourceNameUi
 import com.zamotkin.extrahealthgarmin.ui.kit.components.DestructiveRow
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EhgButton
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EmptyState
@@ -81,12 +81,12 @@ fun SourceDetailScreen(
     var confirmDeleteSlot by rememberSaveable { mutableStateOf(NO_SLOT) }
     var confirmDeleteAll by rememberSaveable { mutableStateOf(false) }
 
-    val title = when {
-        source == null -> stringResource(R.string.source_detail_title)
-        // The shared sources-list naming rule: the device name for BLE
-        // sources, the type's display name for singletons.
-        else -> sourceDisplayName(source.address, source.name, type?.displayNameRes)
+    // The inverted shared naming rule (owner request): the type's human
+    // name is the title, the raw BLE identity the quiet subtitle.
+    val name = source?.let {
+        sourceNameUi(it.address, it.name, type?.displayNameRes)
     }
+    val title = name?.primary ?: stringResource(R.string.source_detail_title)
 
     Column(
         modifier = modifier
@@ -94,7 +94,7 @@ fun SourceDetailScreen(
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
-        BackHeader(title = title, onBack = onBack)
+        BackHeader(title = title, subtitle = name?.secondary, onBack = onBack)
         Spacer(modifier = Modifier.height(16.dp))
         if (source == null) {
             // Removed elsewhere or a stale navigation - honest empty state.

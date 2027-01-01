@@ -73,6 +73,8 @@ class SourcesViewModelTest {
             emptyList<BloodPressureRecordEntity>()
         override suspend fun allForSources(sourceIds: List<String>) =
             emptyList<BloodPressureRecordEntity>()
+        override suspend fun latestOverall(limit: Int) =
+            emptyList<BloodPressureRecordEntity>()
 
         override suspend fun deleteAll() {
             if (failDeletes) throw IllegalStateException("DAO down")

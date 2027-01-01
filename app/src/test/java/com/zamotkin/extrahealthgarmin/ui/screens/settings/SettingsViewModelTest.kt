@@ -17,6 +17,9 @@ import com.zamotkin.extrahealthgarmin.health.HcStatusSnapshot
 import com.zamotkin.extrahealthgarmin.health.HealthPermissions
 import com.zamotkin.extrahealthgarmin.health.HealthSyncFacade
 import com.zamotkin.extrahealthgarmin.health.SyncResult
+import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureDao
+import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureRecordEntity
+import com.zamotkin.extrahealthgarmin.omron.data.OmronBpRepository
 import com.zamotkin.extrahealthgarmin.ui.MainUiState
 import com.zamotkin.extrahealthgarmin.ui.MainViewModel
 import com.zamotkin.extrahealthgarmin.ui.UploadSummary
@@ -164,6 +167,36 @@ class SettingsViewModelTest {
 
     private lateinit var mainViewModel: MainViewModel
 
+    /**
+     * The Home BP block's repository seam (owner request) — never touched
+     * here, so its DAO is an answering-empty stub.
+     */
+    private val bpRepository = OmronBpRepository(
+        object : BloodPressureDao {
+            override suspend fun insertIgnoreAll(
+                records: List<BloodPressureRecordEntity>
+            ): List<Long> = records.map { -1L }
+
+            override suspend fun unsyncedForUser(userSlot: Int) =
+                emptyList<BloodPressureRecordEntity>()
+            override suspend fun unsyncedAll() = emptyList<BloodPressureRecordEntity>()
+            override suspend fun markSynced(timestampEpochSec: Long, userSlot: Int) = Unit
+            override suspend fun latest(userSlot: Int, limit: Int) =
+                emptyList<BloodPressureRecordEntity>()
+            override suspend fun allForUser(userSlot: Int) = emptyList<BloodPressureRecordEntity>()
+            override suspend fun allForSource(sourceId: String, userSlot: Int?) =
+                emptyList<BloodPressureRecordEntity>()
+            override suspend fun unsyncedForSource(sourceId: String, userSlot: Int?) =
+                emptyList<BloodPressureRecordEntity>()
+            override suspend fun allForSources(sourceIds: List<String>) =
+                emptyList<BloodPressureRecordEntity>()
+            override suspend fun latestOverall(limit: Int) =
+                emptyList<BloodPressureRecordEntity>()
+            override suspend fun deleteAll() = Unit
+            override suspend fun deleteForUser(userSlot: Int) = Unit
+        }
+    )
+
     private fun newViewModel(): SettingsViewModel = SettingsViewModel(
         mainViewModel = mainViewModel,
         store = store,
@@ -176,7 +209,7 @@ class SettingsViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        mainViewModel = MainViewModel(buildOrchestrator(), Application(), fakeFacade)
+        mainViewModel = MainViewModel(buildOrchestrator(), Application(), bpRepository, fakeFacade)
     }
 
     @After

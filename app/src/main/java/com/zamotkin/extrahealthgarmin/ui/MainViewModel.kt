@@ -24,6 +24,9 @@ import com.zamotkin.extrahealthgarmin.health.HealthPermissions
 import com.zamotkin.extrahealthgarmin.health.HealthSyncFacade
 import com.zamotkin.extrahealthgarmin.health.HealthSyncWiring
 import com.zamotkin.extrahealthgarmin.health.SyncResult
+import com.zamotkin.extrahealthgarmin.omron.BloodPressureReading
+import com.zamotkin.extrahealthgarmin.omron.data.OmronBpRepository
+import com.zamotkin.extrahealthgarmin.ui.screens.measurements.MeasurementsViewModelFactory
 import java.time.Duration
 
 /**
@@ -84,7 +87,19 @@ data class MainUiState(
      * (render nothing) from "read, none exists" (render the honest
      * empty state). A failed read leaves it `false`.
      */
-    val lastWeighInLoaded: Boolean = false
+    val lastWeighInLoaded: Boolean = false,
+
+    // Latest blood pressure (owner request: the latest reading under the
+    // weigh-in hero when one exists) — a read-only projection of the local
+    // BP Room table, no Health Connect and no sync semantics.
+
+    /**
+     * The newest stored blood-pressure reading for the Home block; `null`
+     * while none exists (also after a DAO failure — the repository answers
+     * empty — so Home simply renders nothing, never a false "empty"
+     * story: the block has no loaded marker by design, absence is silence).
+     */
+    val lastBloodPressure: LatestBpUi? = null
 )
 
 /**
@@ -98,6 +113,37 @@ data class WeighInHeroUi(
     val bmi: Float?,
     val timestampEpochMs: Long
 )
+
+/**
+ * What the Home tab renders of the latest blood-pressure reading (owner
+ * request: "add the latest pressure measurement to Home when one exists"):
+ * the values only, already detached from the omron/data domain record so
+ * the render layer never sees storage types — the blood-pressure
+ * counterpart of [WeighInHeroUi].
+ */
+data class LatestBpUi(
+    val systolic: Int,
+    val diastolic: Int,
+    val pulse: Int,
+    val timestampEpochSec: Long
+)
+
+/**
+ * Projects the repository's latest-overall rows onto the Home state (owner
+ * request, see [LatestBpUi]): the NEWEST row wins regardless of the
+ * caller's ordering, so the projection holds even if a future caller hands
+ * the rows over unsorted. Pure — the pick is unit-testable. Empty input
+ * maps to `null` (Home renders nothing).
+ */
+fun latestBpUi(rows: List<BloodPressureReading>): LatestBpUi? =
+    rows.maxByOrNull { it.timestampEpochSec }?.let { row ->
+        LatestBpUi(
+            systolic = row.systolic,
+            diastolic = row.diastolic,
+            pulse = row.pulse,
+            timestampEpochSec = row.timestampEpochSec,
+        )
+    }
 
 /**
  * Localized template of one upload/sync outcome line — the shared rendering
@@ -137,6 +183,7 @@ fun MainUiState.uploadSummary(): UploadSummary? = when (uploadStatus) {
 class MainViewModel(
     private val garminUploader: GarminUploadOrchestrator,
     application: Application,
+    private val bpRepository: OmronBpRepository,
     private val hcFacade: HealthSyncFacade = HealthSyncWiring.facade(application),
     private val clock: () -> Long = System::currentTimeMillis
 ) : AndroidViewModel(application) {
@@ -146,6 +193,9 @@ class MainViewModel(
 
         /** onResume-triggered syncs run at most once per 5 minutes. */
         const val RESUME_SYNC_THROTTLE_MS: Long = 5 * 60 * 1000
+
+        /** Rows the Home blood-pressure block asks the repository for (one). */
+        const val LATEST_BP_QUERY_LIMIT = 1
 
         /** [MainUiState.hcSyncError] markers (never user-visible text). */
         const val HC_SYNC_ERROR_RETRYABLE = "retryable"
@@ -356,6 +406,10 @@ class MainViewModel(
      * picked up here on Android 13- (on 14+ the process is restarted).
      */
     fun refreshHcStatus() {
+        // The BP block is a local Room read with no Health Connect gate —
+        // it refreshes alongside the HC status on every resume/permission
+        // return, and on its own when Home re-enters composition.
+        refreshLastBloodPressure()
         viewModelScope.launch { refreshHcStatusOnce() }
     }
 
@@ -405,6 +459,21 @@ class MainViewModel(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Last weigh-in read failed", e)
+        }
+    }
+
+    /**
+     * Read-only refresh of the Home blood-pressure block (owner request:
+     * the latest reading under the weigh-in hero): the newest row of the
+     * shared BP Room table across every source — one LIMIT-1 query, cheap
+     * by design, so Home's re-entry and every status refresh can run it.
+     * Never throws (the repository maps DAO failures onto empty, which
+     * maps onto an absent block).
+     */
+    fun refreshLastBloodPressure() {
+        viewModelScope.launch {
+            val latest = latestBpUi(bpRepository.latestOverall(LATEST_BP_QUERY_LIMIT))
+            updateState { it.copy(lastBloodPressure = latest) }
         }
     }
 
@@ -504,8 +573,10 @@ class MainViewModel(
             }
             // A pass may have brought a new weigh-in into Health Connect's
             // matured window — refresh what the hero shows (read-only, never
-            // throws).
+            // throws). The BP block rides along: a read pass elsewhere may
+            // have stored rows since Home last looked.
             refreshLastWeighInOnce()
+            refreshLastBloodPressure()
         }
     }
 
@@ -590,11 +661,21 @@ class MainViewModelFactory(
 ) : ViewModelProvider.Factory {
 
     companion object {
+        private const val TAG = "MainViewModelFactory"
+
         fun createInstance(application: Application): MainViewModel {
             val garminRepository = GarminRepository(application)
+            // The never-throws BP gateway over the process-wide Room database
+            // (MeasurementsViewModelFactory owns the memoized instance — one
+            // SQLite connection must serve every caller).
+            val bpRepository = OmronBpRepository(
+                dao = MeasurementsViewModelFactory.database(application).dao(),
+                onError = { e -> Log.w(TAG, "BP repository failure: ${e.message}") }
+            )
             return MainViewModel(
                 garminUploader = garminRepository,
                 application = application,
+                bpRepository = bpRepository,
                 // One repository instance is shared by the login dialog and
                 // the sync gateway so MFA/token session state stays coherent.
                 hcFacade = HealthSyncWiring.facade(application, garminRepository),

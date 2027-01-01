@@ -5,30 +5,38 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * [sourceDeviceNameOrNull] tests (task
+ * [sourceServiceIdentity] tests (task
  * tefal2garmin-ui-shared-rendering-layer-ucq, epic
- * minimalist-ui-restructure): the pure half of the sources-list naming
- * rule, previously copy-pasted in five screens. BLE names pass through
- * verbatim (unicode, emoji - no trimming or escaping); singletons and blank
- * BLE names return the null marker so the caller resolves the type's
- * display name. The composable half ([sourceDisplayName]) only chains
- * stringResource and stays out of JVM tests.
+ * minimalist-ui-restructure; reworked for the owner-requested inversion:
+ * the type's human name is the title, the raw BLE identity the quiet
+ * service line): the pure half of the two-level naming rule. BLE device
+ * names pass through verbatim (unicode, emoji - no trimming or escaping);
+ * a blank BLE name falls back to the MAC address so a BLE source always
+ * carries some service identity; singleton sources return the null marker
+ * so the caller renders the primary line alone. The composable half
+ * ([sourceNameUi]) only chains stringResource and stays out of JVM tests.
  */
 class SourceDisplayNameTest {
 
     @Test
-    fun `BLE source goes by its device name verbatim`() {
-        assertEquals("Омрон 💪", sourceDeviceNameOrNull("AA:BB:CC:DD:EE:FF", "Омрон 💪"))
+    fun `BLE source keeps its device name verbatim as the service line`() {
+        assertEquals("Омрон 💪", sourceServiceIdentity("AA:BB:CC:DD:EE:FF", "Омрон 💪"))
     }
 
     @Test
-    fun `blank BLE device name yields the fallback marker`() {
-        assertNull(sourceDeviceNameOrNull("AA:BB:CC:DD:EE:FF", " "))
-        assertNull(sourceDeviceNameOrNull("AA:BB:CC:DD:EE:FF", ""))
+    fun `blank BLE device name falls back to the address`() {
+        assertEquals(
+            "AA:BB:CC:DD:EE:FF",
+            sourceServiceIdentity("AA:BB:CC:DD:EE:FF", " ")
+        )
+        assertEquals(
+            "AA:BB:CC:DD:EE:FF",
+            sourceServiceIdentity("AA:BB:CC:DD:EE:FF", "")
+        )
     }
 
     @Test
-    fun `singleton source has no device name`() {
-        assertNull(sourceDeviceNameOrNull(null, "healthconnect"))
+    fun `singleton source has no service line`() {
+        assertNull(sourceServiceIdentity(null, "healthconnect"))
     }
 }

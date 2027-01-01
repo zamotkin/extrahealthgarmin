@@ -177,6 +177,17 @@ class OmronBpRepository(
     }
 
     /**
+     * The newest [limit] readings across every source and user slot, newest
+     * first (owner request: the latest blood-pressure reading on the Home
+     * tab — the cross-source counterpart of the per-slot [latest]). Empty
+     * on DAO failure.
+     */
+    suspend fun latestOverall(limit: Int): List<BloodPressureReading> =
+        runCatching {
+            dao.latestOverall(limit).map { it.toDomain() }
+        }.getOrElse { e -> failed(e) { emptyList() } }
+
+    /**
      * Deletes every stored reading (the settings "delete all" action).
      * True when the delete ran; false on DAO failure.
      */

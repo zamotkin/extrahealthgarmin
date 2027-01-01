@@ -9,6 +9,10 @@ import com.zamotkin.extrahealthgarmin.health.HealthPermissions
 import com.zamotkin.extrahealthgarmin.health.HealthSyncFacade
 import com.zamotkin.extrahealthgarmin.health.SyncResult
 import com.zamotkin.extrahealthgarmin.health.WeighInMeasurement
+import com.zamotkin.extrahealthgarmin.omron.BloodPressureReading
+import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureDao
+import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureRecordEntity
+import com.zamotkin.extrahealthgarmin.omron.data.OmronBpRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -64,6 +68,39 @@ class MainViewModelSyncTest {
     /** Newest weigh-in the fake provider holds (task ui-home-dashboard). */
     private var hcLastWeighIn: WeighInMeasurement? = null
 
+    /**
+     * The Home BP block's local table (owner request: the latest reading
+     * under the weigh-in hero): the rows the in-memory fake DAO answers.
+     */
+    private class FakeBpDao : BloodPressureDao {
+        var rows: List<BloodPressureRecordEntity> = emptyList()
+
+        override suspend fun latestOverall(limit: Int): List<BloodPressureRecordEntity> =
+            rows.sortedByDescending { it.timestampEpochSec }.take(limit)
+
+        override suspend fun insertIgnoreAll(
+            records: List<BloodPressureRecordEntity>
+        ): List<Long> = records.map { -1L }
+
+        override suspend fun unsyncedForUser(userSlot: Int) = emptyList<BloodPressureRecordEntity>()
+        override suspend fun unsyncedAll() = emptyList<BloodPressureRecordEntity>()
+        override suspend fun markSynced(timestampEpochSec: Long, userSlot: Int) = Unit
+        override suspend fun latest(userSlot: Int, limit: Int) =
+            emptyList<BloodPressureRecordEntity>()
+        override suspend fun allForUser(userSlot: Int) = emptyList<BloodPressureRecordEntity>()
+        override suspend fun allForSource(sourceId: String, userSlot: Int?) =
+            emptyList<BloodPressureRecordEntity>()
+        override suspend fun unsyncedForSource(sourceId: String, userSlot: Int?) =
+            emptyList<BloodPressureRecordEntity>()
+        override suspend fun allForSources(sourceIds: List<String>) =
+            emptyList<BloodPressureRecordEntity>()
+        override suspend fun deleteAll() = Unit
+        override suspend fun deleteForUser(userSlot: Int) = Unit
+    }
+
+    private val bpDao = FakeBpDao()
+    private val bpRepository = OmronBpRepository(bpDao)
+
     /** Fake clock — tests advance it to drive the onResume throttle. */
     private var nowMs = 1_000_000L
 
@@ -105,6 +142,7 @@ class MainViewModelSyncTest {
         viewModel = MainViewModel(
             garminUploader = orchestrator,
             application = Application(),
+            bpRepository = bpRepository,
             hcFacade = fakeFacade,
             clock = { nowMs }
         )
@@ -363,7 +401,7 @@ class MainViewModelSyncTest {
             override fun permissionsToRequest() = HealthPermissions.REQUIRED_PERMISSIONS
         }
         val orchestrator = Mockito.mock(GarminUploadOrchestrator::class.java)
-        viewModel = MainViewModel(orchestrator, Application(), crashingFacade, { nowMs })
+        viewModel = MainViewModel(orchestrator, Application(), bpRepository, crashingFacade, { nowMs })
         viewModel.refreshHcStatus()
         pumpUntil { it.hcAvailable == true }
 
@@ -539,7 +577,7 @@ class MainViewModelSyncTest {
             override fun permissionsToRequest() = HealthPermissions.REQUIRED_PERMISSIONS
         }
         val orchestrator = Mockito.mock(GarminUploadOrchestrator::class.java)
-        viewModel = MainViewModel(orchestrator, Application(), flakyFacade, { nowMs })
+        viewModel = MainViewModel(orchestrator, Application(), bpRepository, flakyFacade, { nowMs })
 
         viewModel.refreshHcStatus()
         pumpUntil { it.hcAvailable == true }
@@ -564,5 +602,81 @@ class MainViewModelSyncTest {
         assertEquals(79.5f, hero.weightKg)
         assertEquals(21.5f, hero.percentFat)
         assertEquals(24.4f, hero.bmi)
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Latest blood pressure for the Home block (owner request)          //
+    // ------------------------------------------------------------------ //
+
+    private fun bpRow(
+        timestampEpochSec: Long,
+        systolic: Int,
+        diastolic: Int,
+        pulse: Int
+    ) = BloodPressureRecordEntity(
+        timestampEpochSec = timestampEpochSec,
+        systolic = systolic,
+        diastolic = diastolic,
+        pulse = pulse,
+        mov = false,
+        ihb = false,
+        userSlot = 1
+    )
+
+    @Test
+    fun `refresh surfaces the newest stored blood pressure for the Home block`() {
+        bpDao.rows = listOf(
+            bpRow(timestampEpochSec = 1_000, systolic = 118, diastolic = 76, pulse = 58),
+            bpRow(timestampEpochSec = 9_000, systolic = 128, diastolic = 78, pulse = 60),
+            bpRow(timestampEpochSec = 5_000, systolic = 135, diastolic = 85, pulse = 70),
+        )
+
+        refreshReady()
+
+        val bp = viewModel.uiState.value!!.lastBloodPressure
+        assertNotNull("a stored reading must surface as the Home block", bp)
+        assertEquals("the newest row wins", 9_000L, bp!!.timestampEpochSec)
+        assertEquals(128, bp.systolic)
+        assertEquals(78, bp.diastolic)
+        assertEquals(60, bp.pulse)
+    }
+
+    @Test
+    fun `refresh with no blood pressure readings leaves the Home block absent`() {
+        refreshReady()
+
+        assertNull(
+            "no readings exist — Home stays exactly as today",
+            viewModel.uiState.value!!.lastBloodPressure
+        )
+    }
+
+    @Test
+    fun `syncNow refreshes the blood pressure block after the pass`() {
+        refreshReady()
+
+        // A Read-now elsewhere stores a newer reading after the refresh.
+        bpDao.rows = listOf(bpRow(timestampEpochSec = 7_000, systolic = 122, diastolic = 79, pulse = 61))
+        viewModel.syncNow()
+        pumpUntil { it.lastBloodPressure?.timestampEpochSec == 7_000L }
+
+        assertEquals(122, viewModel.uiState.value!!.lastBloodPressure!!.systolic)
+    }
+
+    @Test
+    fun `latestBpUi picks the newest row regardless of the caller's ordering`() {
+        fun row(timestampEpochSec: Long) = BloodPressureReading(
+            timestampEpochSec = timestampEpochSec,
+            systolic = 120,
+            diastolic = 80,
+            pulse = 60,
+            mov = false,
+            ihb = false,
+            userSlot = 1
+        )
+
+        val unordered = listOf(row(3_000), row(9_000), row(1_000))
+        assertEquals(9_000L, latestBpUi(unordered)!!.timestampEpochSec)
+        assertNull("empty input maps to no block at all", latestBpUi(emptyList()))
     }
 }

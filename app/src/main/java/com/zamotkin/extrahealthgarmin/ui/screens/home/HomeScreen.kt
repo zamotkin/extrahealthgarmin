@@ -30,17 +30,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.zamotkin.extrahealthgarmin.R
 import com.zamotkin.extrahealthgarmin.ui.GarminUploadStatus
+import com.zamotkin.extrahealthgarmin.ui.LatestBpUi
 import com.zamotkin.extrahealthgarmin.ui.MainUiState
 import com.zamotkin.extrahealthgarmin.ui.MainViewModel
 import com.zamotkin.extrahealthgarmin.ui.WeighInHeroUi
+import com.zamotkin.extrahealthgarmin.ui.common.BloodPressureCategory
 import com.zamotkin.extrahealthgarmin.ui.common.StatusTone
 import com.zamotkin.extrahealthgarmin.ui.common.formatDateTime
+import com.zamotkin.extrahealthgarmin.ui.common.formatDateTimeSec
 import com.zamotkin.extrahealthgarmin.ui.common.garminStatusLineUi
 import com.zamotkin.extrahealthgarmin.ui.common.hcStatusLineUi
+import com.zamotkin.extrahealthgarmin.ui.kit.components.CategoryDot
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EhgButton
 import com.zamotkin.extrahealthgarmin.ui.kit.components.HeroMetric
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionHeader
@@ -56,7 +61,10 @@ private const val OUTCOME_LINGER_MS = 9_000L
  * Home tab — the data-first dashboard (epic minimalist-ui-restructure,
  * task ui-home-dashboard): the last weigh-in as a bare hero metric
  * (large tabular weight, quiet body-fat/BMI and timestamp lines, no card),
- * one quiet service-status line where "ok" is nearly invisible and problems
+ * the latest blood-pressure reading as a QUIET second metric under it
+ * (owner request: "add the latest pressure measurement to Home when one
+ * exists" — nothing renders while no reading exists), one quiet
+ * service-status line where "ok" is nearly invisible and problems
  * are loud, a TRANSIENT upload outcome that appears with a sync pass and
  * fades away, and the single primary action "Sync now".
  *
@@ -75,6 +83,11 @@ fun HomeScreen(
     val state by viewModel.uiState.observeAsState()
     val s = state ?: MainUiState()
 
+    // Home re-entering composition re-reads the local BP table (the
+    // Settings-tab refresh pattern): a Read-now on the Measurements tab
+    // must show on Home without waiting for an activity resume.
+    LaunchedEffect(Unit) { viewModel.refreshLastBloodPressure() }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -86,6 +99,11 @@ fun HomeScreen(
         // Generous air before the data — the hero is the screen.
         Spacer(modifier = Modifier.height(40.dp))
         HeroArea(s)
+
+        s.lastBloodPressure?.let { bp ->
+            Spacer(modifier = Modifier.height(24.dp))
+            LatestBloodPressureArea(bp)
+        }
 
         Spacer(modifier = Modifier.height(32.dp))
         HorizontalDivider(modifier = Modifier.fillMaxWidth())
@@ -146,6 +164,64 @@ private fun heroSecondaryLine(hero: WeighInHeroUi): String? {
         hero.bmi?.let { add(stringResource(R.string.home_hero_bmi, formatDecimal(it))) }
     }
     return parts.takeIf { it.isNotEmpty() }?.joinToString(separator = " · ")
+}
+
+/**
+ * The latest blood-pressure reading as a quiet second metric under the
+ * weigh-in hero (owner request: "add the latest pressure measurement to
+ * Home when one exists"): the reading's AHA/ACC 2017 category as the
+ * shared [CategoryDot] of the Measurements rows, tabular sys/dia with the
+ * mmHg unit and the pulse on the value baseline (the hero's value/unit
+ * pairing in miniature — never unit-less), and a quiet timestamp line.
+ * Deliberately smaller than the hero: the weigh-in stays the screen's
+ * primary metric.
+ */
+@Composable
+private fun LatestBloodPressureArea(bp: LatestBpUi) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CategoryDot(
+                category = BloodPressureCategory.classify(bp.systolic, bp.diastolic)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.measurement_bp_value, bp.systolic, bp.diastolic),
+                style = MaterialTheme.typography.titleLarge.merge(
+                    TextStyle(fontFeatureSettings = "tnum")
+                ),
+                modifier = Modifier.alignByBaseline(),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = stringResource(R.string.measurement_bp_unit),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.alignByBaseline(),
+            )
+            // A zero pulse is absent, never a value to render (the
+            // Measurements hero's rule).
+            if (bp.pulse > 0) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.measurement_reading_pulse, bp.pulse),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.alignByBaseline(),
+                )
+            }
+        }
+        formatDateTimeSec(bp.timestampEpochSec)?.let { timestamp ->
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = timestamp,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 /**

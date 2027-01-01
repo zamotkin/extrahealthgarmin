@@ -183,6 +183,9 @@ class SourceReadUseCaseTest {
 
         override suspend fun deleteForUser(userSlot: Int) =
             error("not exercised by SourceReadUseCaseTest")
+
+        override suspend fun latestOverall(limit: Int): List<BloodPressureRecordEntity> =
+            error("not exercised by SourceReadUseCaseTest")
     }
 
     /**

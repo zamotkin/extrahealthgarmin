@@ -114,6 +114,20 @@ interface BloodPressureDao {
     )
     suspend fun allForSources(sourceIds: List<String>): List<BloodPressureRecordEntity>
 
+    /**
+     * The newest stored records across EVERY source and user slot, newest
+     * first, at most [limit] rows (owner request: the latest blood-pressure
+     * reading on the Home tab) — the cross-source "latest overall" the
+     * per-source [latest] cannot answer. No per-source slot filtering
+     * here: Home renders the app owner's quiet one-line summary, while the
+     * Measurements page stays the epic-R4-filtered view.
+     */
+    @Query(
+        "SELECT * FROM blood_pressure_records " +
+            "ORDER BY timestampEpochSec DESC LIMIT :limit"
+    )
+    suspend fun latestOverall(limit: Int): List<BloodPressureRecordEntity>
+
     /** Deletes every stored record (the settings "delete all readings" action). */
     @Query("DELETE FROM blood_pressure_records")
     suspend fun deleteAll()

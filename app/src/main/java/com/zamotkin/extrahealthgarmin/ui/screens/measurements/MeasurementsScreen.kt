@@ -1,8 +1,6 @@
 package com.zamotkin.extrahealthgarmin.ui.screens.measurements
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,12 +8,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -25,12 +21,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.zamotkin.extrahealthgarmin.R
@@ -38,13 +31,13 @@ import com.zamotkin.extrahealthgarmin.ui.common.BloodPressureCategory
 import com.zamotkin.extrahealthgarmin.ui.common.formatDateFromEpochDay
 import com.zamotkin.extrahealthgarmin.ui.common.formatDateTimeSec
 import com.zamotkin.extrahealthgarmin.ui.common.formatTimeSec
-import com.zamotkin.extrahealthgarmin.ui.common.sourceDisplayName
+import com.zamotkin.extrahealthgarmin.ui.common.sourceNameUi
+import com.zamotkin.extrahealthgarmin.ui.kit.components.CategoryDot
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EhgButton
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EmptyState
 import com.zamotkin.extrahealthgarmin.ui.kit.components.HeroMetric
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionCard
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionHeader
-import com.zamotkin.extrahealthgarmin.ui.kit.theme.LocalEhgBpCategoryColors
 
 /**
  * The Measurements page (task tefal2garmin-app-redesign-v3-xlg.6, epic R6):
@@ -151,22 +144,33 @@ fun MeasurementsScreen(
 /**
  * One connected source, slimmed to a typography-first daily-reading card
  * (task ui-measurements-slim, epic minimalist-ui-restructure): at most
- * three persistent elements - the source name, the source's LAST blood
- * pressure as a hero (headline role with tabular figures; the reading
- * time and a pulse fragment fold into the hero's secondary line), and the
- * single primary action "Read now" with its transient status line. The
- * autosync toggle moved to the source detail; a source without readings
- * shows the honest "never read" line instead of a hero.
+ * three persistent elements - the source's two-level name (the type's
+ * human name over the quiet BLE identity, owner request), the source's
+ * LAST blood pressure as a hero (headline role with tabular figures; the
+ * reading time and a pulse fragment fold into the hero's secondary line),
+ * and the single primary action "Read now" with its transient status
+ * line. The autosync toggle moved to the source detail; a source without
+ * readings shows the honest "never read" line instead of a hero.
  */
 @Composable
 private fun SourceCard(card: SourceCardState, viewModel: MeasurementsViewModel) {
     val source = card.source
     val type = viewModel.typeOf(source.sourceTypeId)
+    // The inverted shared naming rule (owner request): the type's human
+    // name is the title, the raw BLE identity the quiet service line.
+    val name = sourceNameUi(source.address, source.name, type?.displayNameRes)
     SectionCard(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = sourceDisplayName(source.address, source.name, type?.displayNameRes),
+            text = name.primary,
             style = MaterialTheme.typography.titleMedium,
         )
+        name.secondary?.let { secondary ->
+            Text(
+                text = secondary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         card.lastReading?.let { hero ->
             SourceHero(hero)
         } ?: Text(
@@ -278,16 +282,18 @@ private fun StatusLine(status: ReadNowState) {
 /**
  * One compact reading line (owner request, folded into the category-dot
  * work): the reading's AHA/ACC 2017 category as a leading [CategoryDot],
- * ONE primary line - unit-less sys/dia (the hero and the source cards
- * carry mmHg; a list of dozens of rows does not) plus the pulse when
- * present - and the time right-aligned on that same line in quiet
- * secondary styling. The per-row source attribution and Garmin sync-state
- * chip are gone by owner decision: the source cards above name the
- * sources, and sync state stays in the data (uploads are unchanged) -
- * this is a presentation change only. MOV/IHB badges keep their place at
- * the right edge: compact TEXT labels, never color alone (WCAG 1.4.1;
- * they render only when true but stay compiled-in and semantically
- * labeled).
+ * the TIME as a quiet label right after it - adjacent to the values it
+ * belongs to, moved off the row's right edge by owner request ("time on
+ * the right is too far away, the association is unclear") - then ONE
+ * primary line: unit-less sys/dia (the hero and the source cards carry
+ * mmHg; a list of dozens of rows does not) plus the pulse when present,
+ * filling the row so the MOV/IHB badges keep their place at the right
+ * edge. The per-row source attribution and Garmin sync-state chip are
+ * gone by owner decision: the source cards above name the sources, and
+ * sync state stays in the data (uploads are unchanged) - this is a
+ * presentation change only. MOV/IHB badges stay compact TEXT labels,
+ * never color alone (WCAG 1.4.1; they render only when true but stay
+ * compiled-in and semantically labeled).
  */
 @Composable
 private fun ReadingRow(entry: MeasurementsEntry.Reading) {
@@ -298,6 +304,12 @@ private fun ReadingRow(entry: MeasurementsEntry.Reading) {
     ) {
         CategoryDot(
             category = BloodPressureCategory.classify(reading.systolic, reading.diastolic)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = formatTimeSec(reading.timestampEpochSec),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(modifier = Modifier.width(8.dp))
         val values = stringResource(
@@ -324,43 +336,6 @@ private fun ReadingRow(entry: MeasurementsEntry.Reading) {
             ReadingBadge(R.string.measurement_badge_ihb)
             Spacer(modifier = Modifier.width(4.dp))
         }
-        Text(
-            text = formatTimeSec(reading.timestampEpochSec),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-/**
- * The reading's AHA/ACC 2017 category as a small quiet circle (owner
- * request): 10 dp of the theme's fixed category palette (light and dark
- * variants side by side in EhgTheme), vertically centered against the
- * reading's values. Color never carries the meaning alone (WCAG 1.4.1) -
- * the dot names the category through its content description, as the row's
- * badges do for MOV/IHB.
- */
-@Composable
-private fun CategoryDot(category: BloodPressureCategory, modifier: Modifier = Modifier) {
-    val description = stringResource(category.labelRes)
-    Box(
-        modifier = modifier
-            .size(CATEGORY_DOT_SIZE)
-            .background(category.dotColor(), CircleShape)
-            .semantics { contentDescription = description }
-    )
-}
-
-/** The category's dot color - the fixed semantic palette, never wallpaper tones. */
-@Composable
-private fun BloodPressureCategory.dotColor(): Color {
-    val colors = LocalEhgBpCategoryColors.current
-    return when (this) {
-        BloodPressureCategory.NORMAL -> colors.normal
-        BloodPressureCategory.ELEVATED -> colors.elevated
-        BloodPressureCategory.STAGE_1 -> colors.stage1
-        BloodPressureCategory.STAGE_2 -> colors.stage2
-        BloodPressureCategory.CRISIS -> colors.crisis
     }
 }
 
@@ -413,6 +388,3 @@ private const val CONTENT_TYPE_SOURCE_CARD = "source-card"
 private const val CONTENT_TYPE_DAY_HEADER = "day-header"
 private const val CONTENT_TYPE_READING_ROW = "reading-row"
 private const val CONTENT_TYPE_SHOW_MORE = "show-more"
-
-/** Diameter of the reading row's AHA/ACC 2017 category dot (owner request). */
-private val CATEGORY_DOT_SIZE = 10.dp

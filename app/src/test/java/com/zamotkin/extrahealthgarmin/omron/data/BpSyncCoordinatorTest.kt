@@ -93,6 +93,10 @@ class BpSyncCoordinatorTest {
         override suspend fun allForSources(sourceIds: List<String>): List<BloodPressureRecordEntity> =
             emptyList()
 
+        // Same for the cross-source latest query (the Home tab's BP block).
+        override suspend fun latestOverall(limit: Int): List<BloodPressureRecordEntity> =
+            emptyList()
+
         override suspend fun unsyncedForUser(userSlot: Int): List<BloodPressureRecordEntity> {
             failure?.let { throw it }
             return rows

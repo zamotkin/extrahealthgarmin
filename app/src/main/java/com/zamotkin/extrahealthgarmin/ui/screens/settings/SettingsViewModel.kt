@@ -60,8 +60,9 @@ data class ConnectionsGroupState(
 
 /**
  * One source's read anchor for the About diagnostics — enough to name the
- * source on screen (the type's display name for singleton sources, the
- * device name otherwise, the same rule as the sources list).
+ * source on screen through the shared two-level naming rule (the type's
+ * human display name as the title, the raw BLE identity as the quiet
+ * service line, the same inverted rule as the sources list).
  */
 data class SourceReadAnchor(
     val sourceTypeId: String,

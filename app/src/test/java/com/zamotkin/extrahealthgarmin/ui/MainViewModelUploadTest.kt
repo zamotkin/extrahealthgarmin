@@ -7,6 +7,9 @@ import com.zamotkin.extrahealthgarmin.data.GarminUploadOrchestrator
 import com.zamotkin.extrahealthgarmin.data.LoginStatus
 import com.zamotkin.extrahealthgarmin.data.UploadOutcome
 import com.zamotkin.extrahealthgarmin.garmin.GarminWeighInRecord
+import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureDao
+import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureRecordEntity
+import com.zamotkin.extrahealthgarmin.omron.data.OmronBpRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -52,6 +55,36 @@ class MainViewModelUploadTest {
 
     private lateinit var viewModel: MainViewModel
 
+    /**
+     * The Home BP block's repository seam (owner request) — never touched
+     * by the upload tests, so its DAO is an answering-empty stub.
+     */
+    private val bpRepository = OmronBpRepository(
+        object : BloodPressureDao {
+            override suspend fun insertIgnoreAll(
+                records: List<BloodPressureRecordEntity>
+            ): List<Long> = records.map { -1L }
+
+            override suspend fun unsyncedForUser(userSlot: Int) =
+                emptyList<BloodPressureRecordEntity>()
+            override suspend fun unsyncedAll() = emptyList<BloodPressureRecordEntity>()
+            override suspend fun markSynced(timestampEpochSec: Long, userSlot: Int) = Unit
+            override suspend fun latest(userSlot: Int, limit: Int) =
+                emptyList<BloodPressureRecordEntity>()
+            override suspend fun allForUser(userSlot: Int) = emptyList<BloodPressureRecordEntity>()
+            override suspend fun allForSource(sourceId: String, userSlot: Int?) =
+                emptyList<BloodPressureRecordEntity>()
+            override suspend fun unsyncedForSource(sourceId: String, userSlot: Int?) =
+                emptyList<BloodPressureRecordEntity>()
+            override suspend fun allForSources(sourceIds: List<String>) =
+                emptyList<BloodPressureRecordEntity>()
+            override suspend fun latestOverall(limit: Int) =
+                emptyList<BloodPressureRecordEntity>()
+            override suspend fun deleteAll() = Unit
+            override suspend fun deleteForUser(userSlot: Int) = Unit
+        }
+    )
+
     // Orchestrator mock state: what each method returns next
     private var loginStatus: LoginStatus = LoginStatus.Success
     private var uploadOutcome: UploadOutcome = UploadOutcome.NotNeeded
@@ -75,7 +108,7 @@ class MainViewModelUploadTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        viewModel = MainViewModel(buildOrchestrator(), Application())
+        viewModel = MainViewModel(buildOrchestrator(), Application(), bpRepository)
     }
 
     /** The recording orchestrator mock — also the call log under assertion. */
@@ -426,7 +459,7 @@ class MainViewModelUploadTest {
         )
 
         storedToken = true
-        val connectedViewModel = MainViewModel(buildOrchestrator(), Application())
+        val connectedViewModel = MainViewModel(buildOrchestrator(), Application(), bpRepository)
         assertTrue(
             "stored token -> connected status instead of the button",
             connectedViewModel.uiState.value!!.garminConnected
@@ -510,6 +543,10 @@ class MainViewModelUploadTest {
             // weigh-in - data for the hero metric, never an action; the R7
             // no-actions rule still holds.
             "lastWeighIn", "lastWeighInLoaded",
+            // The same read-only shape for the latest blood-pressure
+            // reading (owner request: the quiet second metric under the
+            // weigh-in hero) - data, never an action.
+            "lastBloodPressure",
         )
         val names = MainUiState::class.java.declaredFields
             .filterNot { it.isSynthetic || it.name.startsWith("$") }

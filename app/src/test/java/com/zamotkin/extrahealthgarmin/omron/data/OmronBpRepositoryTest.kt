@@ -139,6 +139,13 @@ class OmronBpRepositoryTest {
                 .filter { it.sourceId in sourceIds }
                 .sortedByDescending { it.timestampEpochSec }
         }
+
+        override suspend fun latestOverall(limit: Int): List<BloodPressureRecordEntity> {
+            failure?.let { throw it }
+            return rows
+                .sortedByDescending { it.timestampEpochSec }
+                .take(limit)
+        }
     }
 
     // ------------------------------------------------------------------ //
@@ -494,6 +501,40 @@ class OmronBpRepositoryTest {
             emptyList<OmronBpRepository.StoredBpReading>(),
             repository.allForSources(listOf("source-a"))
         )
+        assertEquals(1, errors.size)
+    }
+
+    // ------------------------------------------------------------------ //
+    //  latestOverall (the Home tab's blood-pressure block)                //
+    // ------------------------------------------------------------------ //
+
+    /**
+     * The cross-source "latest overall" (owner request: the latest
+     * blood-pressure reading on the Home tab): newest first across every
+     * source and user slot, capped at the requested count.
+     */
+    @Test
+    fun `latestOverall returns the newest rows across every source and slot`() = runTest {
+        repository.storeReadings(
+            listOf(reading(1_000), reading(5_000)),
+            sourceId = "source-a"
+        )
+        repository.storeReadings(listOf(reading(3_000, userSlot = 2)), sourceId = "source-b")
+        repository.storeReadings(listOf(reading(4_000)), sourceId = "source-c")
+
+        val newest = repository.latestOverall(limit = 2)
+
+        assertEquals(listOf(5_000L, 4_000L), newest.map { it.timestampEpochSec })
+        assertEquals(120, newest[0].systolic)
+    }
+
+    /** Same never-throws contract as every other query. */
+    @Test
+    fun `latestOverall dao failure answers empty and reports onError`() = runTest {
+        repository.storeReadings(listOf(reading(1_000)), sourceId = "source-a")
+        dao.failure = IllegalStateException("disk I/O error")
+
+        assertEquals(emptyList<BloodPressureReading>(), repository.latestOverall(limit = 1))
         assertEquals(1, errors.size)
     }
 

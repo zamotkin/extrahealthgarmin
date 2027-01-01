@@ -47,7 +47,7 @@ import com.zamotkin.extrahealthgarmin.ui.common.formatDateTime
 import com.zamotkin.extrahealthgarmin.ui.common.formatDateTimeSec
 import com.zamotkin.extrahealthgarmin.ui.common.garminStatusLineUi
 import com.zamotkin.extrahealthgarmin.ui.common.hcStatusLineUi
-import com.zamotkin.extrahealthgarmin.ui.common.sourceDisplayName
+import com.zamotkin.extrahealthgarmin.ui.common.sourceNameUi
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EhgButton
 import com.zamotkin.extrahealthgarmin.ui.kit.components.InfoNote
 import com.zamotkin.extrahealthgarmin.ui.kit.components.LabeledValue
@@ -240,7 +240,11 @@ private fun ConnectionsGroup(
     )
 }
 
-/** One connected source, named by the shared sources-list rule ([sourceDisplayName]). */
+/**
+ * One connected source, named by the inverted shared naming rule (owner
+ * request: the type's human name is the row's title, the raw BLE identity
+ * the quiet service line under it — [sourceNameUi]).
+ */
 @Composable
 private fun SourceRow(
     viewModel: SettingsViewModel,
@@ -248,9 +252,10 @@ private fun SourceRow(
     onClick: () -> Unit,
 ) {
     val type = viewModel.typeOf(source.sourceTypeId)
+    val name = sourceNameUi(source.address, source.name, type?.displayNameRes)
     StatusRow(
-        label = sourceDisplayName(source.address, source.name, type?.displayNameRes),
-        value = type?.let { stringResource(it.displayNameRes) },
+        label = name.primary,
+        value = name.secondary,
         onClick = onClick,
     )
 }
@@ -516,23 +521,35 @@ private fun AboutGroup(viewModel: SettingsViewModel, about: AboutGroupState?) {
             )
             state.readAnchors.forEach { anchor ->
                 Spacer(modifier = Modifier.height(12.dp))
+                val name = anchorName(viewModel, anchor)
                 LabeledValue(
                     label = stringResource(
                         R.string.settings_diag_last_read,
-                        anchorDisplayName(viewModel, anchor),
+                        name.primary,
                     ),
                     value = formatDateTimeSec(anchor.anchorEpochSec)
                         ?: stringResource(R.string.hc_never_synced),
                 )
+                name.secondary?.let { secondary ->
+                    Text(
+                        text = secondary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
 }
 
-/** The anchor row's source name — the shared sources-list rule ([sourceDisplayName]). */
+/**
+ * The anchor row's source name — the same inverted shared naming rule as
+ * the Connections rows ([sourceNameUi]): the type's human name in the
+ * label, the raw BLE identity as the quiet line under it.
+ */
 @Composable
-private fun anchorDisplayName(viewModel: SettingsViewModel, anchor: SourceReadAnchor): String =
-    sourceDisplayName(
+private fun anchorName(viewModel: SettingsViewModel, anchor: SourceReadAnchor) =
+    sourceNameUi(
         anchor.address,
         anchor.name,
         viewModel.typeOf(anchor.sourceTypeId)?.displayNameRes,

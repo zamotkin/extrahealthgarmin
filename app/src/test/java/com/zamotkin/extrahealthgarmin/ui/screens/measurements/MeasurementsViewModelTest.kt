@@ -132,6 +132,7 @@ class MeasurementsViewModelTest {
             emptyList<BloodPressureRecordEntity>()
         override suspend fun unsyncedForSource(sourceId: String, userSlot: Int?) =
             emptyList<BloodPressureRecordEntity>()
+        override suspend fun latestOverall(limit: Int) = emptyList<BloodPressureRecordEntity>()
         override suspend fun deleteAll() = Unit
         override suspend fun deleteForUser(userSlot: Int) = Unit
     }
