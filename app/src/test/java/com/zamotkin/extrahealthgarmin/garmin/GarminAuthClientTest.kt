@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import org.json.JSONException
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -482,6 +483,43 @@ class GarminAuthClientTest {
         }
     }
 
+    /**
+     * The refresh counterpart (RS-4 review): a JSONException's message can
+     * quote the response - which here holds the NEW tokens - and a logged
+     * stack trace would print them. The type and the message stay; the cause
+     * goes. The check runs over the whole cause chain: the coroutine
+     * boundary's stack-trace recovery hands over a COPY of the error with the
+     * original as its cause, so `e.cause` alone is not the whole story (the
+     * precedent is `malformed_json_response_raises_connection_error`).
+     */
+    @Test
+    fun `malformed_refresh_response_error_carries_no_cause`() = runBlocking {
+        val expiring = GarminTokens(fakeJwt(System.currentTimeMillis() / 1000 + 600), "rt-old", CLIENT_ID_2025Q2)
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"access_token":"SENTINEL-ACCESS-TOKEN","refresh_token":"SENTINEL-REFRESH-TOKEN"""")
+        )
+
+        try {
+            client.apiGet(expiring, WELLNESS_PATH)
+            fail("expected GarminConnectionError")
+        } catch (e: GarminConnectionError) {
+            assertTrue("message must say the JSON is malformed: ${e.message}",
+                e.message!!.contains("malformed"))
+            val chain = generateSequence<Throwable>(e) { it.cause }.toList()
+            assertTrue(
+                "no JSONException may ride along the cause chain: $chain",
+                chain.none { it is JSONException }
+            )
+            assertTrue(
+                "every link must be the same value-free error: $chain",
+                chain.all { it is GarminConnectionError && it.message == e.message }
+            )
+        }
+        assertEquals("the refresh is never retried", 1, server.requestCount)
+    }
+
     // ------------------------------------------------------------------ //
     //  Task .6 additions (audit gaps + wire-contract pins)                //
     // ------------------------------------------------------------------ //
@@ -681,6 +719,9 @@ class GarminAuthClientTest {
 
     companion object {
         private const val CLIENT_ID_2025Q2 = "GARMIN_CONNECT_MOBILE_ANDROID_DI_2025Q2"
+
+        /** A real wellness path of the reverse export. */
+        private const val WELLNESS_PATH = "/hrv-service/hrv/daily/2026-01-01/2026-01-28"
         private const val LOGIN_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) " +
             "AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
     }

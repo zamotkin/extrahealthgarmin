@@ -459,9 +459,11 @@ class GarminAuthClient(
                     diClientId = extractJwtStringClaim(accessToken, "client_id") ?: tokens.diClientId
                 )
             } catch (e: JSONException) {
-                throw GarminConnectionError(
-                    "DI token refresh: malformed JSON response (HTTP ${call.code})", e
-                )
+                // The JSON error is NOT kept as the cause: its message can
+                // quote the response, and the refresh response carries the
+                // new tokens - a logged stack trace would print them (RS-4
+                // review). The type and the message stay.
+                throw GarminConnectionError("DI token refresh: malformed JSON response (HTTP ${call.code})")
             }
         }
 
