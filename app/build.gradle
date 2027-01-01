@@ -95,6 +95,16 @@ android {
     // defaults to compileOptions.targetCompatibility above.
 }
 
+// The log-privacy guard (NoSensitiveDataInLogsTest) reads these source roots
+// as text at test time — invisible to Gradle's normal test inputs, so a
+// change under src/release/java alone would leave testDebugUnitTest
+// UP-TO-DATE. Declare them so a change there re-runs the suite.
+tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+    inputs.dir('src/main/java')
+    inputs.dir('src/debug/java')
+    inputs.dir('src/release/java')
+}
+
 dependencies {
     implementation "androidx.core:core-ktx:1.9.0"
     implementation 'androidx.appcompat:appcompat:1.6.1'

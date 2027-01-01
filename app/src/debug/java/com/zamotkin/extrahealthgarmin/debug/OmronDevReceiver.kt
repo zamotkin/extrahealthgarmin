@@ -78,20 +78,21 @@ class OmronDevReceiver : BroadcastReceiver() {
                 val device = adapter.getRemoteDevice(address)
                 // One state change is all the tool needs - the receiver
                 // unregisters itself so no receiver leaks per invocation.
-                app.registerReceiver(
-                    object : BroadcastReceiver() {
-                        override fun onReceive(ctx: Context, i: Intent) {
-                            val state = i.getIntExtra(android.bluetooth.BluetoothDevice.EXTRA_BOND_STATE, -1)
-                            val prev = i.getIntExtra(android.bluetooth.BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, -1)
-                            Log.i(TAG, "BOND state: $prev -> $state (12=BONDED)")
-                            try {
-                                ctx.unregisterReceiver(this)
-                            } catch (_: IllegalArgumentException) {
-                                // Already unregistered (a duplicate broadcast was
-                                // still queued) - the first event was logged.
-                            }
+                val bondReceiver = object : BroadcastReceiver() {
+                    override fun onReceive(ctx: Context, i: Intent) {
+                        val state = i.getIntExtra(android.bluetooth.BluetoothDevice.EXTRA_BOND_STATE, -1)
+                        val prev = i.getIntExtra(android.bluetooth.BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, -1)
+                        Log.i(TAG, "BOND state: $prev -> $state (12=BONDED)")
+                        try {
+                            ctx.unregisterReceiver(this)
+                        } catch (_: IllegalArgumentException) {
+                            // Already unregistered (a duplicate broadcast was
+                            // still queued) - the first event was logged.
                         }
-                    },
+                    }
+                }
+                app.registerReceiver(
+                    bondReceiver,
                     IntentFilter(android.bluetooth.BluetoothDevice.ACTION_BOND_STATE_CHANGED),
                 )
                 // Lint cannot see the runtime check above, so the two
@@ -100,6 +101,15 @@ class OmronDevReceiver : BroadcastReceiver() {
                 val started = try {
                     device.createBond()
                 } catch (e: SecurityException) {
+                    // createBond() never started a bond, so no state change
+                    // will arrive to unregister the receiver - unregister it
+                    // here or this path would leak one per invocation.
+                    try {
+                        app.unregisterReceiver(bondReceiver)
+                    } catch (_: IllegalArgumentException) {
+                        // A queued state-change broadcast already unregistered
+                        // it - nothing left to clean up.
+                    }
                     Log.w(TAG, "BOND failed: SecurityException from createBond - permission revoked mid-run")
                     return@runAsync
                 }

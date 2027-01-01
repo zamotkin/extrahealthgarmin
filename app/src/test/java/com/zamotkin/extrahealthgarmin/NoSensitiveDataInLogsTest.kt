@@ -44,6 +44,11 @@ import java.nio.file.Files
  *
  * ### What this guard does not catch
  *
+ *  - whole-object interpolation through one member hop (`${it.source}` -
+ *    a member access passes the bare-name rule);
+ *  - whole sensitive objects or collections in `+`-concatenated operands
+ *    (`"n " + readings` - the concat rule checks addresses and
+ *    measurement fields only);
  *  - values passed through a locally renamed variable without a member
  *    path (`val v = r.systolic; "$v"`);
  *  - messages assembled with `buildString`/`append`;
@@ -407,6 +412,21 @@ class NoSensitiveDataInLogsTest {
     }
 
     @Test
+    fun scannerSplitsPlainDollarTemplateAtTheIdentifier() {
+        // Kotlin's simple template ends at the identifier: `up $source.name`
+        // prints the whole `source` object's toString() followed by the
+        // literal text `.name` - so the expression is `source`, and the
+        // `.name` tail is literal text captured for the address and
+        // measurement-field rules.
+        val src = kt("""Log.i(TAG, "up §source.name done §count.name")""")
+        val analysis = KotlinSourceScanner.analyze("t.kt", src)
+        assertEquals(
+            listOf("source", ".name", "count", ".name"),
+            analysis.logCalls.single().interpolations.map { it.expression }
+        )
+    }
+
+    @Test
     fun scannerSkipsComments() {
         val src = kt(
             """
@@ -510,6 +530,29 @@ class NoSensitiveDataInLogsTest {
         ).forEach { src ->
             assertTrue("the bare-name rule must not flag: $src", reasonsFor(src).isEmpty())
         }
+    }
+
+    @Test
+    fun logCallRuleFlagsPlainDollarWholeObjectButNotBracedMemberAccess() {
+        fun reasonsFor(logCallSource: String) =
+            KotlinSourceScanner.analyze("t.kt", kt(logCallSource)).logCalls
+                .flatMap { logCallViolationReasons(it) }
+        // `$source.name` ends the template at the identifier - the whole
+        // `source` object's toString() is printed - while `${source.name}`
+        // prints only the field and `$count.name` interpolates an
+        // unrelated identifier:
+        assertTrue(
+            "the plain-\$ rule must flag: Log.i(TAG, \"up \$source.name\")",
+            reasonsFor("""Log.i(TAG, "up §source.name")""").isNotEmpty()
+        )
+        assertTrue(
+            "the braced member access must stay allowed",
+            reasonsFor("""Log.i(TAG, "up §{source.name}")""").isEmpty()
+        )
+        assertTrue(
+            "an unrelated plain-\$ identifier with a literal tail must stay allowed",
+            reasonsFor("""Log.i(TAG, "up §count.name")""").isEmpty()
+        )
     }
 
     @Test
@@ -712,10 +755,26 @@ internal object KotlinSourceScanner {
                         ctx.addLast(Ctx.Interp(1, i + 2)); consumed = 2
                     }
                     source[i] == '$' && i + 1 < n && isIdentifierStart(source[i + 1]) -> {
+                        // Kotlin's simple template ends at the identifier:
+                        // `$source.name` interpolates `source` and then prints
+                        // the literal text `.name` - i.e. the whole object's
+                        // toString() plus that tail. The expression is
+                        // therefore the identifier alone; a following
+                        // `.member` chain is captured as its own interpolation
+                        // entry so the address and measurement-field rules
+                        // still see the literal text.
                         var end = i + 2
-                        while (end < n && isIdentifierPart(source[end])) end++
+                        while (end < n && isIdentifierChar(source[end])) end++
                         scanned.interpolations.add(i to source.substring(i + 1, end))
-                        consumed = end - i
+                        var tail = end
+                        while (tail < n && source[tail] == '.' && tail + 1 < n && isIdentifierChar(source[tail + 1])) {
+                            tail++
+                            while (tail < n && isIdentifierChar(source[tail])) tail++
+                        }
+                        if (tail > end) {
+                            scanned.interpolations.add(end to source.substring(end, tail))
+                        }
+                        consumed = tail - i
                     }
                 }
                 else -> when {
@@ -799,6 +858,13 @@ internal object KotlinSourceScanner {
     }
 
     private fun isIdentifierStart(c: Char) = c == '_' || c in 'a'..'z' || c in 'A'..'Z'
+
+    /**
+     * Identifier characters WITHOUT the dot: what a plain-`$` simple
+     * template may interpolate. (`.` stays in [isIdentifierPart] only for
+     * the `Log.i` call-name token accumulation.)
+     */
+    private fun isIdentifierChar(c: Char) = isIdentifierStart(c) || c in '0'..'9'
 
     private fun isIdentifierPart(c: Char) = isIdentifierStart(c) || c in '0'..'9' || c == '.'
 
