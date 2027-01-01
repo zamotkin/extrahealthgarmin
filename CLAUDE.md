@@ -78,8 +78,10 @@ Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
   is cached so BMI survives). `SyncEngine` runs one pass: fetch → cache height → aggregate → dedup
   (against `SyncState.processedRecordIds`) → upload, mapping onto `SyncResult`
   (Idle/Uploaded/PartialUploaded/Retryable/LoginRequired). `SyncWorker` is the WorkManager ~3-hourly
-  periodic pass over the same engine (network-constrained, exponential backoff; only Retryable asks
-  WorkManager to retry). `SyncAlerts` turns background problems the user must fix (Garmin
+  periodic pass over the same engine plus the BP/hydration phases and the BLE autosync phase
+  (`BleBpBackgroundSync`, network-constrained, exponential backoff; only Retryable asks
+  WorkManager to retry), and runs one extra one-time pass per app open (`enqueueAppOpenSync`).
+  `SyncAlerts` turns background problems the user must fix (Garmin
   sign-in gone, Health Connect access revoked, records rejected, a day of failures, Android's
   unused-app pause, battery optimization) into once-per-episode notifications. `BloodPressureSync`
   (optional READ_BLOOD_PRESSURE, own changes token + `blood-pressure-sync.json`) uploads Health Connect
@@ -148,11 +150,15 @@ database in `omron/data/`.
    attempt; token refresh is automatic thereafter. Sign-out (Settings → Garmin Connect) clears
    only the tokens — a concurrently finishing upload pass cannot resurrect the session.
 4. Blood pressure: Settings → Connections lists the connected sources inline (each row opens its
-   detail — sync mode, user slot, autosync, "Stored readings" deletes, remove) and "Add source"
-   runs the guided flow (scan → pair → save, or the Health Connect grant). The Measurements tab
+   detail — sync mode, user slot, autosync, "Stored readings" deletes, remove — dropping the row
+   also removes the OS bond) and "Add source" runs the guided flow (scan → pair — connect, SMP
+   consent, key programming — → save, or the Health Connect grant). The Measurements tab
    reads each source via `SourceReadUseCase.read` ("Read now") and, when that source's autosync is
-   on, uploads its slot right after a successful read (`BpSyncCoordinator`). There is no
-   background BP work.
+   on, uploads its slot right after a successful read (`BpSyncCoordinator`). Background BP
+   (epic `tefal2garmin-rgu`): the periodic `SyncWorker` pass and a one-time app-open pass run the
+   same read+upload pipeline for every BLE source with autosync on (`BleBpBackgroundSync`); the
+   monitor self-advertises right after a measurement, `Timeout`/`Disconnected` are silent, and a
+   background `KeyRejected` is terminal (sticky device state until power-cycle).
 5. Failed records are never journaled — they stay retriable and ride with the next sync pass;
    a failed BP read advances no anchor.
 
