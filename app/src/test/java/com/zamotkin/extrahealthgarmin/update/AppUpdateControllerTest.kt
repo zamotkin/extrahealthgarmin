@@ -67,7 +67,8 @@ class AppUpdateControllerTest {
 
     private fun controller(
         io: CoroutineDispatcher,
-        onAnnounced: suspend (AppRelease) -> Unit = { announced += it }
+        onAnnounced: suspend (AppRelease) -> Unit = { announced += it },
+        afterCommit: () -> Unit = {}
     ) = AppUpdateController(
         checker = AppUpdateChecker(GitHubReleaseFeed(http)) { runningVersion },
         downloader = ApkDownloader(http),
@@ -78,7 +79,8 @@ class AppUpdateControllerTest {
         clock = { now },
         ioDispatcher = io,
         onAnnounced = onAnnounced,
-        currentVersionName = { runningVersion }
+        currentVersionName = { runningVersion },
+        afterCommit = afterCommit
     )
 
     private fun feedReply(tag: String) =
@@ -769,6 +771,28 @@ class AppUpdateControllerTest {
 
         assertEquals("unknown session: nothing to compare against", UpdateState.Idle, controller.state.value)
         assertEquals(1, installer.abandons)
+    }
+
+    @Test
+    fun `a_terminal_status_applied_between_the_drain_and_the_publish_is_not_overwritten`() = runTest {
+        store.pending = UpdateTestSupport.release()
+        environment.canInstall = true
+        lateinit var controller: AppUpdateController
+        controller = controller(
+            io = io(),
+            afterCommit = {
+                // The receiver read `committing == false` and applies a terminal status
+                // right after the coroutine's drain found nothing.
+                controller.onInstallResult(InstallOutcome.Failed("STATUS_FAILURE_STORAGE"), sessionId = 1)
+            }
+        )
+
+        controller.userTappedUpdate()
+
+        assertEquals(UpdateState.Failed("STATUS_FAILURE_STORAGE"), controller.state.value)
+        assertEquals(emptyList<String>(), filesOnDisk())
+        assertEquals(1, installer.abandons)
+        assertEquals("v3.5.0", store.pending?.tag)
     }
 
     @Test

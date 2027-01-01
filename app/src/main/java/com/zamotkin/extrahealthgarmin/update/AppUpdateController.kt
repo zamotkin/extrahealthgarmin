@@ -51,7 +51,9 @@ class AppUpdateController(
     /** Called after an automatic check leaves a release the app cannot install by itself (no permission, or app in the foreground). */
     private val onAnnounced: suspend (AppRelease) -> Unit = {},
     /** The running version name (`BuildConfig.VERSION_NAME` in production); blank when unknown, which never drops a pending release. */
-    private val currentVersionName: () -> String = { "" }
+    private val currentVersionName: () -> String = { "" },
+    /** Runs once a commit is settled - the request published, the parked statuses drained. A seam for tests that deliver a status exactly then. */
+    private val afterCommit: () -> Unit = {}
 ) {
 
     private val mutex = Mutex()
@@ -267,7 +269,9 @@ class AppUpdateController(
     /**
      * Hands the verified file to the installer. A status that arrived
      * during the call is drained right after it and wins over
-     * `Installing`; a session that fails right away deletes the file.
+     * `Installing`, which is published while the commit still counts as in
+     * flight for that reason; a session that fails right away deletes the
+     * file.
      */
     private suspend fun install(download: ApkDownloader.DownloadResult.Verified) {
         Log.i(TAG, "APK verified: ${download.bytes} bytes")
@@ -281,29 +285,36 @@ class AppUpdateController(
             throw e
         }
         if (request is InstallRequest.Submitted) sessionCommitted = true
-        committing = false
-        if (drainParkedStatuses()) return // the system already reported on the session: that verdict stands
         when (request) {
-            InstallRequest.Submitted -> publish(UpdateState.Installing)
+            InstallRequest.Submitted -> {
+                // Published while the commit still counts as in flight: the receiver
+                // applies a status on its own only once it sees `committing` cleared,
+                // which is after this - so no verdict of the system is overwritten.
+                publish(UpdateState.Installing)
+                committing = false
+                drainParkedStatuses()
+            }
             is InstallRequest.Failed -> {
+                committing = false
+                drainParkedStatuses() // a late report of an earlier session goes first
                 withContext(ioDispatcher) { download.file.delete() }
                 Log.w(TAG, "Install session failed: ${request.reason}")
                 publish(UpdateState.Failed(request.reason))
             }
         }
+        afterCommit()
     }
 
     /**
-     * Applies every parked status in arrival order; true when one of them
-     * was applied. `poll` hands each status to exactly one caller, so the
-     * receiver and the committing coroutine can race here without applying
-     * anything twice or losing anything.
+     * Applies every parked status in arrival order. `poll` hands each
+     * status to exactly one caller, so the receiver and the committing
+     * coroutine can race here without applying anything twice or losing
+     * anything.
      */
-    private fun drainParkedStatuses(): Boolean {
-        var applied = false
+    private fun drainParkedStatuses() {
         while (true) {
-            val status = parkedStatuses.poll() ?: return applied
-            if (applyInstallStatus(status)) applied = true
+            val status = parkedStatuses.poll() ?: return
+            applyInstallStatus(status)
         }
     }
 
