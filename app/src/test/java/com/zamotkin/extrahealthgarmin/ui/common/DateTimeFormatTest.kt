@@ -1,5 +1,6 @@
 package com.zamotkin.extrahealthgarmin.ui.common
 
+import com.zamotkin.extrahealthgarmin.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotEquals
@@ -84,5 +85,56 @@ class DateTimeFormatTest {
     fun `seconds render a short time`() {
         // 1970-01-02T01:01:01Z -> the "1:01" time part.
         assertTrue(formatTimeSec(90_061L, Locale.US).contains("1:01"))
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Relative time (task tefal2garmin-reverse-export-l9k.5)             //
+    // ------------------------------------------------------------------ //
+
+    private val minute = 60_000L
+    private val hour = 3_600_000L
+    private val day = 86_400_000L
+
+    /** Catches an off-by-one at every unit boundary, or a "0 min ago" for a stamp seconds old. */
+    @Test
+    fun `minutes_hours_days_boundaries`() {
+        val now = 1_700_000_000_000L
+        assertEquals(R.string.reverse_time_just_now to 0L, timeAgoRes(now, now))
+        assertEquals(R.string.reverse_time_just_now to 0L, timeAgoRes(now - 59_999L, now))
+        assertEquals(R.string.reverse_time_minutes to 1L, timeAgoRes(now - minute, now))
+        assertEquals(R.string.reverse_time_minutes to 59L, timeAgoRes(now - (hour - 1L), now))
+        assertEquals(R.string.reverse_time_hours to 1L, timeAgoRes(now - hour, now))
+        assertEquals(R.string.reverse_time_hours to 23L, timeAgoRes(now - (day - 1L), now))
+        assertEquals(R.string.reverse_time_days to 1L, timeAgoRes(now - day, now))
+        assertEquals(R.string.reverse_time_days to 400L, timeAgoRes(now - 400L * day, now))
+    }
+
+    /** Catches a clock-skewed future stamp rendering as "-1 min ago": the caller shows "just now" instead. */
+    @Test
+    fun `future_timestamp_by_a_second_is_not_negative`() {
+        val now = 1_700_000_000_000L
+        assertNull(timeAgoRes(now + 1_000L, now))
+        assertNull(timeAgoRes(now + 1L, now))
+    }
+
+    /**
+     * Catches a calendar-aware "yesterday" that would make a stamp ten
+     * minutes before midnight read differently after it, or a zone-aware
+     * computation drifting across the DST jump: the helper is pure elapsed
+     * millis, so the answer is the same in every zone.
+     */
+    @Test
+    fun `midnight_and_dst_boundaries_do_not_change_the_elapsed_time`() {
+        // 2027-03-28 00:55Z -> 01:05Z: ten minutes before midnight UTC on
+        // the clock, and across Berlin's 02:00 -> 03:00 jump on that date.
+        val before = java.time.Instant.parse("2027-03-28T00:55:00Z").toEpochMilli()
+        val after = java.time.Instant.parse("2027-03-28T01:05:00Z").toEpochMilli()
+        val expected = R.string.reverse_time_minutes to 10L
+
+        assertEquals(expected, timeAgoRes(before, after))
+        TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"))
+        assertEquals(expected, timeAgoRes(before, after))
+        TimeZone.setDefault(TimeZone.getTimeZone("Pacific/Kiritimati"))
+        assertEquals("the day line moves the calendar date, not the elapsed time", expected, timeAgoRes(before, after))
     }
 }

@@ -20,7 +20,7 @@
         <item>30 days</item>
     </string-array>
     <string name="hc_privacy_policy_title">Data and privacy</string>
-    <string name="hc_privacy_policy_body">This app reads your weight, body fat, bone mass, lean body mass, body water, basal metabolic rate and height from Health Connect on this device, and \u2014 if you enable those sources \u2014 blood pressure (from Health Connect or directly from your Bluetooth monitor) and hydration. It combines measurements taken at the same time into one weigh-in and uploads them to your Garmin Connect account. It checks for new data roughly every 3 hours in the background and once each time you open the app; a Bluetooth monitor with “Upload to Garmin automatically” turned on is read during those checks without any tap, while it is awake. On Android 12 or newer you can also turn on “Read right after each measurement” for such a monitor: Android itself notices when the monitor wakes up and then wakes the app, which reads and uploads the readings as the background pass does \u2014 with no notification and without the app scanning by itself.\n\nThe app only reads data \u2014 it never adds, changes or deletes anything in Health Connect.\n\nNothing is sent anywhere except Garmin Connect. All data stays on this device: for weigh-ins only bookkeeping is stored — record identifiers and the latest height for BMI (so the same weigh-in is never uploaded twice), while blood-pressure readings are kept in the local app database, excluded from cloud backup; the Garmin login tokens are stored encrypted.\n\nSign out in Settings, delete stored readings there, or uninstall the app to remove local data (clearing the app’s data in Android Settings works too). Full privacy policy: https://zamotkin.github.io/extrahealthgarmin/privacy-policy</string>
+    <string name="hc_privacy_policy_body">This app reads your weight, body fat, bone mass, lean body mass, body water, basal metabolic rate and height from Health Connect on this device, and \u2014 if you enable those sources \u2014 blood pressure (from Health Connect or directly from your Bluetooth monitor) and hydration. It combines measurements taken at the same time into one weigh-in and uploads them to your Garmin Connect account. It checks for new data roughly every 3 hours in the background and once each time you open the app; a Bluetooth monitor with “Upload to Garmin automatically” turned on is read during those checks without any tap, while it is awake. On Android 12 or newer you can also turn on “Read right after each measurement” for such a monitor: Android itself notices when the monitor wakes up and then wakes the app, which reads and uploads the readings as the background pass does \u2014 with no notification and without the app scanning by itself.\n\nThe app never changes or deletes anything in Health Connect. It only adds data there if you turn on “From Garmin to Health Connect” and pick its measurements: then the app reads your nightly heart rate variability, respiration, blood oxygen and skin temperature and your daily VO2 max from your Garmin Connect account and writes them into Health Connect on this device, during the same checks.\n\nNothing is sent anywhere except Garmin Connect. All data stays on this device: for weigh-ins only bookkeeping is stored — record identifiers and the latest height for BMI (so the same weigh-in is never uploaded twice), while blood-pressure readings are kept in the local app database, excluded from cloud backup; the Garmin login tokens are stored encrypted. The app checks GitHub for new versions of itself; no personal data is sent with that check.\n\nSign out in Settings, delete stored readings there, or uninstall the app to remove local data (clearing the app’s data in Android Settings works too). Full privacy policy: https://zamotkin.github.io/extrahealthgarmin/privacy-policy</string>
 
     <!-- minimalist-ui: home -->
     <string name="home_hero_weight_unit">kg</string>
@@ -35,6 +35,35 @@
     <string name="reverse_metric_respiration">Respiration</string>
     <string name="reverse_metric_vo2_max">VO2 max</string>
     <string name="reverse_metric_skin_temperature">Skin temperature</string>
+    <!-- Reverse export (task tefal2garmin-reverse-export-l9k.5, epic
+         "Reverse export: Garmin Connect -> Health Connect"): the "From
+         Garmin to Health Connect" block in Settings -> Health Connect (the
+         master switch with its summary, one hint per metric, the backfill
+         button and the last-export lines), the shared relative-time
+         formats, the per-metric Diagnostics rows and Home's one quiet line
+         (loud only while nothing can sync or the last export failed). -->
+    <string name="reverse_block_title">From Garmin to Health Connect</string>
+    <string name="reverse_block_summary">Writes the measurements you turn on below from your Garmin Connect account into Health Connect on this phone.</string>
+    <string name="reverse_hint_unsupported">Not supported by Health Connect on this device</string>
+    <string name="reverse_hint_failed">Last export failed — see Diagnostics under About</string>
+    <string name="reverse_hint_ok">Up to date · %1$s</string>
+    <string name="reverse_not_yet">Not exported yet</string>
+    <string name="reverse_hint_needs_permission">Needs a Health Connect permission</string>
+    <string name="reverse_hint_denied">Permission not granted — turn it on again to allow</string>
+    <string name="reverse_backfill">Backfill from Garmin</string>
+    <string name="reverse_backfill_title">Write into Health Connect from the last…</string>
+    <string name="reverse_last_export">Last export · %1$s</string>
+    <string name="reverse_records_written">Written to Health Connect: %1$d</string>
+    <string name="reverse_time_just_now">just now</string>
+    <string name="reverse_time_minutes">%1$d min ago</string>
+    <string name="reverse_time_hours">%1$d h ago</string>
+    <string name="reverse_time_days">%1$d d ago</string>
+    <string name="reverse_diag_written">Written: %1$d</string>
+    <string name="home_reverse_line">In Health Connect: %1$s · %2$s</string>
+    <string name="home_reverse_line_no_time">In Health Connect: %1$s</string>
+    <string name="home_reverse_no_metrics">Export to Health Connect is on — no measurement selected yet</string>
+    <string name="home_reverse_none_can_sync">Export to Health Connect is on, but nothing can sync — check its permissions in Settings</string>
+    <string name="home_reverse_needs_attention">Export to Health Connect failed last time — see Diagnostics under About in Settings</string>
 
     <!-- Garmin connection + upload -->
     <string name="connect_garmin">Connect Garmin</string>

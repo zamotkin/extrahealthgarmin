@@ -1,5 +1,6 @@
 package com.zamotkin.extrahealthgarmin.ui.common
 
+import com.zamotkin.extrahealthgarmin.R
 import java.text.DateFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -39,3 +40,28 @@ fun formatDateFromEpochDay(epochDay: Long, locale: Locale = Locale.getDefault())
 /** Epoch seconds -> short localized time (the readings list's row times). */
 fun formatTimeSec(timestampEpochSec: Long, locale: Locale = Locale.getDefault()): String =
     DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(timestampEpochSec * 1000L))
+
+/**
+ * Epoch millis -> "how long ago": a string resource and the count to format
+ * it with - "just now" under a minute, then minutes under an hour, hours
+ * under a day and days (task tefal2garmin-reverse-export-l9k.5; the
+ * reverse export's hints and Home line). Pure elapsed time on purpose: no
+ * calendar and no zone, so midnight and the DST jump never change the
+ * answer. `null` for a stamp in the future (a clock that drifted): the
+ * callers show "just now", never a negative count. Not a composable - the
+ * call sites resolve the resource.
+ */
+fun timeAgoRes(epochMs: Long, nowEpochMs: Long): Pair<Int, Long>? {
+    val elapsed = nowEpochMs - epochMs
+    return when {
+        elapsed < 0L -> null
+        elapsed < AGO_MINUTE_MS -> R.string.reverse_time_just_now to 0L
+        elapsed < AGO_HOUR_MS -> R.string.reverse_time_minutes to (elapsed / AGO_MINUTE_MS)
+        elapsed < AGO_DAY_MS -> R.string.reverse_time_hours to (elapsed / AGO_HOUR_MS)
+        else -> R.string.reverse_time_days to (elapsed / AGO_DAY_MS)
+    }
+}
+
+private const val AGO_MINUTE_MS = 60_000L
+private const val AGO_HOUR_MS = 3_600_000L
+private const val AGO_DAY_MS = 86_400_000L
