@@ -79,7 +79,7 @@ One activity, one design system: the whole app is Jetpack Compose with Material 
 
 *Measurements — one card per connected source over one-line readings with their AHA/ACC 2017 category dots.*
 
-*Source detail — everything per-source: sync mode, device user, automatic upload, the read-right-after-each-measurement setting (Android 12+), stored readings, remove (which also drops the Bluetooth bond).*
+*Source detail — everything per-source: sync mode, device user, automatic upload, the read-right-after-each-measurement setting (Android 12+) and stored readings; removing the source also drops the Bluetooth bond.*
 
 The add-source flow, captured on a real phone:
 
