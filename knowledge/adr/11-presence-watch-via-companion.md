@@ -19,7 +19,8 @@ was task w48.1.
 ## Decision
 - **One seam, two shapes.** All CompanionDeviceManager access goes through
   `devices/presence/CompanionPresenceApi` (`SystemCompanionPresenceApi`
-  implements it). API levels are mapped inside one class: 31–32 use the
+  implements it). API levels are mapped inside one class plus two
+  level-locked helper types: 31–32 use the
   String observation APIs and `getAssociations()` (addresses), 33–35 add
   `getMyAssociations()`/`disassociate(int)` (ids), 36+ replace the String
   observation pair with `ObservingDevicePresenceRequest` built from the
@@ -27,7 +28,14 @@ was task w48.1.
   the address — String addresses are case-sensitive below API 33
   (CompanionDeviceManager reference), so our stored copy is matched
   case-insensitively against the system's list and the system's string is
-  handed back.
+  handed back. The level checks read the internal `apiLevel` seam
+  (defaulting to `Build.VERSION.SDK_INT`; task w48.6 forced the no-manager
+  tests past the level gate) through `@ChecksSdkIntAtLeast` predicates,
+  and the API-33/36-only payload types are isolated in
+  `@RequiresApi`-annotated types the guarded branches alone load — the
+  Android-16 observation overloads do not exist in the android-35 runtime,
+  and referencing them from the level-31-loaded class logged
+  "blocked, linking, denied" hidden-API warnings on API 35.
 - **Every framework exception stops at the seam**, mapped onto the sealed
   `PresenceOperationResult` (Success / NotAssociated / Failed - Failed
 carries no text; the framework's messages contain the address).
@@ -62,7 +70,12 @@ carries no text; the framework's messages contain the address).
   `ExtraHealthApplication.onCreate` and from the manifest-declared
   `PresenceWatchRearmReceiver` (BOOT_COMPLETED + MY_PACKAGE_REPLACED,
   `RECEIVE_BOOT_COMPLETED`, unexported — both actions are protected system
-  broadcasts). Removal (`SourcesViewModel.remove`) forgets the watch next
+  broadcasts). The chain runs on `Dispatchers.IO` through an injected
+  dispatcher seam and is serialized by an internal mutex, so `onCreate`
+  returns at once and two quick triggers take turns (task w48.6, fix 4);
+  the receiver holds `goAsync()` and finishes its pending result exactly
+  once when the work reports completion, success or failure alike.
+  Removal (`SourcesViewModel.remove`) forgets the watch next
   to the bond removal; autosync toggles re-sync the observed set.
 - **Manifest additions** (beyond w48.1's): the receiver above, and
   `<uses-feature android:name="android.software.companion_device_setup"

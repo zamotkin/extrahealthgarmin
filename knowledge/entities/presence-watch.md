@@ -22,8 +22,13 @@ AssociationFlow,PresenceWatchRearm,PresenceWatchRearmReceiver}.kt`.
   observation APIs + `getAssociations()`; 33–35 `getMyAssociations()` +
   `disassociate(int)`; 36+ `ObservingDevicePresenceRequest` via
   `setAssociationId`. String calls below 36 pass the system's own address
-  spelling (case-sensitive below 33). Every framework call sits under a
-  `Build.VERSION.SDK_INT` guard.
+  spelling (case-sensitive below 33). Level checks read the internal
+  `apiLevel` seam (defaulting to `Build.VERSION.SDK_INT`, the tests force
+  31/36) through `@ChecksSdkIntAtLeast`-annotated predicates, and the
+  API-33/36-only payload types live in separate `@RequiresApi` types
+  (`Api33AssociationPayload`, `Api36ObservationCalls`) that older levels
+  never load — no API-33/36-only type appears in a signature of the class
+  every level from 31 loads (task w48.6, fix 5).
 - `PresenceWatchController(api)` — `sync(watched): SyncResult` (idempotent
   reconcile; `SyncResult.unobservable` lists source ids that could not be
   observed), `stop(source)`, `forget(source)` (stop + revoke), both
@@ -38,12 +43,17 @@ AssociationFlow,PresenceWatchRearm,PresenceWatchRearmReceiver}.kt`.
   result back. Internal `AssociationSession` is the testable
   `CompanionDeviceManager.Callback` with the exactly-once bookkeeping.
 - `PresenceWatchRearm` — memoized `controller(context)` plus
-  `rearm(context, availability, watched, controller)` (all defaults
-  injectable, never throws): availability gate → watched rows from
+  `rearm(context, availability, watched, controller, dispatcher,
+  onFinished)` (all defaults injectable, never throws): the chain runs on
+  `Dispatchers.IO` (the `workDispatcher` seam), serialized by an internal
+  mutex — availability gate → watched rows from
   `HealthSyncWiring.connectedSourceStore` → `sync`, logging a COUNT of
-  unobservable sources at most.
+  unobservable sources at most — and `onFinished` fires exactly once when
+  it is over, success or failure (task w48.6, fix 4).
 - `PresenceWatchRearmReceiver` — BOOT_COMPLETED / MY_PACKAGE_REPLACED →
-  `rearm`; `handlesAction(action)` is the pinned decision table.
+  `goAsync()` + `rearm(onFinished = finish)`: the pending result is
+  finished exactly once when the work completes; `handlesAction(action)`
+  is the pinned decision table.
 
 **Wiring.** `ExtraHealthApplication.onCreate` calls
 `PresenceWatchRearm.rearm(this)`; the manifest declares the receiver

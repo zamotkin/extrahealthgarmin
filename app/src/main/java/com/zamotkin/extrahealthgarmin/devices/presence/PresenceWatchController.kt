@@ -27,6 +27,13 @@ import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSource
  * already-observed address after a process restart is a harmless no-op
  * framework-side (AOSP: "already being observed. No-op.").
  *
+ * Thread note (task w48.6, fix 4): re-arms call [sync] from a background
+ * dispatcher while the SourcesViewModel hooks call [stop]/[forget] on the
+ * main thread, so every method takes the internal state lock - the two
+ * maps are never mutated concurrently. [sync] stays synchronous (callers
+ * that need its result get it); the re-arm-level serialization lives in
+ * [PresenceWatchRearm]'s mutex.
+ *
  * The shared-address edge: two stored sources may carry one address (the
  * store does not forbid it); it is observed ONCE, and stopping or
  * forgetting one of them leaves the observation (and, for forget, the
@@ -47,6 +54,12 @@ class PresenceWatchController(
     /** [unobservable]: ids of the watched sources that could not be observed. */
     data class SyncResult(val unobservable: List<String>)
 
+    /**
+     * Guards the two maps below: re-arms run sync on a background
+     * dispatcher while stop/forget arrive on the main thread.
+     */
+    private val stateLock = Any()
+
     /** Normalized addresses this controller has asked the system to observe. */
     private val observedAddresses = mutableSetOf<String>()
 
@@ -57,7 +70,7 @@ class PresenceWatchController(
      * Makes the observed set equal to the watched set and reports the
      * sources that could not be observed.
      */
-    fun sync(watched: List<ConnectedSource>): SyncResult {
+    fun sync(watched: List<ConnectedSource>): SyncResult = synchronized(stateLock) {
         // Rebuild the watched map first: the address a source dropped is not
         // known to be still wanted by anyone else.
         watchersByAddress.clear()
@@ -85,7 +98,7 @@ class PresenceWatchController(
                 else -> unobservable += source.id
             }
         }
-        return SyncResult(unobservable)
+        SyncResult(unobservable)
     }
 
     /**
@@ -93,7 +106,7 @@ class PresenceWatchController(
      * still wants the same address (the shared-address edge).
      */
     fun stop(source: ConnectedSource) {
-        forgetInternal(source, revoke = false)
+        synchronized(stateLock) { forgetInternal(source, revoke = false) }
     }
 
     /**
@@ -102,7 +115,7 @@ class PresenceWatchController(
      * would kill that source's watch too).
      */
     fun forget(source: ConnectedSource) {
-        forgetInternal(source, revoke = true)
+        synchronized(stateLock) { forgetInternal(source, revoke = true) }
     }
 
     // ------------------------------------------------------------------ //

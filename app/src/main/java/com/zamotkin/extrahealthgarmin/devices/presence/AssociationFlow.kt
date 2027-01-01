@@ -185,8 +185,12 @@ class AssociationFlow(
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                 builder.setDisplayName(displayName)
             }
-            // The Handler must be real: AOSP's API 31-32 callback proxy
-            // drops every notification when the handler is null.
+            // An explicit main Handler - equivalent to passing null: AOSP's
+            // API 31-33 callback proxy applies Handler.mainIfNull(handler)
+            // before constructing the proxy, so a null would land on the
+            // main looper anyway (task w48.6, fix 1 corrected the earlier
+            // claim that null meant dropped notifications). Kept explicit:
+            // naming the thread beats leaning on the framework's default.
             manager.associate(builder.build(), newSession, Handler(Looper.getMainLooper()))
         } catch (e: Exception) {
             // e.g. the IllegalStateException the API 31-32 service throws

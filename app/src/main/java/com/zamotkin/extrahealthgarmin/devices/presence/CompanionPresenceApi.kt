@@ -87,13 +87,23 @@ private data class ResolvedAssociation(
  * the system itself spells it in its association lists - never our stored
  * copy - after matching the two case-insensitively.
  *
- * Not unit-testable as a whole (the SDK class cannot be faked on the plain
- * JVM): the pure decisions live in the internal [normalize] /
- * [matchesAddress] / [resultOf] companions, and the no-manager path is the
- * JVM-testable behaviour (SystemCompanionPresenceApiTest). Every framework
- * call sits under a Build.VERSION.SDK_INT guard lint can verify; the
- * observation APIs exist from API 31 only, so every method returns its
- * inert answer below that (nothing can be associated there).
+ * Level plumbing (task w48.6): the level checks read the internal
+ * [apiLevel] provider (defaulting to [Build.VERSION.SDK_INT], the seam
+ * style of health/BleBpSyncScheduler) through the [apiAtLeast31] /
+ * [apiAtLeast33] / [apiAtLeast36] predicates - annotated
+ * [androidx.annotation.ChecksSdkIntAtLeast] so every framework call below
+ * them still sits under a guard lint can verify. The no-manager path is
+ * driven on the JVM through that seam at forced levels 31 and 36
+ * (SystemCompanionPresenceApiTest): the stubbed jar leaves SDK_INT at 0,
+ * so without the seam those tests would return at the level gate and never
+ * consult the manager. The API-33-only and API-36-only payload types are
+ * kept out of every field, supertype and method signature of this class
+ * (which every API level from 31 loads) and out of its unguarded code:
+ * [Api33AssociationPayload] and [Api36ObservationCalls] are separate types
+ * the guarded branches alone reference, so nothing below their level ever
+ * links their members (the Android-16 observation overloads do not even
+ * exist in the android-35 runtime - referencing them from here made the
+ * ART linker log "blocked, linking, denied" warnings on API 35).
  */
 class SystemCompanionPresenceApi(
     private val managerProvider: () -> CompanionDeviceManager?,
@@ -106,33 +116,31 @@ class SystemCompanionPresenceApi(
     )
 
     override fun hasAssociation(address: String): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
-        return resolve(address) != null
+        if (!apiAtLeast31()) return false
+        val manager = manager() ?: return false
+        return resolve(address, manager) != null
     }
 
     override fun associationId(address: String): Int? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
-        return resolve(address)?.id
+        if (!apiAtLeast31()) return null
+        val manager = manager() ?: return null
+        return resolve(address, manager)?.id
     }
 
     override fun startObserving(address: String): PresenceOperationResult {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            return PresenceOperationResult.NotAssociated
-        }
+        if (!apiAtLeast31()) return PresenceOperationResult.NotAssociated
         val manager = manager() ?: return PresenceOperationResult.NotAssociated
         val association = resolve(address, manager)
             // The association may have been revoked in system settings while
             // our flag stayed on: report it instead of throwing below.
             ?: return PresenceOperationResult.NotAssociated
         return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            if (apiAtLeast36()) {
                 val id = association.id
                     // Unreachable on 36+ (ids always exist from 33 on), but a
                     // null id must never reach setAssociationId.
                     ?: return PresenceOperationResult.NotAssociated
-                manager.startObservingDevicePresence(
-                    ObservingDevicePresenceRequest.Builder().setAssociationId(id).build()
-                )
+                Api36ObservationCalls.start(manager, id)
             } else {
                 manager.startObservingDevicePresence(association.systemAddress)
             }
@@ -144,19 +152,15 @@ class SystemCompanionPresenceApi(
     }
 
     override fun stopObserving(address: String): PresenceOperationResult {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            return PresenceOperationResult.Success
-        }
+        if (!apiAtLeast31()) return PresenceOperationResult.Success
         val manager = manager() ?: return PresenceOperationResult.Success
         val association = resolve(address, manager)
             // Nothing associated means nothing observed - the desired state.
             ?: return PresenceOperationResult.Success
         return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            if (apiAtLeast36()) {
                 val id = association.id ?: return PresenceOperationResult.Success
-                manager.stopObservingDevicePresence(
-                    ObservingDevicePresenceRequest.Builder().setAssociationId(id).build()
-                )
+                Api36ObservationCalls.stop(manager, id)
             } else {
                 manager.stopObservingDevicePresence(association.systemAddress)
             }
@@ -171,15 +175,13 @@ class SystemCompanionPresenceApi(
     }
 
     override fun revokeAssociation(address: String): PresenceOperationResult {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            return PresenceOperationResult.Success
-        }
+        if (!apiAtLeast31()) return PresenceOperationResult.Success
         val manager = manager() ?: return PresenceOperationResult.Success
         val association = resolve(address, manager)
             // Nothing to revoke - idempotent success.
             ?: return PresenceOperationResult.Success
         return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (apiAtLeast33()) {
                 val id = association.id ?: error("API 33+ resolves ids")
                 manager.disassociate(id)
             } else {
@@ -205,35 +207,25 @@ class SystemCompanionPresenceApi(
 
     private fun resolve(
         address: String,
-        manager: CompanionDeviceManager? = manager(),
-    ): ResolvedAssociation? {
-        if (manager == null) return null
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                manager.getMyAssociations()
-                    .firstOrNull { matchesAddress(it.systemAddressOf(), address) }
-                    ?.let {
-                        ResolvedAssociation(
-                            id = it.getId(),
-                            systemAddress = it.systemAddressOf() ?: normalize(address),
-                        )
-                    }
-            } else {
-                manager.getAssociations()
-                    .firstOrNull { matchesAddress(it, address) }
-                    ?.let { ResolvedAssociation(id = null, systemAddress = it) }
-            }
-        } catch (e: Exception) {
-            logFailure("resolve", e)
-            null
+        manager: CompanionDeviceManager,
+    ): ResolvedAssociation? = try {
+        if (apiAtLeast33()) {
+            manager.getMyAssociations()
+                .firstOrNull { matchesAddress(Api33AssociationPayload.systemAddressOf(it), address) }
+                ?.let {
+                    ResolvedAssociation(
+                        id = it.getId(),
+                        systemAddress = Api33AssociationPayload.systemAddressOf(it)
+                            ?: normalize(address),
+                    )
+                }
+        } else {
+            manager.getAssociations()
+                .firstOrNull { matchesAddress(it, address) }
+                ?.let { ResolvedAssociation(id = null, systemAddress = it) }
         }
-    }
-
-    /** The association's address as the system spells it, if it has one. */
-    @androidx.annotation.RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun AssociationInfo.systemAddressOf(): String? = try {
-        getDeviceMacAddress()?.toString()
     } catch (e: Exception) {
+        logFailure("resolve", e)
         null
     }
 
@@ -245,6 +237,22 @@ class SystemCompanionPresenceApi(
     companion object {
 
         private const val TAG = "SystemCompanionApi"
+
+        /**
+         * The SDK-level seam - the JVM unit tests swap it
+         * (Build.VERSION fields are not settable on the stubbed android.jar);
+         * the seam style of health/BleBpSyncScheduler.apiLevel.
+         */
+        internal var apiLevel: () -> Int = { Build.VERSION.SDK_INT }
+
+        @androidx.annotation.ChecksSdkIntAtLeast(api = Build.VERSION_CODES.S)
+        private fun apiAtLeast31(): Boolean = apiLevel() >= Build.VERSION_CODES.S
+
+        @androidx.annotation.ChecksSdkIntAtLeast(api = Build.VERSION_CODES.TIRAMISU)
+        private fun apiAtLeast33(): Boolean = apiLevel() >= Build.VERSION_CODES.TIRAMISU
+
+        @androidx.annotation.ChecksSdkIntAtLeast(api = Build.VERSION_CODES.BAKLAVA)
+        private fun apiAtLeast36(): Boolean = apiLevel() >= Build.VERSION_CODES.BAKLAVA
 
         /**
          * The comparison form of a BLE address: trimmed and upper-cased -
@@ -263,12 +271,61 @@ class SystemCompanionPresenceApi(
          * stable rejected marker. Never the exception text.
          *
          * RequiresApi because the exception type itself is API 31+; every
-         * production caller runs under the per-method SDK_INT guard.
+         * production caller runs under the per-method API-level guard.
          */
         @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
         internal fun resultOf(e: Exception): PresenceOperationResult = when (e) {
             is DeviceNotAssociatedException -> PresenceOperationResult.NotAssociated
             else -> PresenceOperationResult.Failed
         }
+    }
+}
+
+/**
+ * The API-33-only [AssociationInfo] payload access, isolated in its own
+ * [androidx.annotation.RequiresApi] type (task w48.6, fix 5): the type
+ * appears in NO field, supertype or method signature of
+ * [SystemCompanionPresenceApi] - the class every API level from 31 loads -
+ * only inside this type's method bodies, which nothing below API 33
+ * executes. ([AssociationInfo] does not exist in the android-31 runtime
+ * at all.)
+ */
+@androidx.annotation.RequiresApi(Build.VERSION_CODES.TIRAMISU)
+internal object Api33AssociationPayload {
+
+    /** The association's address as the system spells it, if it has one. */
+    fun systemAddressOf(info: AssociationInfo): String? = try {
+        info.getDeviceMacAddress()?.toString()
+    } catch (e: Exception) {
+        null
+    }
+}
+
+/**
+ * The Android-16 (API 36) observation calls, isolated in their own
+ * [androidx.annotation.RequiresApi] type (task w48.6, fix 5): the
+ * request-shaped observation overloads do not exist below API 36 (the
+ * android-35 runtime has no [ObservingDevicePresenceRequest] at all), and
+ * a reference from [SystemCompanionPresenceApi] - a class every API level
+ * from 31 loads - made the ART linker log
+ * "Accessing hidden method ... startObservingDevicePresence ...
+ * (blocked, linking, denied)" on API 35. Older levels never load this
+ * type: only the apiAtLeast36() branch references it.
+ */
+@androidx.annotation.RequiresApi(Build.VERSION_CODES.BAKLAVA)
+internal object Api36ObservationCalls {
+
+    /** Starts observing through the association-id request (API 36 shape). */
+    fun start(manager: CompanionDeviceManager, associationId: Int) {
+        manager.startObservingDevicePresence(
+            ObservingDevicePresenceRequest.Builder().setAssociationId(associationId).build()
+        )
+    }
+
+    /** Stops observing through the association-id request (API 36 shape). */
+    fun stop(manager: CompanionDeviceManager, associationId: Int) {
+        manager.stopObservingDevicePresence(
+            ObservingDevicePresenceRequest.Builder().setAssociationId(associationId).build()
+        )
     }
 }

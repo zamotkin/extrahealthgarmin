@@ -1,10 +1,12 @@
 package com.zamotkin.extrahealthgarmin.devices.presence
 
 import android.companion.DeviceNotAssociatedException
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /**
@@ -24,9 +26,25 @@ import org.junit.Test
  * the inline mock maker cannot instrument android.jar classes on the
  * current JDK): [DeviceNotAssociatedException] has only a package-private
  * constructor in the SDK stub, so the mapping test builds it reflectively,
- * the same trick MonitorPresenceServiceTest uses for AssociationInfo.
+ * the same trick MonitorPresenceServiceTest uses for AssociationInfo. The
+ * no-manager tests force the API level through the apiLevel seam (task
+ * w48.6, fix 2): the stubbed jar leaves SDK_INT at 0, so without the seam
+ * those tests would return at the level guard and never consult the
+ * manager at all.
  */
 class SystemCompanionPresenceApiTest {
+
+    private lateinit var originalApiLevel: () -> Int
+
+    @Before
+    fun rememberTheProductionApiLevel() {
+        originalApiLevel = SystemCompanionPresenceApi.apiLevel
+    }
+
+    @After
+    fun restoreTheProductionApiLevel() {
+        SystemCompanionPresenceApi.apiLevel = originalApiLevel
+    }
 
     // ------------------------------------------------------------------ //
     //  Address normalisation and matching                                //
@@ -96,14 +114,36 @@ class SystemCompanionPresenceApiTest {
 
     private val api = SystemCompanionPresenceApi(managerProvider = { null })
 
+    /**
+     * Forces the seam to [level] - a level that HAS the observation APIs,
+     * so the call walks past the API-31 gate and into the manager branch
+     * it guards (the mutation "remove the null-manager handling" is what
+     * proves these tests reach it: the call then throws).
+     */
+    private fun forceApiLevel(level: Int) {
+        SystemCompanionPresenceApi.apiLevel = { level }
+    }
+
     @Test
-    fun `without a manager there is no association`() {
+    fun `without a manager there is no association at API 31 or 36`() {
+        forceApiLevel(31)
+        assertFalse(api.hasAssociation("AA:BB:CC:DD:EE:FF"))
+        assertNull(api.associationId("AA:BB:CC:DD:EE:FF"))
+
+        forceApiLevel(36)
         assertFalse(api.hasAssociation("AA:BB:CC:DD:EE:FF"))
         assertNull(api.associationId("AA:BB:CC:DD:EE:FF"))
     }
 
     @Test
-    fun `without a manager start reports NotAssociated`() {
+    fun `without a manager start reports NotAssociated at API 31 or 36`() {
+        forceApiLevel(31)
+        assertEquals(
+            PresenceOperationResult.NotAssociated,
+            api.startObserving("AA:BB:CC:DD:EE:FF"),
+        )
+
+        forceApiLevel(36)
         assertEquals(
             PresenceOperationResult.NotAssociated,
             api.startObserving("AA:BB:CC:DD:EE:FF"),
@@ -111,8 +151,20 @@ class SystemCompanionPresenceApiTest {
     }
 
     @Test
-    fun `without a manager stop and revoke are vacuous successes`() {
+    fun `without a manager stop is a vacuous success at API 31 or 36`() {
+        forceApiLevel(31)
         assertEquals(PresenceOperationResult.Success, api.stopObserving("AA:BB:CC:DD:EE:FF"))
+
+        forceApiLevel(36)
+        assertEquals(PresenceOperationResult.Success, api.stopObserving("AA:BB:CC:DD:EE:FF"))
+    }
+
+    @Test
+    fun `without a manager revoke is a vacuous success at API 31 or 36`() {
+        forceApiLevel(31)
+        assertEquals(PresenceOperationResult.Success, api.revokeAssociation("AA:BB:CC:DD:EE:FF"))
+
+        forceApiLevel(36)
         assertEquals(PresenceOperationResult.Success, api.revokeAssociation("AA:BB:CC:DD:EE:FF"))
     }
 }
