@@ -373,16 +373,20 @@ class AppUpdateController(
 
     /**
      * Runs one trigger under the single lock, so two triggers never
-     * download twice; a cancellation puts the state back to rest before it
-     * propagates, so neither `Checking` nor `Downloading` is left on screen.
-     * A commit that completed just before the cancellation still counts.
+     * download twice; a cancellation repairs a transient state - neither
+     * `Checking` nor `Downloading` is left on screen - but never overwrites
+     * a verdict the system delivered during the cancelled pass (the commit
+     * drains it before the cancellation propagates). A commit that completed
+     * just before the cancellation still counts.
      */
     private suspend fun underLock(trigger: suspend () -> Unit) = mutex.withLock {
         try {
             trigger()
         } catch (e: CancellationException) {
             sessionCommitted = installer.committedSessionId() != null
-            publish(restingState())
+            val current = mutableState.value
+            val transient = current is UpdateState.Checking || current is UpdateState.Downloading
+            if (transient) publish(restingState())
             throw e
         }
     }

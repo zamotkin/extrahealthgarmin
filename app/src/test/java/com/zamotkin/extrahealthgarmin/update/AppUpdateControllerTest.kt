@@ -822,6 +822,28 @@ class AppUpdateControllerTest {
     }
 
     @Test
+    fun `a_failure_drained_after_a_cancelled_commit_is_not_replaced_by_the_notice`() = runTest {
+        val pending = UpdateTestSupport.release()
+        store.pending = pending
+        environment.canInstall = true
+        val controller = controller(io())
+        installer.whileCommitting = { controller.onInstallResult(InstallOutcome.Failed("STATUS_FAILURE_INVALID"), sessionId = 1) }
+        installer.thrown = CancellationException("cancelled")
+
+        try {
+            controller.userTappedUpdate()
+            fail("expected CancellationException")
+        } catch (e: CancellationException) {
+            assertEquals("cancelled", e.message)
+        }
+
+        assertEquals(UpdateState.Failed("STATUS_FAILURE_INVALID"), controller.state.value)
+        assertEquals(emptyList<String>(), filesOnDisk())
+        assertEquals(1, installer.abandons)
+        assertEquals(pending, store.pending)
+    }
+
+    @Test
     fun `a_rate_limited_automatic_check_keeps_a_pending_release_available`() = runTest {
         val pending = UpdateTestSupport.release()
         store.pending = pending
@@ -969,9 +991,10 @@ class AppUpdateControllerTest {
 
     /**
      * Records every call; a committed session gets the next id, which
-     * [committedSessionId] reports back like the real installer does, and
+     * [committedSessionId] reports back like the real installer does,
      * [whileCommitting] runs inside [install] - the way the system reports
-     * a validation failure synchronously during `commit()`.
+     * a validation failure synchronously during `commit()` - and [thrown]
+     * makes the call die that way (a cancellation) after that.
      */
     private class FakeInstaller : UpdateInstaller {
         val installed = mutableListOf<File>()
@@ -980,11 +1003,13 @@ class AppUpdateControllerTest {
         var committedId: Int? = null
             private set
         var whileCommitting: (() -> Unit)? = null
+        var thrown: Exception? = null
         private var nextSessionId = 1
 
         override fun install(apk: File): InstallRequest {
             installed += apk
             whileCommitting?.invoke()
+            thrown?.let { throw it }
             if (reply is InstallRequest.Submitted) committedId = nextSessionId++
             return reply
         }
