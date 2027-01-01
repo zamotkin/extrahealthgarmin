@@ -246,7 +246,7 @@ class MainViewModelReverseTest {
         assertTrue("the pass still reached its end", calls.contains("overview"))
     }
 
-    /** Catches the export's backfill running the weigh-in engine in its place, or dropping the phases that follow it (task ...l9k.5). */
+    /** Catches the export's backfill running the weigh-in engine in its place, dropping the phases that follow it, or leaving a weigh-in outcome on Home (task ...l9k.5). */
     @Test
     fun `reverse_backfill_runs_the_reverse_backfill_in_place_of_the_weigh_in_pass`() {
         refreshReady()
@@ -257,7 +257,7 @@ class MainViewModelReverseTest {
 
         assertEquals(listOf("reverse-backfill:7", "bp", "hydration", "reverse", "overview"), calls)
         val state = viewModel.uiState.value!!
-        assertEquals("no weigh-in ran, so nothing was uploaded", GarminUploadStatus.NOT_NEEDED, state.uploadStatus)
+        assertNull("an export backfill is not a weigh-in upload: Home shows no outcome line for it", state.uploadStatus)
         assertFalse(state.showLoginDialog)
     }
 

@@ -553,10 +553,11 @@ class MainViewModel(
      * engine's slot and reports [SyncResult.Idle] (no weigh-in ran), so the
      * blood-pressure, hydration and reverse phases after it run as usual -
      * the second reverse pass is a cheap no-op over the anchors the
-     * backfill just advanced.
+     * backfill just advanced. It is not a weigh-in upload, so Home shows no
+     * upload outcome for it.
      */
     fun reverseBackfill(window: Duration) {
-        startSync(userInitiated = true) {
+        startSync(userInitiated = true, transientOutcome = false) {
             hcFacade.reverseBackfill(window)
             SyncResult.Idle
         }
@@ -584,6 +585,7 @@ class MainViewModel(
 
     private fun startSync(
         userInitiated: Boolean,
+        transientOutcome: Boolean = true,
         pass: suspend () -> SyncResult = { hcFacade.sync() }
     ) {
         val current = _uiState.value ?: return
@@ -599,7 +601,16 @@ class MainViewModel(
         }
         viewModelScope.launch {
             try {
-                handleSyncResult(pass(), userInitiated)
+                val weighIn = pass()
+                if (transientOutcome) {
+                    handleSyncResult(weighIn, userInitiated)
+                } else {
+                    // Not a weigh-in upload (an export backfill): Home shows
+                    // no "nothing to upload" line for it; a missing Garmin
+                    // session still surfaces as for any manual pass.
+                    updateState { it.copy(uploadStatus = null) }
+                    if (weighIn == SyncResult.LoginRequired) handleSyncResult(weighIn, userInitiated)
+                }
                 syncBloodPressure()
                 syncHydration()
                 syncReverse(userInitiated)

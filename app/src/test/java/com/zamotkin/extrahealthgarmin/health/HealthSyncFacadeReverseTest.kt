@@ -202,6 +202,42 @@ class HealthSyncFacadeReverseTest {
         assertEquals(ReverseMetricAccess(permissionGranted = true, recordAvailable = false), overview.access[ReverseMetric.SKIN_TEMPERATURE])
     }
 
+    /**
+     * Catches an unsupported metric waiting to be switched on before it says
+     * so: while the export is on, every metric is probed, selected or not.
+     */
+    @Test
+    fun `overview_probes_every_metric_while_the_export_is_on`() = runTest {
+        val rig = Rig()
+        rig.store.state = ReverseSyncState(enabled = true, metrics = setOf(ReverseMetric.HRV))
+        rig.sink.unavailable = setOf(ReverseMetric.SKIN_TEMPERATURE)
+
+        val overview = reverseOverviewOf(rig.store.state, rig.sink)
+
+        assertEquals("all five metrics are described", ReverseMetric.entries.toSet(), overview.access.keys)
+        assertEquals(
+            ReverseMetricAccess(permissionGranted = true, recordAvailable = false),
+            overview.access[ReverseMetric.SKIN_TEMPERATURE]
+        )
+        assertEquals("only the selected ones are active or blocked", setOf(ReverseMetric.HRV), overview.activeMetrics + overview.blockedMetrics)
+    }
+
+    /** Catches a device with the export off paying Health Connect calls for nothing. */
+    @Test
+    fun `overview_probes_nothing_while_the_export_is_off`() = runTest {
+        var calls = 0
+        val sink = object : HealthRecordSink {
+            override suspend fun grantedWritePermissions(): Set<String> { calls++; return emptySet() }
+            override suspend fun isMetricAvailable(metric: ReverseMetric): Boolean { calls++; return false }
+            override suspend fun insert(records: List<Record>): Boolean = true
+        }
+
+        val overview = reverseOverviewOf(ReverseSyncState(), sink)
+
+        assertEquals(ReverseOverview(ReverseSyncState()), overview)
+        assertEquals("nothing is probed while the export is off", 0, calls)
+    }
+
     /** Catches a quiet Home line over a metric whose last pass failed — and a loud one over a metric that is blocked or not even selected. */
     @Test
     fun `overview_flags_an_error_on_an_active_metric`() = runTest {
@@ -240,10 +276,8 @@ class HealthSyncFacadeReverseTest {
         assertTrue("no metric can sync", overview.activeMetrics.isEmpty())
         assertEquals("every selected metric is blocked", setOf(ReverseMetric.HRV, ReverseMetric.SPO2), overview.blockedMetrics)
         assertEquals(
-            mapOf(
-                ReverseMetric.HRV to ReverseMetricAccess(false, false),
-                ReverseMetric.SPO2 to ReverseMetricAccess(false, false)
-            ),
+            "every metric is described as blocked, selected or not",
+            ReverseMetric.entries.associateWith { ReverseMetricAccess(false, false) },
             overview.access
         )
         assertFalse("nothing is active, so nothing needs attention", overview.needsAttention)

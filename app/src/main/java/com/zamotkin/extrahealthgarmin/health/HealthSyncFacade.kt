@@ -130,13 +130,16 @@ data class ReverseOverview(
 }
 
 /**
- * The [ReverseOverview] of [state] under [sink]: `access` for every selected
- * metric from the sink's granted write permissions and record support. A
- * sink call that throws counts as `false` (nothing is offered as active on a
- * doubt); [CancellationException] is rethrown. Never throws otherwise.
+ * The [ReverseOverview] of [state] under [sink]: `access` for EVERY metric,
+ * selected or not, from the sink's granted write permissions and record
+ * support — so the interface can show an unsupported metric as unavailable
+ * before the user switches it on. While the export is entirely off nothing
+ * is probed. A sink call that throws counts as `false` (nothing is offered
+ * as active on a doubt); [CancellationException] is rethrown. Never throws
+ * otherwise.
  */
 internal suspend fun reverseOverviewOf(state: ReverseSyncState, sink: HealthRecordSink): ReverseOverview {
-    if (state.metrics.isEmpty()) return ReverseOverview(state)
+    if (!state.enabled && state.metrics.isEmpty()) return ReverseOverview(state)
     val granted = try {
         sink.grantedWritePermissions()
     } catch (e: CancellationException) {
@@ -145,8 +148,8 @@ internal suspend fun reverseOverviewOf(state: ReverseSyncState, sink: HealthReco
         Log.w(TAG, "Reading the reverse export permissions failed: ${e.javaClass.simpleName}")
         emptySet()
     }
-    // In ReverseMetric order, so the map iterates as deterministically as the sets below it.
-    val access = ReverseMetric.entries.filter { it in state.metrics }.associateWith { metric ->
+    // Every metric, in ReverseMetric order, so the map iterates as deterministically as the sets below it.
+    val access = ReverseMetric.entries.associateWith { metric ->
         val recordAvailable = try {
             sink.isMetricAvailable(metric)
         } catch (e: CancellationException) {
