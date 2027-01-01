@@ -91,10 +91,14 @@ class SyncWorkerTest {
     }
 
     /**
-     * Catches a reverse export failure escaping into [SyncWorker.doWork]'s
-     * catch ladder: an exception there would log "sync pass failed", raise a
-     * FAILED alert and answer retry() — a retry the weigh-in result alone
-     * must decide. The phase swallows everything but a cancellation.
+     * Pins that the phase itself never throws: a facade whose pass throws, one
+     * answering a LOGIN_REQUIRED outcome and one answering INACTIVE all leave
+     * [SyncWorker.syncReverseExport] normally, so nothing of the export can
+     * reach [SyncWorker.doWork]'s catch ladder (where it would log "sync pass
+     * failed", raise a FAILED alert and answer retry()). What this test does
+     * NOT pin is the worker's result: no reverse outcome ever reaches
+     * [SyncWorker.mapSyncResult] - the weigh-in result alone decides it, and
+     * that mapping is pinned by its own tests above.
      */
     @Test
     fun `reverse_phase_failure_does_not_fail_or_retry_the_pass`() = runTest {
@@ -103,11 +107,6 @@ class SyncWorkerTest {
             facade { ReverseSyncResult(mapOf(ReverseMetric.HRV to ReverseMetricOutcome(ReverseMetricStatus.LOGIN_REQUIRED)), 1L) }
         )
         SyncWorker.syncReverseExport(facade { ReverseSyncResult.INACTIVE })
-
-        // The decision stays the weigh-in result's alone, whatever the export answered.
-        assertEquals(ListenableWorker.Result.success(), SyncWorker.mapSyncResult(SyncResult.Uploaded(1)))
-        assertEquals(ListenableWorker.Result.success(), SyncWorker.mapSyncResult(SyncResult.LoginRequired))
-        assertEquals(ListenableWorker.Result.retry(), SyncWorker.mapSyncResult(SyncResult.Retryable))
     }
 
     /** Catches a cancellation of the worker being swallowed by the phase (ADR-09). */
