@@ -51,6 +51,8 @@ import com.zamotkin.extrahealthgarmin.ui.kit.components.HeroMetric
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionHeader
 import com.zamotkin.extrahealthgarmin.ui.kit.components.UploadSummaryText
 import com.zamotkin.extrahealthgarmin.ui.uploadSummary
+import com.zamotkin.extrahealthgarmin.update.AppUpdates
+import com.zamotkin.extrahealthgarmin.ui.updates.AppUpdateLine
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -69,7 +71,11 @@ private const val OUTCOME_LINGER_MS = 9_000L
  * fades away, and the single primary action "Sync now".
  *
  * Full statuses and management stay in Settings — Home duplicates none of
- * it. The hero data is the read-only [MainUiState.lastWeighIn] projection
+ * it, with one exception: while an app update waits for the user, one
+ * quiet "Update available" line sits under the status area
+ * ([AppUpdateLine], epic "Self-update from GitHub Releases", R6) and
+ * nothing at all in every other updater state. The hero data is the
+ * read-only [MainUiState.lastWeighIn] projection
  * (MainViewModel/HealthSyncFacade.lastWeighIn); the transient outcome is a
  * pure UI concern — local state plus a [LaunchedEffect] timer, no
  * ViewModel semantics. All logic stays in [MainViewModel]; this file only
@@ -78,6 +84,8 @@ private const val OUTCOME_LINGER_MS = 9_000L
 @Composable
 fun HomeScreen(
     viewModel: MainViewModel,
+    updates: AppUpdates?,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.observeAsState()
@@ -110,6 +118,9 @@ fun HomeScreen(
         Spacer(modifier = Modifier.height(12.dp))
 
         QuietStatusArea(s)
+        // The updater's one line (R6): renders only while a release waits
+        // for the user; the row opens the Settings tab for the rest.
+        updates?.let { AppUpdateLine(updates = it, onOpenSettings = onOpenSettings) }
         TransientOutcome(s)
 
         Spacer(modifier = Modifier.height(20.dp))

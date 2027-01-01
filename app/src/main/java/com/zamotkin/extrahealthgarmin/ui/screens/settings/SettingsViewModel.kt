@@ -15,6 +15,7 @@ import com.zamotkin.extrahealthgarmin.garmin.BpUploadJournal
 import com.zamotkin.extrahealthgarmin.garmin.UploadJournal
 import com.zamotkin.extrahealthgarmin.health.HealthPermissions
 import com.zamotkin.extrahealthgarmin.health.HealthSyncWiring
+import com.zamotkin.extrahealthgarmin.update.UpdateWiring
 import com.zamotkin.extrahealthgarmin.ui.MainUiState
 import com.zamotkin.extrahealthgarmin.ui.MainViewModel
 import com.zamotkin.extrahealthgarmin.ui.UploadSummary
@@ -78,6 +79,10 @@ data class AboutGroupState(
     val bpJournalCount: Int,
     val lastWeighInSyncEpochMs: Long?,
     val readAnchors: List<SourceReadAnchor>,
+    /** When the last automatic app-update check ran; null = never, or no updater in this build (the row shows "never"). */
+    val lastUpdateCheckEpochMs: Long? = null,
+    /** Why the last update pass failed - a constant name or an HTTP code; null = none, or no updater in this build (the row shows "none"). */
+    val lastUpdateError: String? = null,
 )
 
 /**
@@ -94,7 +99,9 @@ data class AboutGroupState(
  *  - Connections read [ConnectedSourceStore] (each row opens its source
  *    detail, where the destructive readings management now lives — task
  *    ui-settings-restructure moved it there);
- *  - About's diagnostics read the dedup journals and the stored anchors.
+ *  - About's diagnostics read the dedup journals, the stored anchors and
+ *    the updater's last automatic check and last failure (epic
+ *    "Self-update from GitHub Releases", R6).
  *
  * The Health Connect cancellation streak is the only state owned here: a
  * permission-screen result that does not grant the foreground set advances
@@ -112,6 +119,9 @@ open class SettingsViewModel(
     private val weighInJournalCount: () -> Int,
     private val bpJournalCount: () -> Int,
     private val appVersion: String,
+    /** The updater's last automatic check and last failure for the About diagnostics; null when never / none, or no updater in this build. */
+    private val lastUpdateCheckEpochMs: () -> Long?,
+    private val lastUpdateError: () -> String?,
 ) : ViewModel() {
 
     private val _garmin = MutableLiveData<GarminGroupState>()
@@ -162,6 +172,8 @@ open class SettingsViewModel(
             readAnchors = sources.map {
                 SourceReadAnchor(it.sourceTypeId, it.name, it.address, it.lastReadAnchor)
             },
+            lastUpdateCheckEpochMs = lastUpdateCheckEpochMs(),
+            lastUpdateError = lastUpdateError(),
         )
     }
 
@@ -281,6 +293,10 @@ class SettingsViewModelFactory(
             mainViewModel: MainViewModel,
         ): SettingsViewModel {
             val filesDir = application.filesDir
+            // Null in a build with the distribution switch off (R8): the
+            // diagnostics rows are hidden with it, their values read as
+            // "never" / "none" in between.
+            val updates = UpdateWiring.updates(application)
             return SettingsViewModel(
                 mainViewModel = mainViewModel,
                 store = HealthSyncWiring.connectedSourceStore(application),
@@ -288,6 +304,8 @@ class SettingsViewModelFactory(
                 weighInJournalCount = { UploadJournal.inFilesDir(filesDir).sentCount() },
                 bpJournalCount = { BpUploadJournal.inFilesDir(filesDir).uploadedCount() },
                 appVersion = BuildConfig.VERSION_NAME,
+                lastUpdateCheckEpochMs = { updates?.lastCheckEpochMs },
+                lastUpdateError = { updates?.lastError },
             )
         }
     }

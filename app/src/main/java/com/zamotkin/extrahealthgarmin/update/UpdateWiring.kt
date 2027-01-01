@@ -16,14 +16,26 @@ import java.io.File
  * second controller would download twice, a second installer could not
  * give up the first one's session. Memoized on first call with the
  * APPLICATION context, never an Activity.
+ *
+ * The distribution switch (R8): [isEnabled] is the `ehg.selfUpdate` Gradle
+ * property as `BuildConfig.GITHUB_SELF_UPDATE`, and [updates] answers null
+ * when it is off - a Google Play build then has no updater entry point in
+ * the interface, the worker phase returns before the updater, and the
+ * manifest carries neither permission nor receiver.
  */
 object UpdateWiring {
 
     private const val UPDATES_DIR_NAME = "app-update"
 
+    /** Whether this build carries the self-update: the `ehg.selfUpdate` switch, on by default. */
+    fun isEnabled(): Boolean = BuildConfig.GITHUB_SELF_UPDATE
+
     /** The downloads directory, `cacheDir/app-update`, created on demand. */
     fun updatesDir(context: Context): File =
         File(context.applicationContext.cacheDir, UPDATES_DIR_NAME).also { it.mkdirs() }
+
+    /** The updater as the interface sees it; null in a build with the distribution switch off (R8). */
+    fun updates(context: Context): AppUpdates? = if (isEnabled()) controller(context) else null
 
     fun controller(context: Context): AppUpdateController =
         controller ?: synchronized(this) {
@@ -50,6 +62,9 @@ object UpdateWiring {
             environment = AndroidUpdateEnvironment(context),
             store = SharedPreferencesUpdateStore(context),
             updatesDir = updatesDir(context),
+            // A release the app cannot install by itself becomes one
+            // notification when notifications are allowed (R6).
+            onAnnounced = { UpdateNotifier(context).announce(it) },
             currentVersionName = { BuildConfig.VERSION_NAME }
         )
     }

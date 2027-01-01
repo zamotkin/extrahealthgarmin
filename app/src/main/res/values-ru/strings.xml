@@ -250,6 +250,13 @@
     <string name="settings_diag_bp_journal">Журнал давления</string>
     <string name="settings_diag_last_weighin_sync">Последняя синхронизация взвешиваний</string>
     <string name="settings_diag_last_read">Последнее чтение · %1$s</string>
+    <!-- Две диагностические строки обновлений (эпик "Self-update from GitHub
+         Releases", требование R6): показываются только в сборке с
+         обновлятором. Строка проверки — последняя АВТОМАТИЧЕСКАЯ проверка:
+         кнопка «Проверить обновления» игнорирует троттлинг и её учёт не
+         трогает. -->
+    <string name="settings_diag_last_update_check">Последняя автоматическая проверка обновлений</string>
+    <string name="settings_diag_update_error">Последняя ошибка обновления</string>
     <!-- Опасные действия с измерениями в карточке «Сохранённые измерения»
          источника (задача ui-settings-restructure перенесла их с верхнего
          уровня настроек; исходно задача xlg.7): семантика удалённого экрана
@@ -278,4 +285,36 @@
     <string name="settings_hc_bp_note_title">Артериальное давление</string>
     <string name="settings_hc_hydration_note_title">Гидратация</string>
     <string name="source_stored_readings_title">Сохранённые измерения</string>
+
+    <!-- Самообновление из GitHub Releases (update/, ui/updates, задача
+         tefal2garmin-self-update-1zq.3, требование R6): блок «Обновления
+         приложения» в «Настройки → О приложении», его строки состояний,
+         одна строка на главной, разовый диалог разрешения и одно
+         уведомление. Название приложения не переводится. -->
+    <string name="update_block_title">Обновления приложения</string>
+    <string name="update_auto_title">Автоматические обновления</string>
+    <string name="update_auto_hint">Приложение само проверяет обновления и устанавливает их в фоне</string>
+    <string name="update_action_check">Проверить обновления</string>
+    <string name="update_action_update">Обновить</string>
+    <string name="update_action_allow">Разрешить</string>
+    <string name="update_action_try_again">Повторить</string>
+    <string name="update_status_idle_automatic">Обновления проверяются автоматически</string>
+    <string name="update_status_idle_manual">Автоматические обновления выключены</string>
+    <string name="update_status_checking">Проверяем обновления…</string>
+    <string name="update_status_available">Доступна версия %1$s</string>
+    <string name="update_status_downloading">Скачиваем обновление…</string>
+    <string name="update_status_needs_permission">Одно разрешение позволит приложению обновляться самому</string>
+    <string name="update_status_installing">Устанавливаем обновление…</string>
+    <string name="update_status_failed">Не удалось обновить</string>
+    <string name="update_status_up_to_date">У вас последняя версия</string>
+    <string name="update_home_line">Доступно обновление · %1$s</string>
+    <string name="update_permission_title">Разрешите обновление приложения</string>
+    <string name="update_permission_text">Чтобы обновляться самому, приложению нужно разрешение Android на установку приложений — на следующем экране его можно выдать.</string>
+    <string name="update_permission_not_now">Не сейчас</string>
+    <string name="update_permission_open_settings">Открыть настройки</string>
+    <string name="update_channel_name">Обновления приложения</string>
+    <string name="update_notification_title">Доступна Extra Health Garmin %1$s</string>
+    <string name="update_notification_text">Нажмите, чтобы установить новую версию.</string>
+    <string name="update_diag_never">Никогда</string>
+    <string name="update_diag_none">Нет</string>
 </resources>

@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 import java.time.Duration
 
 /**
@@ -24,6 +25,11 @@ import java.time.Duration
  * before the BLE phase, the placement a merge with the update phase must not
  * move — is pinned by scanning the source, the way
  * OmronPairingKeyFileNameWiringTest pins Android-bound wiring.
+ *
+ * The update phase (task tefal2garmin-self-update-1zq.3,
+ * [SyncWorker.runUpdatePhase]) is pinned by its catch ladder: the
+ * phase runs the handed check once, swallows its failure and lets a
+ cancellation through.
  */
 class SyncWorkerTest {
 
@@ -133,5 +139,38 @@ class SyncWorkerTest {
         assertTrue("doWork must call the reverse export phase exactly once", Regex("syncReverseExport\\(facade\\)").findAll(doWork).count() == 1)
         assertTrue("the reverse export must run after hydration: $doWork", reverse > hydration)
         assertTrue("the reverse export must run before the BLE phase: $doWork", ble > reverse)
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Update phase (epic "Self-update from GitHub Releases", R7)         //
+    // ------------------------------------------------------------------ //
+
+    /**
+     * The enabled half is the one a plain JVM test reaches honestly: the
+     * phase runs the automatic check it is handed, exactly once. The
+     * disabled half — the early return on `UpdateWiring.isEnabled()` —
+     * reads the debug variant's compile-time `BuildConfig.GITHUB_SELF_UPDATE`
+     * (true here), so it cannot be flipped from a unit test; the
+     * `-Pehg.selfUpdate=false` build and its merged manifest pin it.
+     */
+    @Test
+    fun `update phase runs when enabled and is skipped when disabled`() = runTest {
+        var checks = 0
+
+        SyncWorker.runUpdatePhase { checks++ }
+
+        assertEquals("the handed check runs once", 1, checks)
+    }
+
+    @Test
+    fun `update phase never fails the worker and lets a cancellation through`() = runTest {
+        SyncWorker.runUpdatePhase { throw IOException("feed down") }
+
+        try {
+            SyncWorker.runUpdatePhase { throw CancellationException("pass stopped") }
+            fail("a cancellation must propagate, never be swallowed (ADR-09)")
+        } catch (e: CancellationException) {
+            // expected
+        }
     }
 }

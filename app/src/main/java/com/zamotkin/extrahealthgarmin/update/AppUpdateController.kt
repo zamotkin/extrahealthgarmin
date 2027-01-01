@@ -37,6 +37,10 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * Never throws to the caller; a [CancellationException] propagates (R7),
  * with the state put back to rest first. Logs carry version tags, HTTP
  * codes, byte counts and constant or class names only.
+ *
+ * The interface reaches the controller through [AppUpdates] (R6), which
+ * lists everything but [checkAutomatically] - the background pass's own
+ * trigger - and [onInstallResult] - the status receiver's.
  */
 class AppUpdateController(
     private val checker: AppUpdateChecker,
@@ -54,16 +58,22 @@ class AppUpdateController(
     private val currentVersionName: () -> String = { "" },
     /** Runs once a commit is settled - the request published, the parked statuses drained. A seam for tests that deliver a status exactly then. */
     private val afterCommit: () -> Unit = {}
-) {
+) : AppUpdates {
 
     private val mutex = Mutex()
     private val mutableState = MutableStateFlow(initialState())
 
     /** The current state; starts from the persisted pending release. */
-    val state: StateFlow<UpdateState> = mutableState.asStateFlow()
+    override val state: StateFlow<UpdateState> = mutableState.asStateFlow()
 
     /** The automatic-updates switch (R6); on when never set. */
-    val autoUpdates: Boolean get() = store.autoUpdates
+    override val autoUpdates: Boolean get() = store.autoUpdates
+
+    /** When the last automatic check ran; null when never. Only the automatic check writes it - the button ignores the throttle and leaves its bookkeeping alone. */
+    override val lastCheckEpochMs: Long? get() = store.lastCheckEpochMs
+
+    /** Why the last pass failed - a constant name or an HTTP code (R7); null when none. */
+    override val lastError: String? get() = store.lastError
 
     /**
      * True from the moment a session is committed until a terminal outcome
@@ -123,13 +133,13 @@ class AppUpdateController(
     }
 
     /** The "Check now" button: ignores the throttle, shows every outcome, never installs without a tap. Skipped while a session is committed. */
-    suspend fun checkNow() = underLock {
+    override suspend fun checkNow() = underLock {
         if (sessionCommitted) return@underLock
         checkNowLocked()
     }
 
     /** The notice was tapped: asks for the permission once, then installs. Nothing happens while a session is committed. */
-    suspend fun userTappedUpdate() = underLock {
+    override suspend fun userTappedUpdate() = underLock {
         if (sessionCommitted) return@underLock
         // No release known yet: the tap is a manual check that goes straight on
         // when it finds one (a check that finds nothing leaves no pending release).
@@ -143,7 +153,7 @@ class AppUpdateController(
     }
 
     /** The Android "allow from this source" screen closed: straight on to the install when the permission arrived. */
-    suspend fun onPermissionScreenClosed() = underLock {
+    override suspend fun onPermissionScreenClosed() = underLock {
         if (sessionCommitted) return@underLock
         val release = store.pending ?: return@underLock
         if (!environment.canInstallPackages()) {
@@ -160,7 +170,7 @@ class AppUpdateController(
      * waiting for this answer. Not under the lock: the dialog's answer must
      * never wait on a download.
      */
-    fun permissionDeclined() {
+    override fun permissionDeclined() {
         if (mutableState.value !is UpdateState.NeedsPermission) return
         val release = store.pending ?: return
         publish(UpdateState.Available(release))
@@ -184,7 +194,7 @@ class AppUpdateController(
     }
 
     /** Turns the automatic checks on or off; nothing else changes, the next check is due whenever the throttle allows. */
-    fun setAutoUpdates(enabled: Boolean) {
+    override fun setAutoUpdates(enabled: Boolean) {
         store.autoUpdates = enabled
     }
 

@@ -165,6 +165,12 @@ class SettingsViewModelTest {
     private var weighInJournalCount = 12
     private var bpJournalCount = 34
 
+    // The updater's diagnostics inputs (task tefal2garmin-self-update-1zq.3):
+    // null = never checked / no error, exactly what a build without the
+    // updater hands over too.
+    private var lastUpdateCheckEpochMs: Long? = null
+    private var lastUpdateError: String? = null
+
     private lateinit var mainViewModel: MainViewModel
 
     /**
@@ -204,6 +210,8 @@ class SettingsViewModelTest {
         weighInJournalCount = { weighInJournalCount },
         bpJournalCount = { bpJournalCount },
         appVersion = "3.0.0-test",
+        lastUpdateCheckEpochMs = { lastUpdateCheckEpochMs },
+        lastUpdateError = { lastUpdateError },
     )
 
     @Before
@@ -436,6 +444,36 @@ class SettingsViewModelTest {
         assertEquals(99, vm.about.value!!.weighInJournalCount)
     }
 
+    // The updater's two diagnostics rows (task tefal2garmin-self-update-1zq.3,
+    // epic "Self-update from GitHub Releases" R6): the About note shows when
+    // the last automatic check ran and why the last pass failed. The screen
+    // renders null as "never" / "none" - the ViewModel carries the raw
+    // values, like the sync rows above.
+
+    @Test
+    fun `diagnostics_show_the_last_update_check`() {
+        lastUpdateCheckEpochMs = 1_735_689_600_000L
+        val vm = newViewModel()
+        assertEquals(1_735_689_600_000L, vm.about.value!!.lastUpdateCheckEpochMs)
+
+        // Never checked (or a build without the updater) is null: "never" on screen.
+        lastUpdateCheckEpochMs = null
+        vm.refresh()
+        assertNull(vm.about.value!!.lastUpdateCheckEpochMs)
+    }
+
+    @Test
+    fun `diagnostics_show_no_update_error_as_none`() {
+        lastUpdateError = "HTTP 403"
+        val vm = newViewModel()
+        assertEquals("HTTP 403", vm.about.value!!.lastUpdateError)
+
+        // No error is null: "none" on screen.
+        lastUpdateError = null
+        vm.refresh()
+        assertNull(vm.about.value!!.lastUpdateError)
+    }
+
     // ------------------------------------------------------------------ //
     //  Relocated backfill entry                                          //
     // ------------------------------------------------------------------ //
@@ -472,6 +510,8 @@ class SettingsViewModelTest {
             { weighInJournalCount },
             { bpJournalCount },
             "3.0.0-test",
+            { lastUpdateCheckEpochMs },
+            { lastUpdateError },
         )
         assertTrue(vm.garmin.value!!.signedIn)
 
@@ -497,6 +537,8 @@ class SettingsViewModelTest {
         weighInJournalCount: () -> Int,
         bpJournalCount: () -> Int,
         appVersion: String,
+        lastUpdateCheckEpochMs: () -> Long?,
+        lastUpdateError: () -> String?,
     ) : SettingsViewModel(
         mainViewModel,
         store,
@@ -504,6 +546,8 @@ class SettingsViewModelTest {
         weighInJournalCount,
         bpJournalCount,
         appVersion,
+        lastUpdateCheckEpochMs,
+        lastUpdateError,
     ) {
         fun simulateCleared() = onCleared()
     }

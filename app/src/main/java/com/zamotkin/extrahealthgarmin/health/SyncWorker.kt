@@ -13,6 +13,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.zamotkin.extrahealthgarmin.update.UpdateWiring
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
@@ -30,9 +31,11 @@ import java.util.concurrent.TimeUnit
  *
  * One doWork run is sequential phases: the weigh-in engine pass, the Health
  * Connect blood-pressure pass, the hydration pass, the reverse export pass
- * ([syncReverseExport]) and the unattended BLE source reads
- * ([BleBpBackgroundSync], epic tefal2garmin-rgu) — each guarded so one
- * phase's failure never fails the worker.
+ * ([syncReverseExport]), the unattended BLE source reads
+ * ([BleBpBackgroundSync], epic tefal2garmin-rgu) and the automatic
+ * app-update check (epic "Self-update from GitHub Releases",
+ * [checkForUpdate]) — each guarded so one phase's failure never fails the
+ * worker.
  *
  * Outcome mapping ([mapSyncResult]): every terminal outcome is a success for
  * WorkManager — Idle/Uploaded/PartialUploaded are done deals, and
@@ -66,6 +69,7 @@ class SyncWorker(
             syncHydration(facade)
             syncReverseExport(facade)
             syncBleBloodPressure()
+            checkForUpdate()
             mapSyncResult(result)
         } catch (e: SecurityException) {
             // Permissions revoked while the pass was running (or background
@@ -123,6 +127,21 @@ class SyncWorker(
         }
     }
 
+    /**
+     * Best effort, like the phases above: the automatic app-update check
+     * (epic "Self-update from GitHub Releases", R5) - throttled and silent
+     * inside the controller, which installs by itself only from the
+     * background and announces otherwise. Skipped entirely when the
+     * distribution switch is off (R8): a Play build never reaches the
+     * updater. Goes to the controller directly, not through
+     * [com.zamotkin.extrahealthgarmin.update.AppUpdates]: the automatic
+     * check is the background pass's trigger, not the interface's.
+     */
+    private suspend fun checkForUpdate() {
+        if (!UpdateWiring.isEnabled()) return
+        runUpdatePhase { UpdateWiring.controller(applicationContext).checkAutomatically() }
+    }
+
     companion object {
         private const val TAG = "SyncWorker"
 
@@ -131,6 +150,22 @@ class SyncWorker(
 
         /** Unique one-time app-open work name ("hc-sync-app-open"). */
         const val UNIQUE_APP_OPEN_WORK_NAME = "hc-sync-app-open"
+
+        /**
+         * One best-effort update phase over [check]: a failure is a warning
+         * and never influences the worker's result (R7), a cancellation
+         * propagates (ADR-09). Separate from [doWork] so the ladder is
+         * JVM-unit-testable, like [mapSyncResult].
+         */
+        suspend fun runUpdatePhase(check: suspend () -> Unit) {
+            try {
+                check()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "App update check phase failed", e)
+            }
+        }
 
         /**
          * Enqueues the ~3h periodic sync (network-constrained, exponential

@@ -246,6 +246,12 @@
     <string name="settings_diag_bp_journal">Blood-pressure journal</string>
     <string name="settings_diag_last_weighin_sync">Last weigh-in sync</string>
     <string name="settings_diag_last_read">Last read · %1$s</string>
+    <!-- The updater's two diagnostics rows (epic "Self-update from GitHub
+         Releases", R6): only shown in a build that carries the updater.
+         The check row is the last AUTOMATIC check - "Check for updates"
+         ignores the throttle and leaves its bookkeeping alone. -->
+    <string name="settings_diag_last_update_check">Last automatic update check</string>
+    <string name="settings_diag_update_error">Last update error</string>
     <!-- Destructive reading management in the source detail's "Stored
          readings" card (task ui-settings-restructure moved it from the
          Settings top level; originally task xlg.7): the deleted
@@ -274,4 +280,35 @@
     <string name="settings_hc_bp_note_title">Blood pressure</string>
     <string name="settings_hc_hydration_note_title">Hydration</string>
     <string name="source_stored_readings_title">Stored readings</string>
+
+    <!-- Self-update from GitHub Releases (update/, ui/updates, task
+         tefal2garmin-self-update-1zq.3, epic R6): the Settings → About "App
+         updates" block, the state lines the block renders, Home's one quiet
+         line, the one-time permission dialog and the one notification. -->
+    <string name="update_block_title">App updates</string>
+    <string name="update_auto_title">Automatic updates</string>
+    <string name="update_auto_hint">The app checks for updates by itself and installs them in the background</string>
+    <string name="update_action_check">Check for updates</string>
+    <string name="update_action_update">Update</string>
+    <string name="update_action_allow">Allow</string>
+    <string name="update_action_try_again">Try again</string>
+    <string name="update_status_idle_automatic">Updates are checked automatically</string>
+    <string name="update_status_idle_manual">Automatic updates are off</string>
+    <string name="update_status_checking">Checking for updates…</string>
+    <string name="update_status_available">Version %1$s is available</string>
+    <string name="update_status_downloading">Downloading the update…</string>
+    <string name="update_status_needs_permission">One permission lets the app update itself</string>
+    <string name="update_status_installing">Installing the update…</string>
+    <string name="update_status_failed">Update failed</string>
+    <string name="update_status_up_to_date">You\'re up to date</string>
+    <string name="update_home_line">Update available · %1$s</string>
+    <string name="update_permission_title">Allow app updates</string>
+    <string name="update_permission_text">To update itself, the app needs Android\'s permission to install apps — the next screen is where you grant it.</string>
+    <string name="update_permission_not_now">Not now</string>
+    <string name="update_permission_open_settings">Open settings</string>
+    <string name="update_channel_name">App updates</string>
+    <string name="update_notification_title">Extra Health Garmin %1$s is available</string>
+    <string name="update_notification_text">Tap to install the new version.</string>
+    <string name="update_diag_never">Never</string>
+    <string name="update_diag_none">None</string>
 </resources>

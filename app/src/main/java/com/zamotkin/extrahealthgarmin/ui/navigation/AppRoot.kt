@@ -38,6 +38,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.zamotkin.extrahealthgarmin.R
+import com.zamotkin.extrahealthgarmin.update.UpdateWiring
 import com.zamotkin.extrahealthgarmin.ui.MainUiState
 import com.zamotkin.extrahealthgarmin.ui.MainViewModel
 import com.zamotkin.extrahealthgarmin.ui.screens.devices.AddSourceFlowScreen
@@ -47,6 +48,7 @@ import com.zamotkin.extrahealthgarmin.ui.screens.measurements.MeasurementsScreen
 import com.zamotkin.extrahealthgarmin.ui.screens.measurements.MeasurementsViewModel
 import com.zamotkin.extrahealthgarmin.ui.screens.measurements.MeasurementsViewModelFactory
 import com.zamotkin.extrahealthgarmin.ui.screens.settings.SettingsScreen
+import com.zamotkin.extrahealthgarmin.ui.updates.AppUpdatePermissionDialog
 
 private const val ROUTE_HOME = "home"
 private const val ROUTE_MEASUREMENTS = "measurements"
@@ -92,7 +94,14 @@ private val destinations = listOf(
  * tefal2garmin-app-redesign-v3-xlg.7): it opens from the Settings Garmin
  * group's sign-in entry or a LoginRequired pass, over whichever tab is
  * active - [triggerGarminAuthSpike] is the debug-only live auth spike the
- * relocated service entries keep reachable.
+ * relocated service entries keep reachable. So is the updater's permission
+ * dialog (epic "Self-update from GitHub Releases", R5): the controller's
+ * `NeedsPermission` state opens it over whichever tab is active.
+ *
+ * The GitHub self-update reaches the screens through one seam (R6/R8):
+ * `UpdateWiring.updates` is resolved once here and handed to Home and
+ * Settings - null in a build with the distribution switch off, and then
+ * no screen shows any updater UI.
  */
 @Composable
 fun AppRoot(
@@ -106,6 +115,7 @@ fun AppRoot(
     val measurementsViewModel: MeasurementsViewModel =
         viewModel(factory = MeasurementsViewModelFactory(application))
     val measurementsTabVisible by measurementsViewModel.tabVisible.observeAsState(false)
+    val updates = remember { UpdateWiring.updates(application) }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -125,7 +135,13 @@ fun AppRoot(
                 .padding(innerPadding)
         ) {
             composable(ROUTE_HOME) {
-                HomeScreen(viewModel = viewModel)
+                HomeScreen(
+                    viewModel = viewModel,
+                    updates = updates,
+                    // The update line opens the Settings tab, where the
+                    // full "App updates" block lives.
+                    onOpenSettings = { navController.navigateTab(ROUTE_SETTINGS) },
+                )
             }
             composable(ROUTE_MEASUREMENTS) {
                 MeasurementsScreen(viewModel = measurementsViewModel)
@@ -133,6 +149,7 @@ fun AppRoot(
             composable(ROUTE_SETTINGS) {
                 SettingsScreen(
                     mainViewModel = viewModel,
+                    updates = updates,
                     onOpenSourceDetail = { sourceId ->
                         navController.navigate("$ROUTE_SOURCE_DETAIL/$sourceId")
                     },
@@ -179,6 +196,11 @@ fun AppRoot(
     if (privacyDialogVisible) {
         PrivacyPolicyDialog(onDismiss = onPrivacyDialogDismiss)
     }
+    // The updater's permission dialog (app-level, like the login dialog):
+    // the controller's NeedsPermission state - a tap on Home's line or the
+    // Settings block - opens it over whichever tab is active. Composed
+    // whenever the build carries the updater, shown only in that state.
+    updates?.let { AppUpdatePermissionDialog(updates = it) }
 }
 
 @Composable

@@ -54,6 +54,8 @@ import com.zamotkin.extrahealthgarmin.ui.kit.components.LabeledValue
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionCard
 import com.zamotkin.extrahealthgarmin.ui.kit.components.SectionHeader
 import com.zamotkin.extrahealthgarmin.ui.kit.components.StatusRow
+import com.zamotkin.extrahealthgarmin.ui.updates.AppUpdateBlock
+import com.zamotkin.extrahealthgarmin.update.AppUpdates
 import java.time.Duration
 
 /** The app's public source repository — the About group's link target. */
@@ -85,17 +87,22 @@ private const val HC_PROVIDER_PLAY_URL =
  *    directs to the Health Connect settings (official HC UX guideline).
  *    The optional-read notes are collapsed [InfoNote]s whose tap-to-allow
  *    line stays visible while the permission is ungranted;
- *  - **About**: version, source link, the always-visible
+ *  - **About**: version, the "App updates" block of the GitHub self-update
+ *    (epic "Self-update from GitHub Releases", R6 - only in a build that
+ *    carries the updater, R8), source link, the always-visible
  *    not-a-medical-device disclaimer (Google Play health-content policy)
  *    and the read-only diagnostics (dedup journal sizes, last sync
- *    anchors) behind a collapsed [InfoNote].
+ *    anchors, the updater's last check and error) behind a collapsed
+ *    [InfoNote].
  *
  * All logic stays in [SettingsViewModel] (and, behind it, the shared
  * [MainViewModel]); this file renders the group states and forwards taps.
+ * The updater block only forwards to `AppUpdates` (`ui/updates`).
  */
 @Composable
 fun SettingsScreen(
     mainViewModel: MainViewModel,
+    updates: AppUpdates?,
     onOpenSourceDetail: (String) -> Unit,
     onAddSource: () -> Unit,
     onTriggerAuthSpike: () -> Unit,
@@ -183,7 +190,7 @@ fun SettingsScreen(
         )
         Spacer(modifier = Modifier.height(24.dp))
 
-        AboutGroup(viewModel = viewModel, about = about)
+        AboutGroup(viewModel = viewModel, about = about, updates = updates)
     }
 
     if (showBackfill) {
@@ -468,8 +475,13 @@ private fun OptionalPermissionNote(
 //  About                                                                //
 // --------------------------------------------------------------------- //
 
+/**
+ * The About card. The updater's block and its two diagnostics rows render
+ * only when [updates] is non-null - a build with the distribution switch
+ * off (R8) shows no updater UI at all.
+ */
 @Composable
-private fun AboutGroup(viewModel: SettingsViewModel, about: AboutGroupState?) {
+private fun AboutGroup(viewModel: SettingsViewModel, about: AboutGroupState?, updates: AppUpdates?) {
     val context = LocalContext.current
     val state = about ?: AboutGroupState("", 0, 0, null, emptyList())
     SectionHeader(text = stringResource(R.string.settings_about_title), subtle = true)
@@ -479,6 +491,11 @@ private fun AboutGroup(viewModel: SettingsViewModel, about: AboutGroupState?) {
             label = stringResource(R.string.settings_about_version),
             value = state.appVersion,
         )
+        // The self-update block (R6), right under the version it updates.
+        updates?.let {
+            Spacer(modifier = Modifier.height(12.dp))
+            AppUpdateBlock(updates = it)
+        }
         Spacer(modifier = Modifier.height(12.dp))
         StatusRow(
             label = stringResource(R.string.settings_about_source),
@@ -519,6 +536,22 @@ private fun AboutGroup(viewModel: SettingsViewModel, about: AboutGroupState?) {
                 value = formatDateTime(state.lastWeighInSyncEpochMs)
                     ?: stringResource(R.string.hc_never_synced),
             )
+            // The updater's rows ride with the diagnostics, in the same
+            // build that carries the updater (R8): never checked / no
+            // error read as "never" / "none".
+            if (updates != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                LabeledValue(
+                    label = stringResource(R.string.settings_diag_last_update_check),
+                    value = formatDateTime(state.lastUpdateCheckEpochMs)
+                        ?: stringResource(R.string.update_diag_never),
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                LabeledValue(
+                    label = stringResource(R.string.settings_diag_update_error),
+                    value = state.lastUpdateError ?: stringResource(R.string.update_diag_none),
+                )
+            }
             state.readAnchors.forEach { anchor ->
                 Spacer(modifier = Modifier.height(12.dp))
                 val name = anchorName(viewModel, anchor)
