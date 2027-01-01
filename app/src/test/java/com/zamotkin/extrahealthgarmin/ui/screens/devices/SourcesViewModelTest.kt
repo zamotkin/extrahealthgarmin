@@ -50,7 +50,12 @@ import org.junit.Test
  * silent save; none -> exactly one association request, and the flag
  * moves only on approval), the turn-off and autosync-off flag clearing,
  * the unobservable rendering, and the dialog-result routing for both a
- * living attempt and one process death ate. The registry is the real
+ * living attempt and one process death ate. Task w48.7 (the setting
+ * review) pins the routing at the ViewModel level - cancel and
+ * discovery-timeout results driven through deliverWatchDialogResult -
+ * and the stale-guard recovery: a turn-on tap after a lost dialog
+ * result issues a fresh request instead of being swallowed forever.
+ * The registry is the real
  * one (plain-JVM objects, same as SourceRegistryTest); the store and
  * the association seam are hand fakes. The string-parity test keeps the
  * two locales' key sets identical (the four watch strings of this task
@@ -726,6 +731,28 @@ class SourcesViewModelTest {
     }
 
     @Test
+    fun `a turn-on tap after a lost dialog result recovers with a fresh request`() {
+        val vm = newViewModel()
+        vm.setWatchPresence(omronSource, enabled = true) { }
+        // The dialog's activity result is lost (the host activity finished
+        // while the dialog was out): the attempt's outcome fires without
+        // the screen's launcher ever delivering the result, so the routing
+        // id is left behind with no open attempt.
+        watchAssociation.attempts.single().onOutcome(AssociationOutcome.Cancelled)
+
+        vm.setWatchPresence(omronSource, enabled = true) { }
+
+        // The stale id no longer swallows the tap - a fresh request begins.
+        assertEquals(2, watchAssociation.attempts.size)
+        assertEquals("AA:BB:CC:DD:EE:FF", watchAssociation.attempts.last().address)
+
+        // And the fresh attempt's approval saves the flag.
+        vm.deliverWatchDialogResult("id-1", Activity.RESULT_OK)
+        assertTrue(store.sources.single { it.id == "id-1" }.watchPresence)
+        assertFalse(vm.watchProblems.value.orEmpty().contains("id-1"))
+    }
+
+    @Test
     fun `the dialog result is routed into the open attempt`() {
         val vm = newViewModel()
         vm.setWatchPresence(omronSource, enabled = true) { }
@@ -735,6 +762,42 @@ class SourcesViewModelTest {
         assertEquals(listOf(Activity.RESULT_OK), watchAssociation.dialogResults)
         assertTrue(store.sources.single { it.id == "id-1" }.watchPresence)
         assertEquals(2, syncedWatchedSources.size)
+    }
+
+    @Test
+    fun `a cancelled dialog result keeps the flag off and marks the failure`() {
+        val vm = newViewModel()
+        vm.setWatchPresence(omronSource, enabled = true) { }
+
+        vm.deliverWatchDialogResult("id-1", Activity.RESULT_CANCELED)
+
+        // The result was routed into the open attempt, where the flow's
+        // decision table maps RESULT_CANCELED to Cancelled.
+        assertEquals(listOf(Activity.RESULT_CANCELED), watchAssociation.dialogResults)
+        assertFalse(store.sources.single { it.id == "id-1" }.watchPresence)
+        assertEquals("no sync for a cancelled attempt", 1, syncedWatchedSources.size)
+        assertTrue(vm.watchProblems.value.orEmpty().contains("id-1"))
+        val row = vm.presenceWatchRowUi(store.sources.single { it.id == "id-1" })
+        assertFalse(row.checked)
+        assertTrue(row.failed)
+    }
+
+    @Test
+    fun `a discovery timeout dialog result keeps the flag off and marks the failure`() {
+        val vm = newViewModel()
+        vm.setWatchPresence(omronSource, enabled = true) { }
+
+        vm.deliverWatchDialogResult("id-1", 2) // CompanionDeviceManager.RESULT_DISCOVERY_TIMEOUT
+
+        // Routed into the open attempt, where the decision table maps the
+        // timeout to Failed(SYSTEM_ERROR).
+        assertEquals(listOf(2), watchAssociation.dialogResults)
+        assertFalse(store.sources.single { it.id == "id-1" }.watchPresence)
+        assertEquals(1, syncedWatchedSources.size)
+        assertTrue(vm.watchProblems.value.orEmpty().contains("id-1"))
+        val row = vm.presenceWatchRowUi(store.sources.single { it.id == "id-1" })
+        assertFalse(row.checked)
+        assertTrue(row.failed)
     }
 
     @Test

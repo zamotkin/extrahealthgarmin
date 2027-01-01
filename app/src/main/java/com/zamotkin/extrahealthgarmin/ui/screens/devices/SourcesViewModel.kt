@@ -164,8 +164,10 @@ class SourcesViewModel(
 
     /**
      * The source whose system dialog is out - the single-flight key: the
-     * dialog's result is delivered against this id, and while it is set
-     * (or an attempt is open) no second association is begun.
+     * dialog's result is delivered against this id, and while an attempt
+     * is open no second association is begun. A leftover id with NO open
+     * attempt is stale (the dialog's result was lost); the next turn-on
+     * tap recovers it instead of being swallowed forever.
      */
     private var dialogOutSourceId: String? = null
 
@@ -312,7 +314,9 @@ class SourcesViewModel(
      * exactly one dialog ([launchDialog] receives the system dialog's
      * IntentSender and must launch it for result) and only an approval
      * saves the flag. A cancellation or failure leaves the flag false and
-     * marks the row's failure text. The only caller is the user's tap.
+     * marks the row's failure text. A turn-on tap also recovers a routing
+     * id a lost dialog result left stale. The only caller is the user's
+     * tap.
      */
     fun setWatchPresence(
         source: ConnectedSource,
@@ -334,9 +338,15 @@ class SourcesViewModel(
             saveWatchFlagAndSync(source.id)
             return
         }
-        // One association request at a time: an open attempt, or a dialog
-        // whose result has not come back yet, blocks the next tap.
-        if (watchAssociation.hasOpenAttempt() || dialogOutSourceId != null) return
+        // One association request at a time: an open attempt blocks the
+        // next tap (two quick taps while the dialog is really out still
+        // produce one request). A routing id left over WITHOUT an open
+        // attempt is stale - the dialog's result was lost (the host
+        // activity finished while the dialog was out) or fired without
+        // one (the API 33+ association-created side channel) - so the tap
+        // retargets it and a fresh attempt begins instead of every later
+        // tap being silently swallowed for the ViewModel's lifetime.
+        if (watchAssociation.hasOpenAttempt()) return
         dialogOutSourceId = source.id
         watchAssociation.begin(address, source.name, launchDialog) { outcome ->
             handleWatchAssociationOutcome(source.id, outcome)

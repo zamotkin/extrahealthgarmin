@@ -120,7 +120,7 @@
     <string name="source_detail_watch_title">Читать сразу после измерения</string>
     <string name="source_detail_watch_summary">Android замечает, когда тонометр просыпается, и приложение сразу считает его — без открытия приложения. Нужно одно подтверждение. Без уведомления.</string>
     <string name="source_detail_watch_needs_autosync">Сначала включите автоматическую загрузку.</string>
-    <string name="source_detail_watch_failed">Android не разрешил наблюдение. Попробуйте ещё раз при включённом Bluetooth и включённом тонометре.</string>
+    <string name="source_detail_watch_failed">Android не разрешил наблюдение. Включите Bluetooth и тонометр и попробуйте ещё раз.</string>
     <string name="omron_key_rejected">Тонометр отверг ключ приложения — он сопряжён с другим телефоном или приложением. Удалите источник и добавьте его заново, введя тонометр в режим передачи («-P-»)</string>
 
     <!-- Каркас приложения (redesign v3, задача xlg.1): нижняя навигация и
