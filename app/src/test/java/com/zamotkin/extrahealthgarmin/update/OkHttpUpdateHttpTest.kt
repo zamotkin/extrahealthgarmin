@@ -175,7 +175,7 @@ class OkHttpUpdateHttpTest {
         assertEquals("read timeout", 60_000, client.readTimeoutMillis)
         assertEquals("no overall call timeout: a slow link may take minutes", 0, client.callTimeoutMillis)
         assertTrue("GitHub's download URL is a 302", client.followRedirects)
-        assertTrue("the redirect may cross hosts", client.followSslRedirects)
+        assertFalse("an HTTPS-to-HTTP redirect is never followed: the APK must travel over HTTPS", client.followSslRedirects)
         assertTrue("no interceptor, no logger of the update wire", client.interceptors.isEmpty())
     }
 

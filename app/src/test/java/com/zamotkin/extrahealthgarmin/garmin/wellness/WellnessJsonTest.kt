@@ -2,10 +2,10 @@ package com.zamotkin.extrahealthgarmin.garmin.wellness
 
 import com.zamotkin.extrahealthgarmin.garmin.GarminConnectionError
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -58,7 +58,9 @@ class WellnessJsonTest {
             } catch (e: GarminConnectionError) {
                 assertTrue("message must name the stage and the malformed JSON: ${e.message}",
                     e.message!!.contains("Sleep night") && e.message!!.contains("malformed JSON response"))
-                assertTrue("the JSON library's error is kept as the cause", e.cause is JSONException)
+                // The library's own error quotes the whole body on Android; as a
+                // cause it would reach any logged stack trace.
+                assertNull("no cause: the JSON error's message carries the response body", e.cause)
             }
         }
     }

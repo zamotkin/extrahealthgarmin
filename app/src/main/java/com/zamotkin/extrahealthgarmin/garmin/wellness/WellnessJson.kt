@@ -36,7 +36,11 @@ internal object WellnessJson {
         return try {
             if (trimmed.startsWith("[")) JSONArray(body) else JSONObject(body)
         } catch (e: JSONException) {
-            throw GarminConnectionError("$stage: malformed JSON response", e)
+            // The JSON library's error is NOT kept as the cause: on Android its
+            // message ends with the whole response body, and a truncated body
+            // can still carry measurement values that a logged stack trace
+            // would print (RS-1 review).
+            throw GarminConnectionError("$stage: malformed JSON response")
         }
     }
 

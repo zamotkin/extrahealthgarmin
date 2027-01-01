@@ -60,6 +60,10 @@ internal class OkHttpUpdateHttp(client: OkHttpClient = defaultClient()) : Update
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            // GitHub's download URL redirects HTTPS to HTTPS, which is still
+            // followed; a redirect down to plain HTTP is not - the APK must
+            // travel over HTTPS (epic R3, SU-1 review).
+            .followSslRedirects(false)
             .build()
 
         private fun lowerCaseHeaders(headers: Headers): Map<String, String> {

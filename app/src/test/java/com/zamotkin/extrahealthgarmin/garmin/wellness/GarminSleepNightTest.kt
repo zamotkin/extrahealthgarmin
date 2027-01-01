@@ -146,6 +146,15 @@ class GarminSleepNightTest {
         )
     }
 
+    /** Catches a decimal numeric string being reported as a schema change. */
+    @Test
+    fun `decimal_numeric_string_id_is_accepted`() {
+        assertEquals(
+            Parsed(listOf(GarminSleepNight(FEB_10TH, null, null, null, null, null))),
+            parse(nightBody(dto = ""","id":"$ID.0""""))
+        )
+    }
+
     /** Catches an unknown object being read as "no sleep" or its values leaking into the digest. */
     @Test
     fun `root_without_sleep_dto_is_unexpected_shape`() {

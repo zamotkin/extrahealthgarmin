@@ -75,7 +75,7 @@ data class GarminSleepNight(
             if (!dto.has(KEY_ID) || dto.isNull(KEY_ID)) return false
             return when (val id = dto.opt(KEY_ID)) {
                 is Number -> id.toDouble() != 0.0
-                is String -> if (id.isBlank()) false else id.trim().toLongOrNull()?.let { it != 0L }
+                is String -> if (id.isBlank()) false else id.trim().toDoubleOrNull()?.let { it != 0.0 }
                 else -> null
             }
         }
