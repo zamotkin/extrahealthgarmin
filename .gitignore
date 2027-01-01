@@ -97,3 +97,4 @@ browser-profile/
 
 # Serena MCP local state
 .serena/
+.beads/.br-wal-index-*/
