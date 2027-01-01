@@ -3,6 +3,9 @@ package com.zamotkin.extrahealthgarmin.ui.screens.devices
 import android.app.Activity
 import android.content.IntentSender
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import com.zamotkin.extrahealthgarmin.devices.SourceRegistry
 import com.zamotkin.extrahealthgarmin.devices.api.SyncMode
 import com.zamotkin.extrahealthgarmin.devices.healthconnect.HealthConnectBpSourceType
@@ -55,6 +58,11 @@ import org.junit.Test
  * discovery-timeout results driven through deliverWatchDialogResult -
  * and the stale-guard recovery: a turn-on tap after a lost dialog
  * result issues a fresh request instead of being swallowed forever.
+ * Task w48.8 (the range review) moves the ViewModel's controller syncs
+ * onto an injected dispatcher: constructing the ViewModel runs no
+ * controller sync on the main dispatcher (it runs when that dispatcher
+ * advances), the outcome still publishes into the row state, and a seam
+ * that throws past its never-throws contract never escapes.
  * The registry is the real
  * one (plain-JVM objects, same as SourceRegistryTest); the store and
  * the association seam are hand fakes. The string-parity test keeps the
@@ -68,6 +76,13 @@ class SourcesViewModelTest {
     val instantExecutorRule = InstantTaskExecutorRule()
 
     private val testDispatcher = StandardTestDispatcher()
+
+    /**
+     * The dispatcher the ViewModel's controller syncs run on (task
+     * w48.8): a SECOND virtual scheduler, so the tests can prove the
+     * sync never runs on the main dispatcher and pump it separately.
+     */
+    private val ioDispatcher = StandardTestDispatcher()
 
     /** In-memory DAO recording the destructive calls (the surface under test). */
     private class FakeBpDao : BloodPressureDao {
@@ -177,6 +192,9 @@ class SourcesViewModelTest {
     /** What the sync seam reports back as unobservable source ids. */
     private var unobservableResult: List<String> = emptyList()
 
+    /** Makes the sync seam throw past its never-throws contract (task w48.8). */
+    private var syncExplodes = false
+
     private val watchAssociation = FakeWatchAssociation()
 
     private fun newViewModel(): SourcesViewModel = SourcesViewModel(
@@ -190,10 +208,28 @@ class SourcesViewModelTest {
         hasWatchAssociation = { address -> address in associatedAddresses },
         syncWatchedSources = { watched ->
             syncedWatchedSources += watched
+            if (syncExplodes) throw IllegalStateException("controller blew up")
             unobservableResult
         },
+        watchSyncDispatcher = ioDispatcher,
         watchAssociation = watchAssociation,
     )
+
+    /**
+     * Drains every pending watch sync (task w48.8): one sync starts on
+     * the main dispatcher, hops to the injected dispatcher for the
+     * controller call and hops back to publish, and a sync queued behind
+     * the serialization mutex adds another hop pair - so a few rounds of
+     * BOTH schedulers, each advanced until idle, drains whatever the test
+     * queued (advancing an already-idle scheduler is a no-op).
+     */
+    private fun pumpWatchSyncs() {
+        repeat(4) {
+            testDispatcher.scheduler.advanceUntilIdle()
+            ioDispatcher.scheduler.advanceUntilIdle()
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+    }
 
     /**
      * The association seam fake (task w48.3): records every attempt, keeps
@@ -579,6 +615,7 @@ class SourcesViewModelTest {
         associatedAddresses += "AA:BB:CC:DD:EE:FF"
 
         vm.setWatchPresence(omronSource, enabled = true) { }
+        pumpWatchSyncs()
 
         assertTrue(store.sources.single { it.id == "id-1" }.watchPresence)
         // The entry sync plus the save's sync - and no dialog anywhere.
@@ -597,6 +634,7 @@ class SourcesViewModelTest {
         assertEquals("AA:BB:CC:DD:EE:FF", attempt.address)
         assertEquals("OMRON M7", attempt.displayName)
         // The flag waits for the system's verdict - only the entry sync ran.
+        pumpWatchSyncs()
         assertFalse(store.sources.single { it.id == "id-1" }.watchPresence)
         assertEquals(1, syncedWatchedSources.size)
         assertTrue(watchAssociation.hasOpenAttempt())
@@ -609,6 +647,7 @@ class SourcesViewModelTest {
         val attempt = watchAssociation.attempts.single()
 
         attempt.onOutcome(AssociationOutcome.Associated("AA:BB:CC:DD:EE:FF"))
+        pumpWatchSyncs()
 
         assertTrue(store.sources.single { it.id == "id-1" }.watchPresence)
         assertEquals(2, syncedWatchedSources.size)
@@ -622,6 +661,7 @@ class SourcesViewModelTest {
         val attempt = watchAssociation.attempts.single()
 
         attempt.onOutcome(AssociationOutcome.Cancelled)
+        pumpWatchSyncs()
 
         assertFalse(store.sources.single { it.id == "id-1" }.watchPresence)
         assertEquals("no sync for a cancelled attempt", 1, syncedWatchedSources.size)
@@ -640,6 +680,7 @@ class SourcesViewModelTest {
         attempt.onOutcome(
             AssociationOutcome.Failed(AssociationOutcome.Reason.SYSTEM_ERROR)
         )
+        pumpWatchSyncs()
 
         assertFalse(store.sources.single { it.id == "id-1" }.watchPresence)
         assertEquals(1, syncedWatchedSources.size)
@@ -664,6 +705,7 @@ class SourcesViewModelTest {
         val vm = newViewModel()
 
         vm.setWatchPresence(store.sources.single(), enabled = false) { }
+        pumpWatchSyncs()
 
         assertFalse(store.sources.single { it.id == "id-1" }.watchPresence)
         assertEquals(2, syncedWatchedSources.size)
@@ -675,6 +717,7 @@ class SourcesViewModelTest {
         val vm = newViewModel()
 
         vm.setWatchPresence(store.sources.single(), enabled = true) { }
+        pumpWatchSyncs()
 
         assertFalse(store.sources.single { it.id == "id-1" }.watchPresence)
         assertTrue(watchAssociation.attempts.isEmpty())
@@ -688,6 +731,7 @@ class SourcesViewModelTest {
         val vm = newViewModel()
 
         vm.setWatchPresence(omronSource, enabled = true) { }
+        pumpWatchSyncs()
 
         assertFalse(store.sources.single { it.id == "id-1" }.watchPresence)
         assertEquals(1, syncedWatchedSources.size)
@@ -711,6 +755,7 @@ class SourcesViewModelTest {
         store.sources = listOf(omronSource.copy(watchPresence = true))
         unobservableResult = listOf("id-1")
         val vm = newViewModel()
+        pumpWatchSyncs()
 
         // The entry sync ran the policy: the watched list carried the row.
         assertEquals(listOf(store.sources.single()), syncedWatchedSources.single())
@@ -748,6 +793,7 @@ class SourcesViewModelTest {
 
         // And the fresh attempt's approval saves the flag.
         vm.deliverWatchDialogResult("id-1", Activity.RESULT_OK)
+        pumpWatchSyncs()
         assertTrue(store.sources.single { it.id == "id-1" }.watchPresence)
         assertFalse(vm.watchProblems.value.orEmpty().contains("id-1"))
     }
@@ -758,6 +804,7 @@ class SourcesViewModelTest {
         vm.setWatchPresence(omronSource, enabled = true) { }
 
         vm.deliverWatchDialogResult("id-1", Activity.RESULT_OK)
+        pumpWatchSyncs()
 
         assertEquals(listOf(Activity.RESULT_OK), watchAssociation.dialogResults)
         assertTrue(store.sources.single { it.id == "id-1" }.watchPresence)
@@ -770,6 +817,7 @@ class SourcesViewModelTest {
         vm.setWatchPresence(omronSource, enabled = true) { }
 
         vm.deliverWatchDialogResult("id-1", Activity.RESULT_CANCELED)
+        pumpWatchSyncs()
 
         // The result was routed into the open attempt, where the flow's
         // decision table maps RESULT_CANCELED to Cancelled.
@@ -788,6 +836,7 @@ class SourcesViewModelTest {
         vm.setWatchPresence(omronSource, enabled = true) { }
 
         vm.deliverWatchDialogResult("id-1", 2) // CompanionDeviceManager.RESULT_DISCOVERY_TIMEOUT
+        pumpWatchSyncs()
 
         // Routed into the open attempt, where the decision table maps the
         // timeout to Failed(SYSTEM_ERROR).
@@ -807,6 +856,7 @@ class SourcesViewModelTest {
         val vm = newViewModel()
 
         vm.deliverWatchDialogResult("id-1", Activity.RESULT_OK)
+        pumpWatchSyncs()
 
         assertTrue("no session to feed", watchAssociation.dialogResults.isEmpty())
         assertTrue(store.sources.single { it.id == "id-1" }.watchPresence)
@@ -824,6 +874,98 @@ class SourcesViewModelTest {
 
         assertTrue(store.sources.none { it.id == "id-1" })
         assertEquals(listOf(hcSource), vm.sources.value)
+    }
+
+    // ------------------------------------------------------------------ //
+    // Watch syncs off the main dispatcher (task w48.8, fix 4)           //
+    // ------------------------------------------------------------------ //
+
+    @Test
+    fun `construction runs no controller sync on the main dispatcher`() {
+        store.sources = listOf(omronSource.copy(watchPresence = true))
+        val vm = newViewModel()
+
+        // The main side drained to its first suspension point: the
+        // controller's synchronous sync - binder IPC per watched source,
+        // possibly waiting on the controller's lock while a background
+        // re-arm holds it - never ran on the main dispatcher (it would
+        // have under the old construction-time call).
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(syncedWatchedSources.isEmpty())
+
+        // It runs on the injected dispatcher instead, once that side
+        // advances.
+        ioDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            listOf(listOf(omronSource.copy(watchPresence = true))),
+            syncedWatchedSources,
+        )
+        // The row state is still the initial one: nothing published yet.
+        assertTrue(vm.watchProblems.value.orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `the entry sync's unobservable result still reaches the row state`() {
+        store.sources = listOf(omronSource.copy(watchPresence = true))
+        unobservableResult = listOf("id-1")
+        val vm = newViewModel()
+
+        // Before the sync reports (main drained, injected dispatcher not
+        // yet advanced) the row keeps its initial state - no flicker to
+        // "off plus failure" ahead of the truth.
+        testDispatcher.scheduler.advanceUntilIdle()
+        val rowBefore = vm.presenceWatchRowUi(store.sources.single())
+        assertTrue(rowBefore.checked)
+        assertFalse(rowBefore.failed)
+
+        pumpWatchSyncs()
+
+        // After the hop back the outcome is published and the row tells
+        // the truth it always told - off plus failure.
+        assertTrue(vm.watchProblems.value.orEmpty().contains("id-1"))
+        val rowAfter = vm.presenceWatchRowUi(store.sources.single())
+        assertFalse(rowAfter.checked)
+        assertTrue(rowAfter.failed)
+    }
+
+    @Test
+    fun `a sync that throws past its never-throws contract never escapes construction`() {
+        store.sources = listOf(omronSource.copy(watchPresence = true))
+        syncExplodes = true
+        val vm = newViewModel()
+
+        // Reaching the assertions at all is half the proof: the thrown
+        // exception must not escape into the scope (or the test). And
+        // nothing is published - the row keeps its initial state.
+        pumpWatchSyncs()
+
+        assertTrue(vm.watchProblems.value.orEmpty().isEmpty())
+        assertFalse(vm.presenceWatchRowUi(store.sources.single()).failed)
+    }
+
+    @Test
+    fun `a ViewModel cleared while the entry sync is in flight publishes nothing and throws nothing`() {
+        store.sources = listOf(omronSource.copy(watchPresence = true))
+        unobservableResult = listOf("id-1")
+        val viewModelStore = ViewModelStore()
+        val vm = ViewModelProvider(
+            viewModelStore,
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T = newViewModel() as T
+            },
+        )[SourcesViewModel::class.java]
+
+        // The sync is parked between its main-side launch and its
+        // controller call when the ViewModel goes away.
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModelStore.clear()
+
+        // Reaching the assertions is the proof: the cancellation never
+        // escapes, and the cancelled publish never lands.
+        pumpWatchSyncs()
+        assertTrue(vm.watchProblems.value.orEmpty().isEmpty())
+        assertFalse(vm.presenceWatchRowUi(store.sources.single()).failed)
     }
 
     // ------------------------------------------------------------------ //

@@ -24,7 +24,13 @@ import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSourceStore
 import com.zamotkin.extrahealthgarmin.health.HealthSyncWiring
 import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureDatabase
 import com.zamotkin.extrahealthgarmin.omron.data.OmronBpRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** Outcome of a confirmed delete-readings action. */
 enum class DeleteReadingsResult { DELETED, FAILED }
@@ -127,6 +133,11 @@ class FlowWatchAssociation(private val flow: AssociationFlow) : WatchAssociation
  * ([deliverWatchDialogResult]) that stays correct across rotation and
  * process death. Opening the screen only ever SYNCS what is already
  * stored ([syncPresenceWatchFromStore]) - never an association.
+ * Task w48.8 (the range review) moved that sync - and the syncs after a
+ * turn-off or an approval - off the main thread: they run on an injected
+ * dispatcher and publish their outcome from the coroutine; only the
+ * tap-path association query stays synchronous, keeping the single-flight
+ * guard sound.
  */
 class SourcesViewModel(
     private val registry: SourceRegistry,
@@ -138,6 +149,7 @@ class SourcesViewModel(
     private val presenceWatchAvailability: () -> Boolean = { false },
     private val hasWatchAssociation: (address: String) -> Boolean = { false },
     private val syncWatchedSources: (watched: List<ConnectedSource>) -> List<String> = { emptyList() },
+    private val watchSyncDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val watchAssociation: WatchAssociation,
 ) : ViewModel() {
 
@@ -158,6 +170,16 @@ class SourcesViewModel(
 
     /** The unobservable ids the last direct sync reported (replaced wholesale). */
     private var unobservableIds: Set<String> = emptySet()
+
+    /**
+     * Serializes the direct watch syncs [syncPresenceWatchFromStore]
+     * launches (task w48.8): the coroutines take turns through
+     * read-sync-publish, so a later tap's outcome is never overwritten by
+     * an earlier pass completing out of order on the IO pool - the last
+     * call wins, exactly as the synchronous calls did. The re-arm chain's
+     * own mutex, same style and same reason.
+     */
+    private val watchSyncMutex = Mutex()
 
     /** Sources whose association attempt ended without an approval. */
     private val failedAssociationIds = mutableSetOf<String>()
@@ -334,6 +356,11 @@ class SourcesViewModel(
         if (!presenceWatchSupported) return
         if (!source.autoSync) return // RB3: the row is disabled - nothing to turn on
         val address = source.address ?: return
+        // This association query deliberately stays on the tap's thread
+        // (task w48.8, fix 2): it gates the synchronous single-flight
+        // protocol below, and moving it behind a dispatcher would let two
+        // quick taps both pass the open-attempt guard (RB3 pins exactly
+        // one dialog).
         if (hasWatchAssociation(address)) {
             saveWatchFlagAndSync(source.id)
             return
@@ -382,13 +409,39 @@ class SourcesViewModel(
      * watched and records the unobservable ids for the row state. Pure
      * observation bookkeeping - no association is ever created here (the
      * epic's screen-open anti-pattern), so opening the screen is safe.
+     *
+     * OFF THE MAIN THREAD (task w48.8, fix 1): the controller's
+     * synchronous sync is binder IPC per watched source and can wait on
+     * the controller's state lock while a background re-arm holds it, so
+     * the store read and the sync run on the injected
+     * [watchSyncDispatcher] and the outcome publishes from the coroutine
+     * (construction, turn-off and approval all land here). The row keeps
+     * its current state until the result arrives - no flicker; a
+     * ViewModel cleared mid-flight cancels the publish; a seam throwing
+     * past its never-throws contract is swallowed, never escaping into
+     * the scope.
      */
     private fun syncPresenceWatchFromStore() {
         if (!presenceWatchSupported) return
-        unobservableIds = syncWatchedSources(
-            PresenceWatchPolicy.watched(store.load(), available = true)
-        ).toSet()
-        pushWatchProblems()
+        viewModelScope.launch {
+            watchSyncMutex.withLock {
+                val unobservable = try {
+                    withContext(watchSyncDispatcher) {
+                        syncWatchedSources(
+                            PresenceWatchPolicy.watched(store.load(), available = true)
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // The seam broke past its never-throws contract: keep
+                    // the last state and let the next sync retry.
+                    return@withLock
+                }
+                unobservableIds = unobservable.toSet()
+                pushWatchProblems()
+            }
+        }
     }
 
     private fun handleWatchAssociationOutcome(sourceId: String, outcome: AssociationOutcome) {
@@ -532,6 +585,9 @@ class SourcesViewModelFactory(
                 syncWatchedSources = { watched ->
                     PresenceWatchRearm.controller(application).sync(watched).unobservable
                 },
+                // Task w48.8, fix 1: the controller sync (binder IPC per
+                // watched source) must not run on the main thread.
+                watchSyncDispatcher = Dispatchers.IO,
                 watchAssociation = FlowWatchAssociation(AssociationFlow(application)),
             ) as T
         }

@@ -21,8 +21,11 @@ import kotlinx.coroutines.sync.withLock
  * OFF THE CALLER'S THREAD (task w48.6, fix 4): the chain - the store file
  * read, the feature and permission checks, and for every watched source
  * the binder calls - runs on [workDispatcher] (Dispatchers.IO), so
- * Application.onCreate returns at once and the receiver and the
- * SourcesViewModel hooks never block their thread. Concurrent re-arms
+ * Application.onCreate returns at once and the boot receiver never
+ * blocks its thread; the SourcesViewModel schedules its own controller
+ * syncs on an equally injected IO dispatcher (task w48.8) - only its
+ * tap-path association query still runs on the caller's thread, by
+ * design. Concurrent re-arms
  * serialize on an internal mutex: two quick triggers (app start plus a
  * toggle) take turns instead of interleaving their reads and calls;
  * process death mid-chain loses nothing (the next start or boot re-arms).

@@ -207,6 +207,18 @@ class PresenceWatchRearmTest {
                 onFinished = { secondFinished.countDown() },
             )
 
+            // The discriminating moment (task w48.8, fix 3): the second
+            // re-arm has RETURNED and the first chain still holds the
+            // serialization lock inside its watched() read - none of the
+            // second chain may have run yet. Without the mutex the
+            // Unconfined second chain would already be complete here, so
+            // checking only the final order (below) could never fail.
+            assertEquals(
+                "the second chain started before the first was released",
+                listOf("first-chain"),
+                events.toList(),
+            )
+
             releaseFirst.countDown()
             assertTrue("the second re-arm never completed", secondFinished.await(5, TimeUnit.SECONDS))
         } finally {
