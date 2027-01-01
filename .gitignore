@@ -84,6 +84,7 @@ fastlane/metadata/
 # Claude Code
 .claude/cache/
 .claude/sessions/
+.claude/worktrees/
 
 # MCP servers
 .mcp/cache/
