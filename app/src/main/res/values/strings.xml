@@ -29,6 +29,13 @@
     <string name="home_hero_empty">No weigh-ins yet — sync to load them from Health Connect</string>
     <string name="home_status_all_ok">Health Connect and Garmin connected</string>
 
+    <!-- Reverse export (Garmin Connect -> Health Connect): metric labels -->
+    <string name="reverse_metric_hrv">Heart rate variability</string>
+    <string name="reverse_metric_spo2">Blood oxygen (SpO2)</string>
+    <string name="reverse_metric_respiration">Respiration</string>
+    <string name="reverse_metric_vo2_max">VO2 max</string>
+    <string name="reverse_metric_skin_temperature">Skin temperature</string>
+
     <!-- Garmin connection + upload -->
     <string name="connect_garmin">Connect Garmin</string>
     <string name="garmin_connected">Garmin connected</string>

@@ -29,9 +29,10 @@ import java.util.concurrent.TimeUnit
  *    constraints and process death. The worker never touches UI state.
  *
  * One doWork run is sequential phases: the weigh-in engine pass, the Health
- * Connect blood-pressure pass, the hydration pass and the unattended BLE
- * source reads ([BleBpBackgroundSync], epic tefal2garmin-rgu) — each guarded
- * so one phase's failure never fails the worker.
+ * Connect blood-pressure pass, the hydration pass, the reverse export pass
+ * ([syncReverseExport]) and the unattended BLE source reads
+ * ([BleBpBackgroundSync], epic tefal2garmin-rgu) — each guarded so one
+ * phase's failure never fails the worker.
  *
  * Outcome mapping ([mapSyncResult]): every terminal outcome is a success for
  * WorkManager — Idle/Uploaded/PartialUploaded are done deals, and
@@ -63,6 +64,7 @@ class SyncWorker(
             )
             syncBloodPressure(facade, alerts)
             syncHydration(facade)
+            syncReverseExport(facade)
             syncBleBloodPressure()
             mapSyncResult(result)
         } catch (e: SecurityException) {
@@ -190,6 +192,27 @@ class SyncWorker(
             is SyncResult.Uploaded -> ListenableWorker.Result.success()
             is SyncResult.PartialUploaded -> ListenableWorker.Result.success()
             SyncResult.LoginRequired -> ListenableWorker.Result.success()
+        }
+
+        /**
+         * Best effort, like the phases of [doWork]: the reverse export pass
+         * (Garmin Connect -> Health Connect, task
+         * tefal2garmin-reverse-export-l9k.4) never makes the worker fail or
+         * retry — the weigh-in result alone decides that — and its outcome
+         * reaches only the log, as a summary of status names and counts
+         * (requirement R11). A missing Garmin session is reported by the
+         * export's own Home line, never by a dialog from here. In the
+         * companion, like [mapSyncResult], so the guard is JVM-unit-testable
+         * without the work-testing artifact.
+         */
+        internal suspend fun syncReverseExport(facade: HealthSyncFacade) {
+            try {
+                Log.d(TAG, "Reverse export pass: ${facade.syncReverse().summary()}")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Reverse export pass failed", e)
+            }
         }
     }
 }

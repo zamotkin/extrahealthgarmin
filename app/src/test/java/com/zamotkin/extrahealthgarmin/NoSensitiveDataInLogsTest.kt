@@ -23,13 +23,14 @@ import java.nio.file.Files
  *
  *  - Rule 1 — inside every `Log.[vdiwe](..)` call, no interpolated
  *    expression may name an address/mac, a measurement field of the
- *    weigh-in or blood-pressure models (`.systolic`/`.diastolic`/`.pulse`/
- *    `.heartRate`/`.height`/`.weight`/`.percentFat`/`.bmi`/... - renames like
- *    `.systolicMmHg` covered by prefix matching), a bare reading
- *    collection, or a bare sensitive object (`$source`, `$device`, `$this`,
- *    ...) whose default `toString()` carries values or an address; and no
- *    non-literal operand of a `+`-concatenated message may name an address
- *    or a measurement field.
+ *    weigh-in, blood-pressure or reverse-export models (`.systolic`/`.diastolic`/`.pulse`/
+ *    `.heartRate`/`.height`/`.weight`/`.percentFat`/`.bmi`/`.lastNightAvg`/
+ *    `.percentage`/`.rate`/... - renames like `.systolicMmHg` covered by
+ *    prefix matching), a bare reading collection, or a bare sensitive
+ *    object (`$source`, `$device`, `$night`, `$this`, ...) whose default
+ *    `toString()` carries values or an address; and no non-literal operand
+ *    of a `+`-concatenated message may name an address or a measurement
+ *    field.
  *  - Rule 2 — NO string template anywhere in the scanned sources may
  *    interpolate an address outside [addressAllowlist]. This is what keeps
  *    addresses out of exception messages and any future reason/detail text
@@ -83,17 +84,24 @@ class NoSensitiveDataInLogsTest {
     private val addressWord = Regex("(?i)\\baddress\\b|\\bmac\\b")
 
     /**
-     * Measurement fields of the weigh-in and blood-pressure models as
-     * property accesses, with prefix matching so renamed units stay covered
-     * (`.systolicMmHg`, `.pulseBpm`, `.heartRateBpm` - heart rate IS the
-     * pulse of a blood-pressure reading, `.heightMeters`, `.weightKg`,
-     * `.boneMassKg`, ...). `pulse(?!less)` keeps the UI counter
+     * Measurement fields of the weigh-in, blood-pressure and reverse-export
+     * models as property accesses, with prefix matching so renamed units
+     * stay covered (`.systolicMmHg`, `.pulseBpm`, `.heartRateBpm` - heart
+     * rate IS the pulse of a blood-pressure reading, `.heightMeters`,
+     * `.weightKg`, `.boneMassKg`, ...). `pulse(?!less)` keeps the UI counter
      * `.pulselessCount` out, `hydration(?!Granted)` keeps the permission
      * flag `.hydrationGranted` out.
+     *
+     * The reverse export's fields (epic tefal2garmin-reverse-export, R11)
+     * follow the same prefix rule: the Garmin night's HRV, RMSSD, SpO2,
+     * respiration and skin temperature (`lastNightAvg`, `skinTemp...`),
+     * the VO2 estimates and everything a parsed night or rate carries
+     * (`temperature`, `percentage`, `rate`, `delta`, `baseline`).
      */
     private val measurementField = Regex(
         "\\.(systolic|diastolic|pulse(?!less)|heartRate|height|weight|percentFat|bmi|boneMass|leanBodyMass|bodyWater|water|" +
-            "basalMetabolicRate|hydration(?!Granted)|volumeMl|valueMl)\\w*\\b"
+            "basalMetabolicRate|hydration(?!Granted)|volumeMl|valueMl|" +
+            "hrv|rmssd|spo2|oxygenSaturation|respir|vo2|skinTemp|lastNightAvg|temperature|percentage|rate|delta|baseline)\\w*\\b"
     )
 
     /**
@@ -108,10 +116,12 @@ class NoSensitiveDataInLogsTest {
      * A bare identifier interpolation (no member access, no call) whose
      * name is one of the sensitive objects - their default `toString()`
      * carries values or a Bluetooth address. `${source.name}` and
-     * `${records.size}` are member accesses and stay allowed.
+     * `${records.size}` are member accesses and stay allowed. A bare
+     * `night`/`nights` (a parsed Garmin night, whose data class prints
+     * every value) trips since the reverse export (R11).
      */
     private val bareSensitiveName =
-        Regex("^(readings?|records?|measurements?|sources?|devices?|weighIns?|entit(y|ies))$")
+        Regex("^(readings?|records?|measurements?|sources?|devices?|weighIns?|entit(y|ies)|nights?)$")
 
     /**
      * Files whose string templates may interpolate an address without it ever
@@ -547,6 +557,93 @@ class NoSensitiveDataInLogsTest {
                 "the measurement field rule must not flag $expression",
                 !measurementField.containsMatchIn(expression)
             )
+        }
+    }
+
+    // ------------------------------------------------------------------ //
+    //  The reverse export's fields (epic tefal2garmin-reverse-export, R11) //
+    // ------------------------------------------------------------------ //
+
+    /** Catches a Garmin night's or a rate's value reaching a log through the new field names, prefixes included. */
+    @Test
+    fun `reverse_measurement_fields_trip_the_guard`() {
+        fun reasonsFor(logCallSource: String) =
+            KotlinSourceScanner.analyze("t.kt", kt(logCallSource)).logCalls
+                .flatMap { logCallViolationReasons(it) }
+        // Every field the reverse export parses trips, renamed units included:
+        listOf(
+            "night.hrv",
+            "night.rmssd",
+            "night.spo2",
+            "night.oxygenSaturation",
+            "night.respiratoryRate",
+            "night.respiration",
+            "estimate.vo2Max",
+            "night.skinTempDeviationC",
+            "night.lastNightAvgHrv",
+            "night.temperature",
+            "night.percentage",
+            "night.rate",
+            "night.delta",
+            "night.baseline",
+        ).forEach { expression ->
+            assertTrue("the measurement field rule must flag $expression", measurementField.containsMatchIn(expression))
+        }
+        // ...and through the Log rule itself:
+        listOf(
+            """Log.d(TAG, "hrv §{night.lastNightAvgHrv}")""",
+            """Log.d(TAG, "spo2 §{night.oxygenSaturation}")""",
+            """Log.d(TAG, "pct §{night.percentage} rate §{night.rate}")""",
+            """Log.d(TAG, "deviation " + night.skinTempDeviationC)""",
+        ).forEach { src ->
+            assertTrue("the Log rule must flag: $src", reasonsFor(src).isNotEmpty())
+        }
+    }
+
+    /** Catches a whole parsed night printed through its data class toString(), which carries every value. */
+    @Test
+    fun `a_bare_night_trips_the_guard`() {
+        fun reasonsFor(logCallSource: String) =
+            KotlinSourceScanner.analyze("t.kt", kt(logCallSource)).logCalls
+                .flatMap { logCallViolationReasons(it) }
+        assertTrue("a bare night is a sensitive object", bareSensitiveName.containsMatchIn("night"))
+        assertTrue("a bare nights collection is a sensitive object", bareSensitiveName.containsMatchIn("nights"))
+        listOf(
+            """Log.i(TAG, "night §night")""",
+            """Log.i(TAG, "night §{night}")""",
+            """Log.i(TAG, "nights §nights")""",
+        ).forEach { src ->
+            assertTrue("the bare-name rule must flag: $src", reasonsFor(src).isNotEmpty())
+        }
+        // ...and a bare night in a throwable message (it reaches the logs verbatim):
+        val throwable = KotlinSourceScanner.analyze("t.kt", kt("""throw ExampleException("nights: §nights")""")).throwableCalls
+        assertTrue("the throwable rule must flag a bare night", throwableViolationReasons(throwable.single()).isNotEmpty())
+        // A member access that is not a measurement stays allowed:
+        listOf(
+            """Log.i(TAG, "night §{night.calendarDate}")""",
+            """Log.i(TAG, "nights §{nights.size}")""",
+            """Log.i(TAG, "lastNight §{lastPassEpochMs}")""",
+        ).forEach { src ->
+            assertTrue("the bare-name rule must not flag: $src", reasonsFor(src).isEmpty())
+        }
+    }
+
+    /** Catches the guard forbidding the one form the export IS allowed to log: status names and counts. */
+    @Test
+    fun `summaries_and_counts_stay_allowed`() {
+        fun reasonsFor(logCallSource: String) =
+            KotlinSourceScanner.analyze("t.kt", kt(logCallSource)).logCalls
+                .flatMap { logCallViolationReasons(it) }
+        listOf(
+            """Log.d(TAG, "Reverse export pass: §{result.summary()}")""",
+            """Log.d(TAG, "Reverse export pass: §summary")""",
+            """Log.d(TAG, "HRV=OK(§{outcome.written}), SPO2=§{outcome.status.name}")""",
+            """Log.w(TAG, "The gate for §{metric.name} failed: §{e.javaClass.simpleName}")""",
+            """Log.w(TAG, "The reverse export pass failed: §{e.javaClass.simpleName}")""",
+            """Log.i(TAG, "pass §{result.passEpochMs}")""",
+            """Log.i(TAG, "pass " + result.passEpochMs)""",
+        ).forEach { src ->
+            assertTrue("counts, status names and summaries must stay allowed: $src", reasonsFor(src).isEmpty())
         }
     }
 

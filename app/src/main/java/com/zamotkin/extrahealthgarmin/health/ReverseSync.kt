@@ -33,8 +33,31 @@ data class ReverseSyncResult(val outcomes: Map<ReverseMetric, ReverseMetricOutco
     val isActive: Boolean
         get() = outcomes.values.any { it.status !in INACTIVE_STATUSES }
 
-    private companion object {
-        val INACTIVE_STATUSES = setOf(
+    /**
+     * The pass as a log line: status names and written counts only, one
+     * entry per metric in [ReverseMetric] order — `HRV=OK(3), SPO2=SCHEMA_MISMATCH`.
+     * A count shows only where something was written; a failure's [ReverseMetricOutcome.detail]
+     * never does (requirement R11: logs carry counts only). Nothing ran: `inactive`.
+     */
+    fun summary(): String {
+        if (outcomes.isEmpty()) return "inactive"
+        return ReverseMetric.entries.mapNotNull { metric ->
+            outcomes[metric]?.let { outcome ->
+                val count = if (outcome.written > 0) "(${outcome.written})" else ""
+                "${metric.name}=${outcome.status.name}$count"
+            }
+        }.joinToString(", ")
+    }
+
+    companion object {
+        /**
+         * The inert answer of a facade that knows nothing about the export
+         * (the interface's default members): no outcomes, no pass time,
+         * never active.
+         */
+        val INACTIVE = ReverseSyncResult(outcomes = emptyMap(), passEpochMs = null)
+
+        private val INACTIVE_STATUSES = setOf(
             ReverseMetricStatus.NOT_ENABLED,
             ReverseMetricStatus.PERMISSION_MISSING,
             ReverseMetricStatus.UNAVAILABLE

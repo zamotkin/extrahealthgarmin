@@ -84,4 +84,34 @@ class HealthSyncWiringTest {
             second
         )
     }
+
+    /**
+     * Catches the foreground pass and the worker each building a reverse
+     * export engine (task tefal2garmin-reverse-export-l9k.4): the engine
+     * serializes its passes on an INSTANCE mutex, so two engines over one
+     * state file would interleave their Garmin requests and overwrite each
+     * other's journal. The facade calls this accessor on every pass - both
+     * callers must land on the one memoized engine.
+     */
+    @Test
+    fun `reverse_sync_is_one_instance_per_process`() {
+        val first = HealthSyncWiring.reverseSync(context())
+        val second = HealthSyncWiring.reverseSync(context())
+
+        assertSame(
+            "every reverse export caller must share one ReverseSync",
+            first,
+            second
+        )
+    }
+
+    /** Catches the overview and the engine reading the write access through two different sinks. */
+    @Test
+    fun `reverse_record_sink_is_one_instance_per_process`() {
+        assertSame(
+            "the engine's gates and the overview must ask the same Health Connect sink",
+            HealthSyncWiring.reverseRecordSink(context()),
+            HealthSyncWiring.reverseRecordSink(context())
+        )
+    }
 }

@@ -915,6 +915,33 @@ class ReverseSyncTest {
         assertTrue(result.isActive)
     }
 
+    /** Catches a log line printing a reason, a digest or a value instead of the status names and counts the summary is allowed to carry (R11). */
+    @Test
+    fun `summary_prints_status_names_and_counts_only`() {
+        val result = ReverseSyncResult(
+            outcomes = linkedMapOf(
+                ReverseMetric.SPO2 to ReverseMetricOutcome(ReverseMetricStatus.SCHEMA_MISMATCH, 0, "object{a:number}"),
+                ReverseMetric.HRV to ReverseMetricOutcome(ReverseMetricStatus.OK, 3),
+                ReverseMetric.VO2_MAX to ReverseMetricOutcome(ReverseMetricStatus.RETRYABLE, 2, "GarminConnectionError HTTP 500")
+            ),
+            passEpochMs = 1L
+        )
+
+        // ReverseMetric order (HRV, SPO2, ..., VO2_MAX, ...), a count only where something was written, never a detail.
+        assertEquals("HRV=OK(3), SPO2=SCHEMA_MISMATCH, VO2_MAX=RETRYABLE(2)", result.summary())
+        assertEquals("NO_DATA has no count", "HRV=NO_DATA", ReverseSyncResult(mapOf(ReverseMetric.HRV to ReverseMetricOutcome(ReverseMetricStatus.NO_DATA)), 1L).summary())
+        assertEquals("inactive", ReverseSyncResult.INACTIVE.summary())
+    }
+
+    /** Catches the inert default of the facade's members ever reading as an active pass. */
+    @Test
+    fun `inactive_result_is_not_active`() {
+        assertTrue(ReverseSyncResult.INACTIVE.outcomes.isEmpty())
+        assertNull(ReverseSyncResult.INACTIVE.passEpochMs)
+        assertFalse(ReverseSyncResult.INACTIVE.isActive)
+        assertFalse("a switched-off pass is inactive too", ReverseSyncResult(mapOf(ReverseMetric.HRV to ReverseMetricOutcome(ReverseMetricStatus.NOT_ENABLED)), null).isActive)
+    }
+
     /** Catches two passes interleaving their requests, or the second one overwriting the first one's journal. */
     @Test
     fun `concurrent_passes_do_not_interleave`() = runTest {

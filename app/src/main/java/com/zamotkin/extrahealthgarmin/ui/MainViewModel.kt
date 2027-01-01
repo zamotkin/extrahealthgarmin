@@ -22,10 +22,13 @@ import com.zamotkin.extrahealthgarmin.health.HcSdkStatus
 import com.zamotkin.extrahealthgarmin.health.HealthPermissions
 import com.zamotkin.extrahealthgarmin.health.HealthSyncFacade
 import com.zamotkin.extrahealthgarmin.health.HealthSyncWiring
+import com.zamotkin.extrahealthgarmin.health.ReverseMetricStatus
 import com.zamotkin.extrahealthgarmin.health.SyncResult
 import com.zamotkin.extrahealthgarmin.omron.BloodPressureReading
 import com.zamotkin.extrahealthgarmin.omron.data.BloodPressureDatabase
 import com.zamotkin.extrahealthgarmin.omron.data.OmronBpRepository
+import com.zamotkin.extrahealthgarmin.ui.common.ReverseHomeUi
+import com.zamotkin.extrahealthgarmin.ui.common.reverseHomeUi
 import java.time.Duration
 
 /**
@@ -98,7 +101,18 @@ data class MainUiState(
      * empty — so Home simply renders nothing, never a false "empty"
      * story: the block has no loaded marker by design, absence is silence).
      */
-    val lastBloodPressure: LatestBpUi? = null
+    val lastBloodPressure: LatestBpUi? = null,
+
+    // Reverse export (Garmin Connect -> Health Connect, task
+    // tefal2garmin-reverse-export-l9k.4): the quiet Home line.
+
+    /**
+     * What the Home tab renders of the reverse export, recomputed from
+     * [HealthSyncFacade.reverseOverview] after every status refresh and every
+     * pass; `null` while nothing is known or the export is off (requirement
+     * R9: no line at all). A failing overview leaves the previous value.
+     */
+    val reverseHome: ReverseHomeUi? = null
 )
 
 /**
@@ -424,12 +438,31 @@ class MainViewModel(
                     hcLastSyncEpochMs = hcFacade.lastSyncEpochMs() ?: it.hcLastSyncEpochMs
                 )
             }
+            refreshReverseHome()
             refreshLastWeighInOnce()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Health Connect status refresh failed", e)
             updateState { it.copy(hcSyncError = e.message ?: e.javaClass.simpleName) }
+        }
+    }
+
+    /**
+     * Read-only refresh of the Home line of the reverse export: the facade's
+     * overview through the pure [reverseHomeUi] mapping. Runs after every
+     * status refresh and after every sync pass, so "Sync now" and a switch
+     * change in Settings both reach Home. Never throws — a failing overview
+     * keeps the previous line (an honest "unknown", never a false "off").
+     */
+    private suspend fun refreshReverseHome() {
+        try {
+            val line = reverseHomeUi(hcFacade.reverseOverview())
+            updateState { it.copy(reverseHome = line) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Reverse export overview failed", e)
         }
     }
 
@@ -553,6 +586,7 @@ class MainViewModel(
                 handleSyncResult(pass(), userInitiated)
                 syncBloodPressure()
                 syncHydration()
+                syncReverse(userInitiated)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -573,9 +607,39 @@ class MainViewModel(
             // A pass may have brought a new weigh-in into Health Connect's
             // matured window — refresh what the hero shows (read-only, never
             // throws). The BP block rides along: a read pass elsewhere may
-            // have stored rows since Home last looked.
+            // have stored rows since Home last looked, and so does the
+            // reverse export's line: the pass may have written or failed.
             refreshLastWeighInOnce()
             refreshLastBloodPressure()
+            refreshReverseHome()
+        }
+    }
+
+    /**
+     * Best effort after the hydration phase, like the two above: the reverse
+     * export pass (task tefal2garmin-reverse-export-l9k.4). Its outcome only
+     * reaches the log, with one exception — a rejected Garmin session
+     * surfaces the Connect Garmin entry point and, for a MANUAL pass only,
+     * opens the login dialog; an automatic pass never does (the export's
+     * own Home line tells the rest). A throwing facade marks nothing: the
+     * weigh-in pass's state is the pass's state.
+     */
+    private suspend fun syncReverse(userInitiated: Boolean) {
+        try {
+            val result = hcFacade.syncReverse()
+            Log.d(TAG, "Reverse export pass: ${result.summary()}")
+            if (result.outcomes.values.any { it.status == ReverseMetricStatus.LOGIN_REQUIRED }) {
+                updateState { state ->
+                    // The repository cleared the stored tokens on the
+                    // rejection: the session is gone, as for SyncResult.LoginRequired.
+                    val withoutDialog = state.copy(garminConnected = false)
+                    if (userInitiated) withoutDialog.copy(showLoginDialog = true) else withoutDialog
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Reverse export pass failed", e)
         }
     }
 

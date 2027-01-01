@@ -547,6 +547,12 @@ class MainViewModelUploadTest {
             // reading (owner request: the quiet second metric under the
             // weigh-in hero) - data, never an action.
             "lastBloodPressure",
+            // The reverse export's quiet line (task
+            // tefal2garmin-reverse-export-l9k.4): a read-only projection of
+            // the facade's overview through ui/common/ReverseStatusUi - the
+            // label resources, the pass time and a problem flag; data, never
+            // an action, and absent while the export is off (R9).
+            "reverseHome",
         )
         val names = MainUiState::class.java.declaredFields
             .filterNot { it.isSynthetic || it.name.startsWith("$") }

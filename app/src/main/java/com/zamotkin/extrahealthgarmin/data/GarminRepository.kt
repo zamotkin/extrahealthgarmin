@@ -2,12 +2,14 @@ package com.zamotkin.extrahealthgarmin.data
 
 import android.content.Context
 import android.util.Log
+import com.zamotkin.extrahealthgarmin.garmin.ApiGetResult
 import com.zamotkin.extrahealthgarmin.garmin.BpUploadJournal
 import com.zamotkin.extrahealthgarmin.garmin.GarminAuthClient
 import com.zamotkin.extrahealthgarmin.garmin.GarminAuthError
 import com.zamotkin.extrahealthgarmin.garmin.GarminConnectionError
 import com.zamotkin.extrahealthgarmin.garmin.GarminExistingWeighIn
 import com.zamotkin.extrahealthgarmin.garmin.GarminExistingWeighIns
+import com.zamotkin.extrahealthgarmin.garmin.GarminNotFoundError
 import com.zamotkin.extrahealthgarmin.garmin.GarminProfileHeight
 import com.zamotkin.extrahealthgarmin.garmin.GarminTooManyRequestsError
 import com.zamotkin.extrahealthgarmin.garmin.GarminTokenStore
@@ -22,6 +24,7 @@ import com.zamotkin.extrahealthgarmin.garmin.SharedPreferencesTokenPersistence
 import com.zamotkin.extrahealthgarmin.garmin.UploadJournal
 import com.zamotkin.extrahealthgarmin.garmin.UploadResult
 import com.zamotkin.extrahealthgarmin.garmin.bpJournalKey
+import com.zamotkin.extrahealthgarmin.garmin.wellness.WellnessReply
 import com.zamotkin.extrahealthgarmin.omron.BloodPressureReading
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -104,6 +107,15 @@ internal interface GarminRemote {
      * before a fresh [login] can restart an MFA flow (the "resend code" path).
      */
     fun logout()
+
+    /**
+     * One authenticated GET on the stored session ([tokens]), returning the
+     * body plus the possibly refreshed tokens. The reverse export's only
+     * Garmin read (task tefal2garmin-reverse-export-l9k.4); the default body
+     * keeps every test fake of this seam untouched.
+     */
+    suspend fun wellnessGet(path: String, tokens: GarminTokens): ApiGetResult =
+        throw UnsupportedOperationException("wellness reads are not available on this remote")
 }
 
 /** [GarminRemote.fetchExistingWeighIns] result plus the (possibly refreshed) tokens it used. */
@@ -152,6 +164,10 @@ internal class HttpGarminRemote(
         records: List<BloodPressureReading>,
         tokens: GarminTokens
     ): UploadResult = uploadClient.uploadBloodPressure(records, tokens)
+
+    /** The same authenticated GET the existing-weigh-ins and profile reads use: refresh-on-expiry, one retry after a 401. */
+    override suspend fun wellnessGet(path: String, tokens: GarminTokens): ApiGetResult =
+        authClient.apiGet(tokens, path)
 
     override fun logout() = authClient.logout()
 }
@@ -516,6 +532,51 @@ class GarminRepository internal constructor(
             }
         }
 
+    /**
+     * One authenticated Garmin Connect read for the reverse export (task
+     * tefal2garmin-reverse-export-l9k.4) — the ONLY way the export talks to
+     * Garmin: the stored DI OAuth2 session, no second login, no second auth
+     * client or token store (requirement R6). Never throws;
+     * [CancellationException] is rethrown.
+     *
+     * The reply table: no stored token is [WellnessReply.LoginRequired]
+     * without a request; a successful read saves its rotated tokens through
+     * [persistRotatedTokens] — the sign-out gate, so a read in flight during
+     * a sign-out cannot resurrect the session — and answers
+     * [WellnessReply.Ok]; HTTP 404 is [WellnessReply.NoData] (nothing
+     * recorded is not an error); a rejected token clears the stored tokens
+     * and answers [WellnessReply.LoginRequired], exactly like the weigh-in
+     * upload path; HTTP 429 is [WellnessReply.RateLimited]; anything else is
+     * [WellnessReply.Unavailable] carrying the exception's simple class name
+     * and, for a connection error that has one, its HTTP status — never a
+     * message (a network failure's names the path) and never a response body.
+     */
+    suspend fun wellnessGet(path: String): WellnessReply =
+        withContext(Dispatchers.IO) {
+            try {
+                val tokens = tokenStore.load()
+                    ?: return@withContext WellnessReply.LoginRequired
+                val result = remote.wellnessGet(path, tokens)
+                persistRotatedTokens(result.tokens)
+                WellnessReply.Ok(result.body)
+            } catch (e: GarminNotFoundError) {
+                WellnessReply.NoData
+            } catch (e: GarminAuthError) {
+                Log.w(TAG, "Wellness read: auth rejected (${reasonOf(e)}) - clearing stored tokens")
+                tokenStore.clear()
+                WellnessReply.LoginRequired
+            } catch (e: GarminTooManyRequestsError) {
+                WellnessReply.RateLimited
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The throwable is left out of the log on purpose: its message
+                // may quote a path or, chained, a response body.
+                Log.w(TAG, "Wellness read failed: ${failureDetail(e)}")
+                WellnessReply.Unavailable(failureDetail(e))
+            }
+        }
+
     companion object {
         private const val TAG = "GarminRepository"
 
@@ -523,6 +584,21 @@ class GarminRepository internal constructor(
         private fun defaultRemote(): GarminRemote {
             val authClient = GarminAuthClient()
             return HttpGarminRemote(authClient, GarminUploadClient(authClient))
+        }
+
+        /** The `HTTP 500` of a connection error's message, when it carries one. */
+        private val HTTP_STATUS = Regex("HTTP \\d{3}")
+
+        /**
+         * What a failed wellness read remembers of its exception: the simple
+         * class name, plus the HTTP status a [GarminConnectionError]'s
+         * message carries. Nothing else of the message — it can name a path
+         * or, chained, quote a response — so the reason is safe to log and
+         * to keep as a stats detail.
+         */
+        private fun failureDetail(e: Exception): String {
+            val status = (e as? GarminConnectionError)?.message?.let { HTTP_STATUS.find(it)?.value }
+            return listOfNotNull(e.javaClass.simpleName, status).joinToString(" ")
         }
     }
 }

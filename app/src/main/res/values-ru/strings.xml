@@ -29,6 +29,13 @@
     <string name="home_hero_empty">Взвешиваний пока нет — синхронизируйте, чтобы загрузить их из Health Connect</string>
     <string name="home_status_all_ok">Health Connect и Garmin подключены</string>
 
+    <!-- Reverse export (Garmin Connect -> Health Connect): metric labels -->
+    <string name="reverse_metric_hrv">Вариабельность сердечного ритма</string>
+    <string name="reverse_metric_spo2">Кислород в крови (SpO2)</string>
+    <string name="reverse_metric_respiration">Дыхание</string>
+    <string name="reverse_metric_vo2_max">VO2 max</string>
+    <string name="reverse_metric_skin_temperature">Температура кожи</string>
+
     <!-- Garmin connection + upload -->
     <string name="connect_garmin">Подключить Garmin</string>
     <string name="garmin_connected">Garmin подключен</string>

@@ -4,16 +4,19 @@ import android.content.Context
 import android.util.Log
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
+import androidx.health.connect.client.records.Record
 import com.zamotkin.extrahealthgarmin.data.GarminBloodPressureRepository
 import com.zamotkin.extrahealthgarmin.data.GarminHydrationRepository
 import com.zamotkin.extrahealthgarmin.data.GarminRepository
 import com.zamotkin.extrahealthgarmin.data.GarminUploadOrchestrator
+import com.zamotkin.extrahealthgarmin.data.GarminWellnessRemote
 import com.zamotkin.extrahealthgarmin.devices.SourceRegistry
 import com.zamotkin.extrahealthgarmin.devices.ble1810.Ble1810BpSourceType
 import com.zamotkin.extrahealthgarmin.devices.healthconnect.HealthConnectBpSourceType
 import com.zamotkin.extrahealthgarmin.devices.omron.OmronBleSourceType
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSourceStore
 import com.zamotkin.extrahealthgarmin.devices.store.FileConnectedSourceStore
+import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.time.Duration
 import java.time.Instant
@@ -69,8 +72,134 @@ interface HealthSyncFacade {
      */
     suspend fun lastWeighIn(): WeighInMeasurement? = null
 
+    // Reverse export (Garmin Connect -> Health Connect, task
+    // tefal2garmin-reverse-export-l9k.4). Every member has an inert default
+    // so the existing fakes stay untouched; the production bodies live in
+    // [RealHealthSyncFacade] over the one process-wide engine.
+
+    /** Runs one [ReverseSync] pass: every selected metric that passes its gates, or [ReverseSyncResult.INACTIVE]. */
+    suspend fun syncReverse(): ReverseSyncResult = ReverseSyncResult.INACTIVE
+
+    /** Re-runs the last [window] days of every selected metric ([ReverseSync.backfill]). */
+    suspend fun reverseBackfill(window: Duration): ReverseSyncResult = ReverseSyncResult.INACTIVE
+
+    /** What the interface draws the export from, or `null` when nothing is known about it. */
+    suspend fun reverseOverview(): ReverseOverview? = null
+
+    /** Turns the export's master switch; the selected metrics stay selected. */
+    suspend fun setReverseEnabled(enabled: Boolean) {}
+
+    /** Selects or drops a metric; selecting one turns the master switch on. */
+    suspend fun setReverseMetric(metric: ReverseMetric, on: Boolean) {}
+
     /** Permissions for the Health Connect permission screen (see [HealthPermissions]). */
     fun permissionsToRequest(): Set<String>
+}
+
+/** Whether one metric of the reverse export can be written right now: its write permission is granted, and Health Connect on this device can store its record type. */
+data class ReverseMetricAccess(val permissionGranted: Boolean, val recordAvailable: Boolean)
+
+/**
+ * What the interface needs to draw the reverse export (task
+ * tefal2garmin-reverse-export-l9k.4): the persisted state and, per selected
+ * metric, whether it can sync right now — the same two gates a pass applies
+ * ([ReverseSync]: write permission, then record support), so what the
+ * interface offers as active is exactly what the next pass runs.
+ */
+data class ReverseOverview(
+    val state: ReverseSyncState,
+    val access: Map<ReverseMetric, ReverseMetricAccess> = emptyMap()
+) {
+    /** Selected, permitted and available — what a pass runs right now, in [ReverseMetric] order. */
+    val activeMetrics: Set<ReverseMetric> = ReverseMetric.entries.filterTo(LinkedHashSet()) { metric ->
+        metric in state.metrics && access[metric]?.let { it.permissionGranted && it.recordAvailable } == true
+    }
+
+    /** Selected but not both: a pass gates it out and spends no request on it. */
+    val blockedMetrics: Set<ReverseMetric> = ReverseMetric.entries.filterTo(LinkedHashSet()) { metric ->
+        metric in state.metrics && metric !in activeMetrics
+    }
+
+    /**
+     * An active metric's last pass ended with an error — the Home line's
+     * loud case. A blocked or deselected metric's error does not count: that
+     * is the Settings block's story, not an active export failing.
+     */
+    val needsAttention: Boolean
+        get() = activeMetrics.any { state.stats[it]?.lastError != null }
+}
+
+/**
+ * The [ReverseOverview] of [state] under [sink]: `access` for every selected
+ * metric from the sink's granted write permissions and record support. A
+ * sink call that throws counts as `false` (nothing is offered as active on a
+ * doubt); [CancellationException] is rethrown. Never throws otherwise.
+ */
+internal suspend fun reverseOverviewOf(state: ReverseSyncState, sink: HealthRecordSink): ReverseOverview {
+    if (state.metrics.isEmpty()) return ReverseOverview(state)
+    val granted = try {
+        sink.grantedWritePermissions()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Reading the reverse export permissions failed: ${e.javaClass.simpleName}")
+        emptySet()
+    }
+    // In ReverseMetric order, so the map iterates as deterministically as the sets below it.
+    val access = ReverseMetric.entries.filter { it in state.metrics }.associateWith { metric ->
+        val recordAvailable = try {
+            sink.isMetricAvailable(metric)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "The reverse export record check for ${metric.name} failed: ${e.javaClass.simpleName}")
+            false
+        }
+        ReverseMetricAccess(
+            permissionGranted = metric.writePermission in granted,
+            recordAvailable = recordAvailable
+        )
+    }
+    return ReverseOverview(state, access)
+}
+
+private const val TAG = "ReverseOverview"
+
+/**
+ * The write sink of a device without Health Connect: no permission, no
+ * record support, nothing written — so every selected metric is gated out
+ * and a pass costs no Garmin request. The answer of [ResolvingRecordSink]
+ * while [HealthConnectSource.create] is null.
+ */
+internal object UnavailableRecordSink : HealthRecordSink {
+    override suspend fun grantedWritePermissions(): Set<String> = emptySet()
+    override suspend fun isMetricAvailable(metric: ReverseMetric): Boolean = false
+    override suspend fun insert(records: List<Record>): Boolean = false
+}
+
+/**
+ * The reverse export engine's sink ([HealthSyncWiring.reverseRecordSink]):
+ * the record sink of [HealthConnectSource.create] once Health Connect
+ * answers, [UnavailableRecordSink] until then. The engine is built once per
+ * process and would otherwise keep the sink it saw at build time — a device
+ * that gets Health Connect installed later in the same process would stay
+ * "no permission" for every metric until a restart. Once a real sink is
+ * found it is kept: its permission and feature reads are live.
+ */
+private class ResolvingRecordSink(private val context: Context) : HealthRecordSink {
+
+    @Volatile
+    private var resolved: HealthRecordSink? = null
+
+    /** The real sink once Health Connect answers (and from then on), the unavailable one before. */
+    private suspend fun sink(): HealthRecordSink =
+        resolved
+            ?: HealthConnectSource.create(context)?.recordSink()?.also { resolved = it }
+            ?: UnavailableRecordSink
+
+    override suspend fun grantedWritePermissions(): Set<String> = sink().grantedWritePermissions()
+    override suspend fun isMetricAvailable(metric: ReverseMetric): Boolean = sink().isMetricAvailable(metric)
+    override suspend fun insert(records: List<Record>): Boolean = sink().insert(records)
 }
 
 /**
@@ -88,7 +217,15 @@ class RealHealthSyncFacade(
     private val context: Context,
     private val stateStore: SyncStateStore,
     private val uploaderProvider: () -> GarminUploadOrchestrator,
-    private val lockFile: java.io.File? = null
+    private val lockFile: java.io.File? = null,
+    /**
+     * The reverse export engine and its write sink, provided lazily like
+     * [uploaderProvider] — the defaults are the process-wide memos of
+     * [HealthSyncWiring] (one engine serves the foreground pass and the
+     * worker alike); the providers let the JVM tests hand in their own.
+     */
+    private val reverseSyncProvider: () -> ReverseSync = { HealthSyncWiring.reverseSync(context) },
+    private val reverseSinkProvider: () -> HealthRecordSink = { HealthSyncWiring.reverseRecordSink(context) }
 ) : HealthSyncFacade {
 
     override suspend fun status(): HcStatusSnapshot {
@@ -168,6 +305,32 @@ class RealHealthSyncFacade(
         ).measurements.maxByOrNull { it.timestamp }
     }
 
+    // ------------------------------------------------------------------ //
+    //  Reverse export (Garmin Connect -> Health Connect)                 //
+    // ------------------------------------------------------------------ //
+    // Every member goes through the one process-wide engine (its mutex
+    // serializes the foreground pass against the worker's); none throws —
+    // the engine's own contract — and cancellation propagates through it.
+
+    override suspend fun syncReverse(): ReverseSyncResult = reverseSyncProvider().sync()
+
+    override suspend fun reverseBackfill(window: Duration): ReverseSyncResult =
+        reverseSyncProvider().backfill(window)
+
+    /**
+     * The persisted state (the engine's own never-throwing read) with the
+     * access of every selected metric, computed through the engine's sink so
+     * the interface and a pass agree on what "active" means.
+     */
+    override suspend fun reverseOverview(): ReverseOverview =
+        reverseOverviewOf(reverseSyncProvider().status(), reverseSinkProvider())
+
+    override suspend fun setReverseEnabled(enabled: Boolean) =
+        reverseSyncProvider().setEnabled(enabled)
+
+    override suspend fun setReverseMetric(metric: ReverseMetric, on: Boolean) =
+        reverseSyncProvider().setMetric(metric, on)
+
     override fun permissionsToRequest(): Set<String> {
         val backgroundReadAvailable = try {
             HealthConnectClient.getOrCreate(context).features
@@ -227,6 +390,9 @@ object HealthSyncWiring {
     /** Connected blood-pressure sources (devices/, task ...xlg.2). */
     const val BP_SOURCES_FILE_NAME = "bp-sources.json"
 
+    /** Reverse export state: the switches, and per metric its anchor, journal and stats (task ...l9k.4). */
+    const val REVERSE_SYNC_STATE_FILE_NAME = "reverse-sync-state.json"
+
     /**
      * The app's blood-pressure source registry (task
      * tefal2garmin-app-redesign-v3-xlg.2): one entry per source type is the
@@ -283,6 +449,45 @@ object HealthSyncWiring {
                 .also { garminRepository = it }
         }
 
+    /**
+     * The write sink of the reverse export (task
+     * tefal2garmin-reverse-export-l9k.4), MEMOIZED like the engine it serves:
+     * the engine's gates and the facade's [ReverseOverview] must ask the same
+     * sink, or the interface could offer as active a metric the next pass
+     * gates out. A [ResolvingRecordSink]: the record sink of Health Connect
+     * once it answers, [UnavailableRecordSink] before. Lazy on first call for
+     * the same reason as [garminRepository]; holds the APPLICATION context.
+     */
+    fun reverseRecordSink(context: Context): HealthRecordSink =
+        reverseRecordSink ?: synchronized(this) {
+            reverseRecordSink ?: ResolvingRecordSink(context.applicationContext)
+                .also { reverseRecordSink = it }
+        }
+
+    /**
+     * The process-wide reverse export engine (task
+     * tefal2garmin-reverse-export-l9k.4), MEMOIZED like [connectedSourceStore]:
+     * [ReverseSync] serializes its passes on an INSTANCE mutex, and the
+     * foreground pass ("Sync now", the resume pass) and the worker both call
+     * the facade on every pass — two engines over the one state file would
+     * interleave their Garmin requests and overwrite each other's journal.
+     * Garmin is read through [GarminWellnessRemote] over the shared
+     * [garminRepository], so the export inherits its sign-out gate and its
+     * token rules (requirement R6: the stored session, no second login); the
+     * state lives in [REVERSE_SYNC_STATE_FILE_NAME]. Lazy on first call;
+     * holds the APPLICATION context.
+     */
+    fun reverseSync(context: Context): ReverseSync =
+        reverseSync ?: synchronized(this) {
+            reverseSync ?: ReverseSync(
+                remote = GarminWellnessRemote(garminRepository(context)),
+                sink = reverseRecordSink(context),
+                store = FileReverseSyncStateStore(
+                    File(context.applicationContext.filesDir, REVERSE_SYNC_STATE_FILE_NAME)
+                )
+            ).also { reverseSync = it }
+        }
+
     fun facade(context: Context, uploader: GarminUploadOrchestrator? = null): HealthSyncFacade =
         RealHealthSyncFacade(
             // The caller's Context is stored as-is (no applicationContext
@@ -299,4 +504,10 @@ object HealthSyncWiring {
 
     @Volatile
     private var garminRepository: GarminRepository? = null
+
+    @Volatile
+    private var reverseRecordSink: HealthRecordSink? = null
+
+    @Volatile
+    private var reverseSync: ReverseSync? = null
 }
