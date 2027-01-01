@@ -7,7 +7,7 @@
 The release that takes the blood-pressure monitor out of the sync loop: the
 Omron M7 Intelli IT is now read automatically whenever it has something to
 say, and pairing a new monitor walks the full protocol dance by itself. The
-754-test unit suite stays green; the sync engine and Garmin upload paths are
+750-test unit suite stays green; the sync engine and Garmin upload paths are
 unchanged.
 
 ### What changed

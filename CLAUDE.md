@@ -36,30 +36,41 @@ Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
 - `ui/` — the Compose UI (epics tefal2garmin-app-redesign-v3 + minimalist-ui-restructure; `ui/omron`
   and `res/layout` are gone). `ui/kit/theme/EhgTheme` is the single design-token source (dynamic
   color on Android 12+, a health-brand fallback palette, full dark scheme); `ui/kit/components` the
-  shared widgets (EhgButton with `destructive=`, HeroMetric, InfoNote, DestructiveRow, SectionCard,
-  SectionHeader with `subtle=`, StatusRow, EmptyState…). `ui/common/` is the shared mapper layer
-  (`hcStatusLineUi`/`garminStatusLineUi` returning `StatusLineUi` with a `StatusTone`,
-  `sourceDisplayName`, DateTimeFormat's date/time formatters) that Home and Settings render alike.
+  shared widgets (EhgButton with `destructive=`, HeroMetric, CategoryDot, InfoNote, DestructiveRow,
+  SectionCard, SectionHeader with `subtle=`, StatusRow, EmptyState…). `ui/common/` is the shared
+  mapper layer (`hcStatusLineUi`/`garminStatusLineUi` returning `StatusLineUi` with a `StatusTone`,
+  `BloodPressureCategory.classify` — the AHA/ACC 2017 category behind every dot, `sourceNameUi`
+  returning `SourceNameUi` (the type's human name over the raw BLE identity via
+  `sourceServiceIdentity`), DateTimeFormat's date/time formatters) that Home, Measurements and
+  Settings render alike.
   `ui/navigation/AppRoot` owns the Scaffold + bottom nav (Home / Measurements / Settings —
   Measurements renders only while at least one BP source is connected, epic R8) and the app-level
   Garmin login dialog (`GarminLoginDialog` + `LoginDialogVisibility`), opened over whichever tab is
   active from the Settings sign-in entry or a LoginRequired pass. `ui/screens/home` — the data-first
   dashboard: the last weigh-in as a bare `HeroMetric` (tabular figures, the read-only
-  `MainUiState.lastWeighIn` projection of `HealthSyncFacade.lastWeighIn`), one quiet status line
+  `MainUiState.lastWeighIn` projection of `HealthSyncFacade.lastWeighIn`), the latest blood
+  pressure as a quiet second metric under it (leading `CategoryDot`, rendered only while a
+  reading exists — `MainUiState.lastBloodPressure`), one quiet status line
   (ok nearly invisible, problems loud, via the shared mappers), a transient ~9 s upload outcome
   (pure UI state) and "Sync now" (backed by `MainViewModel` at `ui/`); `ui/screens/measurements` —
-  the single BP page: one slim card per connected source (name, last-reading hero, "Read now",
-  transient read status) over the compact day-grouped readings list; `ui/screens/settings` —
+  the single BP page: one slim card per connected source (two-level name, last-reading hero,
+  "Read now", transient read status) over the day-grouped readings list of one-line rows
+  (leading `CategoryDot`, time, sys/dia + pulse, MOV/IHB badges — no per-row source name or sync
+  state); `ui/screens/settings` —
   exactly four groups: Connections (source rows inline + "Add source"), Garmin Connect,
   Health Connect (permission launchers, backfill picker, bp/hydration notes as collapsible
   InfoNotes whose tap-to-allow stays visible while ungranted) and About (version, diagnostics
   behind a collapsed InfoNote); `ui/screens/devices` — the add-source flow (type picker → BLE
-  scan/pair or HC grant → save) and the source detail (sync mode, user slot, autosync toggle,
+  scan/pair or HC grant → **Save**; for an auto-key type Save first runs the "Setting up the
+  monitor" guided-pairing pass — the app bonds with the monitor and programs its key via
+  `OmronPairingSession` — and the row is persisted only when that pass succeeds) and the source
+  detail (sync mode, user slot, autosync toggle,
   "Stored readings" deletes, remove) — the separate source-list screen is gone.
 - `devices/` — the vendor-neutral BP-source seam (epic R2: adding a source type = driver/adapter +
   one registration, no core surgery). `api/` holds the contracts (`BpSource` — never-throwing
   `read`, `BpSourceType` with Ble/Singleton shapes, `SourceCapabilities`, `SourceReadResult`
-  variants); `SourceRegistry` is a plain map (no reflection); `store/ConnectedSourceStore`
+  variants incl. the terminal `KeyRejected`, and `BleSourceScanner` — the add-source scan seam);
+  `SourceRegistry` is a plain map (no reflection); `store/ConnectedSourceStore`
   persists `bp-sources.json` (one row per source: type, name/address, pairing-key ref, user slot,
   sync mode, autosync, last-read anchor, full-read-fallback flag) with row-atomic `update`;
   `omron/OmronBleSource`, `ble1810/` (standard 0x1810 driver + fingerprint journal for clock-less
@@ -96,7 +107,10 @@ Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
   frames; `RecordDecoder` unpacks bit-packed 16-byte EEPROM records (systolic = raw bits + 25);
   `UnlockCodec` frames the 17-byte unlock payloads; `ReadPlanCalculator` turns the ring-buffer
   counters into read commands; `OmronSession` orchestrates the readout over the `OmronTransport`
-  seam; every constant lives in `OmronProtocol`.
+  seam (the §3.3 unlock retries through the Bluetooth encryption window,
+  `UNLOCK_MAX_ATTEMPTS` × `UNLOCK_RETRY_DELAY_MS`); `OmronPairingSession` drives the §3.2 guided
+  pairing (program-mode retry loop → key programming → verify-unlock) behind the add-source
+  flow's setup step; every constant lives in `OmronProtocol`.
 - `omron/ble/` — the Android BLE side. `GattChannelTransport` implements `OmronTransport` with
   16-byte channel chunking over the `GattChannelConnection` seam; `RetryCommandRunner` retries
   each command 5x under a 1s timeout; `OmronGattConnection` is the only file touching

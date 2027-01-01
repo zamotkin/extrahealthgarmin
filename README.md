@@ -19,7 +19,7 @@ Open source (MIT), no ads, no tracking — just your scale and blood-pressure da
 - **🧩 Smart aggregation**: measurements taken at the same time are combined into one weigh-in (weight + fat + BMI, with the height record cached for BMI)
 - **⬆️ Garmin auto-upload**: new weigh-ins are encoded into a FIT file (official Garmin FIT SDK) and uploaded straight into your Garmin Connect account — no manual import
 - **🔐 One-time login**: Garmin sign-in (email + password + MFA verification code, garth-style DI OAuth2) — only Keystore-encrypted tokens are stored, never your credentials
-- **⏱️ Background sync**: a WorkManager job re-syncs roughly every 3 hours when a network connection exists; a manual **Sync now** button is always available
+- **⏱️ Background sync**: a WorkManager job re-syncs roughly every 3 hours when a network connection exists, plus one quick pass every time you open the app; a manual **Sync now** button is always available
 - **✅ Dedup journal**: record ids of uploaded weigh-ins are journaled on-device, so the same weigh-in is never uploaded twice — even across reinstalls of the sync flow or re-reads after a token expiry
 - **💧 Hydration (optional)**: new Health Connect water entries are added to Garmin Connect's daily hydration; deleting or editing an entry corrects Garmin's total
 - **🔁 Offline retry**: failed uploads stay retriable and ride along with the next sync pass (exponential backoff on network problems)
@@ -39,34 +39,40 @@ Every connected source then behaves the same way:
 - **⬆️ Garmin upload**: new readings are encoded into a FIT blood-pressure file (official Garmin FIT SDK) and uploaded as one batch, deduplicated so nothing is ever sent twice
 - **👥 Selected user only**: Omron monitors keep two separate users (USER1 / USER2) — you pick your slot once when adding the source, and the other user's medical data never enters the app; sources without user attribution assign all readings to you
 - **🔁 History / Current sync modes** (per source): **History** re-reads everything the device holds (idempotent), **Current** reads only measurements taken since the last successful read — a failed read never advances the anchor, so nothing is lost
-- **📖 One Measurements page**: one slim card per source (its latest reading front and center, **Read now**) over compact day-grouped readings (systolic/diastolic/pulse, upload status, source tag); the tab appears as soon as a source is connected, and each source's automatic-upload toggle lives in its detail screen
+- **🤖 Automatic reads**: a BLE source with automatic upload on is read unattended — the ~3-hourly background pass and a pass on every app open catch the monitor whenever it advertises (it does so by itself right after a measurement); no button press needed, and a rejected pairing key is never auto-retried
+- **📖 One Measurements page**: one slim card per source (its latest reading front and center, **Read now**) over day-grouped one-line readings — a colored AHA/ACC 2017 category dot, the time, systolic/diastolic/pulse; the tab appears as soon as a source is connected, and each source's automatic-upload toggle lives in its detail screen
 - **🔐 Private by design**: readings never leave the phone except for the Garmin upload — the BLE pairing key is AES-encrypted in the Android Keystore, and the local database is excluded from cloud backups and device transfers
 
-**Pairing an Omron** — start the in-app add-source flow, then put the monitor into pairing mode: hold the Bluetooth button for 3–5 seconds until `-P-` appears on the display and finish in the app — the monitor confirms with `[OK]`. No key is typed: the app manages the pairing key automatically (a manual-entry field remains under an advanced option). The M7 Intelli IT pairs with **one app at a time**: if it is currently paired to Omron Connect, unpair it there first.
+**Pairing an Omron** — pick the monitor in the add-source flow and choose your monitor user, then press and hold the monitor's Bluetooth button until `-P-` appears on the display and tap **Save**: confirm the pairing request on the phone, and behind a "Setting up the monitor" screen the app bonds with the monitor and programs its own key into it — the monitor confirms with `[OK]`, and the first read just works. No key is typed (a manual-entry field remains under an advanced option). The M7 Intelli IT pairs with **one app at a time**: if it is currently paired to Omron Connect, unpair it there first.
 
 ## 🎨 Unified Material 3 interface
 
 One activity, one design system: the whole app is Jetpack Compose with Material 3 — **dynamic color** that follows your wallpaper on Android 12+ (a health-brand palette elsewhere), a full **dark theme**, and a three-tab layout:
 
-- **Home** — a data-first dashboard: the last weigh-in as a large hero metric (weight, fat, BMI, time), one quiet status line that only gets loud when something needs fixing, a transient sync outcome, and the single **Sync now** action
-- **Measurements** — the single blood-pressure page (appears once a BP source is connected): a slim card per source with its latest reading and **Read now**, over compact day-grouped readings
-- **Settings** — exactly four groups: **Connections** (blood-pressure sources listed inline + **Add source** — everything per-source lives in its detail screen), **Garmin Connect** (sign in/out, status), **Health Connect** (permissions, backfill) and **About** (version, diagnostics tucked behind a disclosure)
+- **Home** — a data-first dashboard: the last weigh-in as a large hero metric (weight, fat, BMI, time), the latest blood pressure as a quieter second metric (category dot included) when a reading exists, one quiet status line that only gets loud when something needs fixing, a transient sync outcome, and the single **Sync now** action
+- **Measurements** — the single blood-pressure page (appears once a BP source is connected): a slim card per source with its latest reading and **Read now**, over day-grouped one-line readings with a colored AHA/ACC 2017 category dot and the time beside each value
+- **Settings** — exactly four groups: **Connections** (blood-pressure sources listed inline by type name — "Omron M7 Intelli IT" over the raw BLE name as small service text — + **Add source**; everything per-source lives in its detail screen), **Garmin Connect** (sign in/out, status), **Health Connect** (permissions, backfill) and **About** (version, diagnostics tucked behind a disclosure)
 
 ## 📸 Screenshots
 
 | Home | Settings |
 | :---: | :---: |
-| <img src="docs/screenshots/home.png" width="260" alt="Extra Health Garmin home — the last weigh-in as a large hero metric with fat and BMI when present, one quiet status line and the Sync now button"> | <img src="docs/screenshots/settings.png" width="260" alt="Extra Health Garmin settings — four groups: Connections with Add source, Garmin Connect, Health Connect and About"> |
+| <img src="docs/screenshots/home.png" width="260" alt="Extra Health Garmin home — the last weigh-in as a large hero metric with fat and BMI when present, the latest blood pressure as a quieter second metric under it, one quiet status line and the Sync now button"> | <img src="docs/screenshots/settings.png" width="260" alt="Extra Health Garmin settings — the Connections group with the connected Omron M7 Intelli IT source and Add source, followed by the Garmin Connect and Health Connect groups"> |
+| <img src="docs/screenshots/measurements.png" width="260" alt="Extra Health Garmin measurements — a card per connected blood-pressure source with its latest reading and Read now, over day-grouped one-line readings with colored AHA/ACC 2017 category dots and times"> | <img src="docs/screenshots/source-detail.png" width="260" alt="Extra Health Garmin source detail — Omron M7 Intelli IT title over the raw BLE name, device user, sync mode, automatic upload toggle, stored readings and remove"> |
 
-*Home — the data-first dashboard: last weigh-in hero, one quiet status line, one Sync now action.*
+*Home — the data-first dashboard: last weigh-in hero, latest blood pressure, one quiet status line, one Sync now action.*
 
 *Settings — exactly four groups; each connected source opens its own detail screen (sync mode, automatic upload, stored readings).*
 
-The add-source flow, captured on a real phone with an Omron M7 Intelli IT running the Russian UI (the app is fully English and Russian):
+*Measurements — one card per connected source over one-line readings with their AHA/ACC 2017 category dots.*
+
+*Source detail — everything per-source: sync mode, device user, automatic upload, stored readings, remove (which also drops the Bluetooth bond).*
+
+The add-source flow, captured on a real phone:
 
 | Add source — type picker | Add source — BLE scanning |
 | :---: | :---: |
-| <img src="docs/images/screenshot-add-source-type-picker.png" width="260" alt="Add blood-pressure source — type picker with Omron M7 Intelli IT, standard BLE blood pressure monitor and Health Connect options"> | <img src="docs/images/screenshot-add-source-ble-scan.png" width="260" alt="Add blood-pressure source — Bluetooth LE scan for blood-pressure monitors with a stop control"> |
+| <img src="docs/images/screenshot-add-source-type-picker.png" width="260" alt="Add blood-pressure source — type picker with Omron M7 Intelli IT, standard BLE blood pressure monitor and Health Connect options"> | <img src="docs/images/screenshot-add-source-ble-scan.png" width="260" alt="Add blood-pressure source — Bluetooth LE scan that has found an Omron monitor (name, address, signal strength), with a stop control"> |
 
 ## 🚀 Quick Start — install, link Garmin Connect, connect a monitor, sync
 
@@ -83,7 +89,7 @@ On first sync the app backfills weigh-ins from the last 30 days; after that it p
 1. **Grant permissions** — in Settings → Health Connect, grant the read permissions for weigh-ins (and optionally blood pressure / hydration)
 2. **Connect Garmin** — sign in once with your Garmin email, password and (if enabled) MFA code; tokens are refreshed automatically afterwards
 3. **Add a blood-pressure source** — Settings → Connections → **Add source**: pick Omron M7 Intelli IT, a standard BLE monitor or Health Connect, and follow the pairing or grant steps
-4. **Sync** — tap **Sync now** on Home (or let the ~3-hourly background sync do it) and **Read now** on the Measurements tab; with a source's automatic-upload toggle on (in its detail screen), readings reach Garmin Connect right after each read
+4. **Sync** — tap **Sync now** on Home (or let the ~3-hourly background sync or the pass on each app open do it); blood pressure syncs by itself once a source's automatic upload is on (in its detail screen) — the monitor is read on every app open and by each background pass while it is awake — and **Read now** on the Measurements tab stays for on-demand reads
 
 ## ⚠️ Limitations
 
@@ -109,10 +115,10 @@ MVVM, single activity, Jetpack Compose (Material 3, dynamic color + dark theme)
 │   ├── kit/                     — EhgTheme + shared components (HeroMetric, InfoNote…)
 │   ├── common/                  — shared status/date/source-name mappers (StatusTone)
 │   ├── navigation/AppRoot       — bottom nav + app-level Garmin login dialog
-│   ├── screens/home             — last-weigh-in hero dashboard + Sync now
-│   ├── screens/measurements     — BP page: slim source cards + day-grouped readings
+│   ├── screens/home             — last-weigh-in hero + latest-BP dashboard + Sync now
+│   ├── screens/measurements     — BP page: source cards + one-line category-dot readings
 │   ├── screens/settings         — Connections / Garmin Connect / Health Connect / About
-│   └── screens/devices          — add-source flow + source detail
+│   └── screens/devices          — add-source flow (guided pairing) + source detail
 ├── devices/                     — pluggable blood-pressure sources
 │   ├── api/ + SourceRegistry    — vendor-neutral BpSource seam
 │   ├── store/                   — connected-sources state (atomic JSON)
@@ -120,8 +126,8 @@ MVVM, single activity, Jetpack Compose (Material 3, dynamic color + dark theme)
 ├── health/                      — Health Connect weigh-in sync core
 │   ├── HealthConnectSource      — record reads + changes tokens
 │   ├── BodyMeasurementAggregator— correlates measurements into weigh-ins
-│   ├── SyncEngine + SyncWorker  — one sync pass, foreground or ~3-hourly background
-│   └── SyncAlerts · BloodPressureSync · HydrationSync
+│   ├── SyncEngine + SyncWorker  — one sync pass: foreground, ~3-hourly background, app open
+│   └── SyncAlerts · BloodPressureSync · HydrationSync · BleBpBackgroundSync
 ├── omron/                       — Omron M7 wire protocol, BLE transport, Room store
 ├── garmin/                      — DI OAuth2 auth (Keystore tokens), FIT builders,
 │                                  upload client, dedup journals, redacting logger
@@ -157,7 +163,7 @@ Sync state is deliberately plain JSON in `filesDir` (no DataStore): weigh-in boo
 # Release build (needs local app/release.keystore — gitignored)
 ./gradlew assembleRelease
 
-# Run tests (708 unit tests)
+# Run tests (750 unit tests)
 ./gradlew testDebugUnitTest
 
 # Lint check
