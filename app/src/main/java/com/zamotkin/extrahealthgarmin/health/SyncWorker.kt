@@ -6,8 +6,10 @@ import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.ListenableWorker
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -17,7 +19,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Background Health Connect -> Garmin sync (task 2b). Runs the exact same
  * [SyncEngine] pass as the manual "Sync now" button, but enqueued by
- * WorkManager every ~3 hours while a network connection exists.
+ * WorkManager every ~3 hours while a network connection exists, plus one
+ * one-time pass per app open ([enqueueAppOpenSync], epic tefal2garmin-rgu).
  *
  * Two entry points by design (documented split):
  *  - FOREGROUND/manual: MainViewModel calls the engine directly through
@@ -124,6 +127,9 @@ class SyncWorker(
         /** Unique periodic work name ("hc-sync"). */
         const val UNIQUE_WORK_NAME = "hc-sync"
 
+        /** Unique one-time app-open work name ("hc-sync-app-open"). */
+        const val UNIQUE_APP_OPEN_WORK_NAME = "hc-sync-app-open"
+
         /**
          * Enqueues the ~3h periodic sync (network-constrained, exponential
          * backoff). KEEP: an already-scheduled request is never re-created,
@@ -141,6 +147,34 @@ class SyncWorker(
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 UNIQUE_WORK_NAME,
                 ExistingPeriodicWorkPolicy.KEEP,
+                request
+            )
+        }
+
+        /**
+         * Enqueues a one-time sync pass on app open (epic tefal2garmin-rgu).
+         * WHY: the Omron monitor self-advertises for a short window right
+         * after each measurement, so a pass that runs WHEN THE USER OPENS
+         * THE APP catches that window without any button — outside it the
+         * built-in discovery scan quietly no-ops. The pass is fully
+         * idempotent (changes tokens, upload journals, insert-ignore Room
+         * rows), so an extra run is always free. Same constraints and
+         * backoff as the periodic pass; not expedited. KEEP: while a pass
+         * with this name is pending or running, rapid re-opens enqueue
+         * nothing — they never stack passes.
+         */
+        fun enqueueAppOpenSync(context: Context) {
+            val request = OneTimeWorkRequestBuilder<SyncWorker>()
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .build()
+                )
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                UNIQUE_APP_OPEN_WORK_NAME,
+                ExistingWorkPolicy.KEEP,
                 request
             )
         }

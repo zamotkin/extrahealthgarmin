@@ -85,6 +85,11 @@ class MainActivity : AppCompatActivity() {
         // — idempotent across every launch.
         SyncWorker.enqueuePeriodicSync(this)
 
+        // One-time app-open pass (epic tefal2garmin-rgu): catches the Omron
+        // monitor's post-measurement advertising window; KEEP — rapid
+        // re-opens never stack passes.
+        SyncWorker.enqueueAppOpenSync(this)
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED

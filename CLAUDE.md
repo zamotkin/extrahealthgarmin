@@ -132,7 +132,9 @@ database in `omron/data/`.
 ### Main flow
 
 1. `MainActivity.onCreate` calls `enableEdgeToEdge()`, enqueues the periodic `SyncWorker`
-   (idempotent) and renders `AppRoot` (bottom nav: Home / Measurements / Settings). The Health
+   (idempotent) plus one one-time app-open pass of it (epic tefal2garmin-rgu — the Omron
+   monitor self-advertises right after a measurement) and renders `AppRoot` (bottom nav:
+   Home / Measurements / Settings). The Health
    Connect permission screen, the Play Store fallback and the Health Connect settings deep link
    are launched from the Settings tab's Compose UI via Activity-Result contracts; the
    permission-usage rationale deep link opens the app-level privacy dialog.
