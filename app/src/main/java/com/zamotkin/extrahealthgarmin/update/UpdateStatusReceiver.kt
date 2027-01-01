@@ -46,7 +46,10 @@ object UpdateStatusMapper {
 class UpdateStatusReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != ACTION_UPDATE_STATUS) return
+        // An off build (R8) has no updater: the manifest strip already
+        // removes this receiver there, and this guard makes it dead on its
+        // own as well - before it touches the controller.
+        if (!shouldHandle(intent.action, UpdateWiring.isEnabled())) return
         try {
             handle(context, intent)
         } catch (e: Exception) {
@@ -89,6 +92,14 @@ class UpdateStatusReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_UPDATE_STATUS = "com.zamotkin.extrahealthgarmin.update.STATUS"
+
+        /**
+         * Whether a broadcast is the install status of a build that carries
+         * the updater: the right action AND the distribution switch on.
+         * Pure, so the switch guard is pinned on the plain JVM.
+         */
+        fun shouldHandle(action: String?, selfUpdateEnabled: Boolean): Boolean =
+            selfUpdateEnabled && action == ACTION_UPDATE_STATUS
 
         private const val TAG = "UpdateStatusReceiver"
 
