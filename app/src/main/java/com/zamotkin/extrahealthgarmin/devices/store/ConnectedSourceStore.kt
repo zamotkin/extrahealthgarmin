@@ -47,6 +47,15 @@ import java.io.IOException
  *   phase and the app-open pass honor it too. Defaults to true, and a row
  *   saved before the field existed loads as true (the pre-sources
  *   default).
+ * @property watchPresence the per-source device-presence watch flag (epic
+ *   tefal2garmin-w48): when on AND the system can observe companion-device
+ *   presence (see devices/presence/PresenceWatchAvailability), the system
+ *   waking the app for this monitor schedules one background read pass -
+ *   the monitor self-advertises right after a measurement, so the pass
+ *   catches that window without the app being open. Off by default, and a
+ *   row saved before the field existed loads as false (nothing changes for
+ *   existing sources; the observation registration itself arrives with
+ *   the next task of the epic).
  * @property createdAt when the source was connected, epoch ms
  */
 data class ConnectedSource(
@@ -60,6 +69,7 @@ data class ConnectedSource(
     val lastReadAnchor: Long? = null,
     val fullReadFallbackPending: Boolean = false,
     val autoSync: Boolean = true,
+    val watchPresence: Boolean = false,
     val createdAt: Long
 )
 
@@ -211,6 +221,7 @@ class FileConnectedSourceStore(private val file: File) : ConnectedSourceStore {
                 lastReadAnchor = item.optNullableLong(KEY_LAST_READ_ANCHOR),
                 fullReadFallbackPending = item.optBoolean(KEY_FULL_READ_FALLBACK, false),
                 autoSync = item.optBoolean(KEY_AUTO_SYNC, true),
+                watchPresence = item.optBoolean(KEY_WATCH_PRESENCE, false),
                 createdAt = item.getLong(KEY_CREATED_AT)
             )
         }
@@ -231,6 +242,7 @@ class FileConnectedSourceStore(private val file: File) : ConnectedSourceStore {
                     .put(KEY_LAST_READ_ANCHOR, source.lastReadAnchor ?: JSONObject.NULL)
                     .put(KEY_FULL_READ_FALLBACK, source.fullReadFallbackPending)
                     .put(KEY_AUTO_SYNC, source.autoSync)
+                    .put(KEY_WATCH_PRESENCE, source.watchPresence)
                     .put(KEY_CREATED_AT, source.createdAt)
             })
         )
@@ -302,6 +314,7 @@ class FileConnectedSourceStore(private val file: File) : ConnectedSourceStore {
         const val KEY_LAST_READ_ANCHOR = "lastReadAnchor"
         const val KEY_FULL_READ_FALLBACK = "fullReadFallbackPending"
         const val KEY_AUTO_SYNC = "autoSync"
+        const val KEY_WATCH_PRESENCE = "watchPresence"
         const val KEY_CREATED_AT = "createdAt"
     }
 }

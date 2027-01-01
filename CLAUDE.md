@@ -76,8 +76,8 @@ Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
   variants incl. the terminal `KeyRejected`, and `BleSourceScanner` — the add-source scan seam);
   `SourceRegistry` is a plain map (no reflection); `store/ConnectedSourceStore`
   persists `bp-sources.json` (one row per source: type, name/address, pairing-key ref, user slot,
-  sync mode, autosync, last-read anchor, full-read-fallback flag) with row-atomic `update` under a
-  class-level file lock;
+  sync mode, autosync, watch-presence flag, last-read anchor, full-read-fallback flag) with
+  row-atomic `update` under a class-level file lock;
   `omron/OmronBleSource`, `ble1810/` (standard 0x1810 driver + fingerprint journal for clock-less
   records) and `healthconnect/HcBpSource` (wraps the existing `BloodPressureSync` pass) are the
   three registered types. `SourceReadUseCase.read` is the production caller: a process-wide
@@ -89,6 +89,16 @@ Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
   its window re-read as History next time); the anchor advance and the flag clear happen only
   after `StoreResult.success` confirmed Room holds the rows; a `DeferredCommitSource` (the 0x1810
   fingerprint journal) commits its dedup state only after the same confirmation.
+  `presence/` is the device-presence trigger path (epic tefal2garmin-w48): `PresenceWatchPolicy`
+  picks the watched rows (BLE sources with autosync and the per-source `watchPresence` flag on,
+  nothing when the system cannot observe presence), `PresenceWatchAvailability.isSupported` gates
+  the feature on API 31+, the `android.software.companion_device_setup` system feature and the
+  presence permission, and `MonitorPresenceService` (the manifest-declared
+  `CompanionDeviceService`) turns every system "appeared" callback — the String (31–32),
+  AssociationInfo (33–35) and DevicePresenceEvent (36+) shapes, exactly once per event — into one
+  scheduled pass and returns at once. Registering the observation with CompanionDeviceManager
+  (association + re-arm) arrives with the next task of the epic; no CompanionDeviceManager call
+  lives here yet, and no UI reads or writes the flag so far.
 - `health/` — the sync core. `HealthConnectSource` reads the seven record types (weight, body fat,
   bone mass, lean body mass, body water, BMR, height) and manages changes tokens (first run = 30-day
   backfill; expired token = range re-read since the last sync anchor). `BodyMeasurementAggregator`
@@ -99,6 +109,11 @@ Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
   periodic pass over the same engine plus the BP/hydration phases and the BLE autosync phase
   (`BleBpBackgroundSync`, network-constrained, exponential backoff; only Retryable asks
   WorkManager to retry), and runs one extra one-time pass per app open (`enqueueAppOpenSync`).
+  `BleBpSyncScheduler`/`BleBpSyncWorker` (epic tefal2garmin-w48) are the presence-triggered
+  counterpart of that BLE phase: the scheduler enqueues one expedited one-time pass under the
+  unique name `bp-presence-read` with KEEP and no constraints (never below API 31, where expedited
+  work would need a notification), and the worker runs exactly the same `BleBpBackgroundSync`
+  pass, always reporting success — a quiet skip or a key-rejected monitor is not retried.
   `SyncAlerts` turns background problems the user must fix (Garmin
   sign-in gone, Health Connect access revoked, records rejected, a day of failures, Android's
   unused-app pause, battery optimization) into once-per-episode notifications. `BloodPressureSync`

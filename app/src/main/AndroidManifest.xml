@@ -47,6 +47,13 @@
     <!-- Optional hydration sync (health/HydrationSync.kt) -->
     <uses-permission android:name="android.permission.health.READ_HYDRATION" />
 
+    <!-- Companion-device presence observation (epic tefal2garmin-w48,
+         devices/presence/): a normal (install-time) permission - Android
+         12+ only, granted with the install while the manifest declares
+         it, and the runtime check in PresenceWatchAvailability keeps the
+         feature off on systems that do not hand it out. -->
+    <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />
+
     <!-- Health Connect provider visibility (package visibility on API 30+):
          required for sdkStatus probes and the permission screen intent. -->
     <queries>
@@ -75,6 +82,29 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Device-presence trigger (epic tefal2garmin-w48, task w48.1): the
+             system binds this service when a watched BLE monitor becomes
+             present, without the app running. Every "appeared" callback only
+             schedules one expedited BLE read pass (health/BleBpSyncScheduler,
+             unique name bp-presence-read) and returns at once - AOSP unbinds
+             the service ~5 s after the event, so nothing is read here. The
+             signature-level BIND_COMPANION_DEVICE_SERVICE permission and the
+             action below are the declaration the CompanionDeviceService
+             reference prescribes; registering the observation itself arrives
+             with the next task of the epic. No foreground service, no
+             notification. tools:targetApi: the companion-device stack that
+             binds this service exists from API 31 only - below that the
+             declaration is inert and the class is never loaded. -->
+        <service
+            android:name=".devices.presence.MonitorPresenceService"
+            android:exported="true"
+            android:permission="android.permission.BIND_COMPANION_DEVICE_SERVICE"
+            tools:targetApi="s">
+            <intent-filter>
+                <action android:name="android.companion.CompanionDeviceService" />
+            </intent-filter>
+        </service>
 
         <!-- Health Connect permission-usage rationale (task 2b): the system
              entry point behind Health Connect's "see how this app uses your

@@ -187,6 +187,66 @@ class ConnectedSourceStoreTest {
         assertTrue("the pre-flag default was autosync on", newStore().load().single().autoSync)
     }
 
+    // ------------------------------------------------------------------ //
+    //  Watch-presence flag (epic tefal2garmin-w48, task w48.1)           //
+    // ------------------------------------------------------------------ //
+
+    @Test
+    fun `roundtrip persists the watch-presence flag`() {
+        val watched = omronSource().copy(watchPresence = true)
+
+        newStore().save(listOf(watched))
+
+        assertEquals(listOf(watched), newStore().load())
+    }
+
+    @Test
+    fun `a row saved before the watch-presence flag existed loads it as false`() {
+        val file = File(tmp.root, "bp-sources.json")
+        file.writeText(
+            """{"sources":[{"id":"u1","sourceTypeId":"omron-ble","name":"M7",""" +
+                """"syncMode":"CURRENT","autoSync":true,"createdAt":123}]}"""
+        )
+
+        assertFalse(newStore().load().single().watchPresence)
+    }
+
+    @Test
+    fun `an anchor-advance update on a watched row keeps the watch-presence flag`() {
+        val store = newStore()
+        store.save(listOf(omronSource().copy(watchPresence = true)))
+
+        assertTrue(store.update("uuid-1") { it.copy(lastReadAnchor = 2_000_000_000L) })
+
+        val row = store.load().single()
+        assertTrue(row.watchPresence)
+        assertEquals(2_000_000_000L, row.lastReadAnchor)
+    }
+
+    @Test
+    fun `an autosync update on a watched row keeps the watch-presence flag`() {
+        val store = newStore()
+        store.save(listOf(omronSource().copy(watchPresence = true)))
+
+        assertTrue(store.update("uuid-1") { it.copy(autoSync = false) })
+
+        val row = store.load().single()
+        assertTrue(row.watchPresence)
+        assertFalse(row.autoSync)
+    }
+
+    @Test
+    fun `a full-read-fallback update on a watched row keeps the watch-presence flag`() {
+        val store = newStore()
+        store.save(listOf(omronSource().copy(watchPresence = true)))
+
+        assertTrue(store.update("uuid-1") { it.copy(fullReadFallbackPending = true) })
+
+        val row = store.load().single()
+        assertTrue(row.watchPresence)
+        assertTrue(row.fullReadFallbackPending)
+    }
+
     @Test
     fun `update changes one row and leaves the rest untouched`() {
         val store = newStore()
