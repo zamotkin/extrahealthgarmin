@@ -135,7 +135,7 @@ dependencies {
     implementation 'androidx.activity:activity-ktx:1.8.2'
     
     // Coroutines
-    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
 
     // Garmin DI OAuth2 auth client (garmin/ package) — HTTP + tests
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
