@@ -38,7 +38,14 @@ your Garmin Connect account without manual action.
 Pressure Service. The app reads stored measurements with their timestamps directly from the
 device — when you tap "Read now" and, for a source with "Upload to Garmin automatically"
 turned on, automatically without any tap: once each time you open the app and by the periodic
-background pass (approximately every 3 hours), whenever the monitor is awake. Pairing an Omron
+background pass (approximately every 3 hours), whenever the monitor is awake. On Android 12 or
+newer, where the system provides it, such a source can additionally be set to "Read right after
+each measurement": one system dialog associates the monitor with the app, and from then on Android
+itself notices when the monitor starts broadcasting after a measurement and wakes the app, which
+reads the monitor and uploads the readings exactly as the background pass does — with no
+notification and without the app scanning by itself. Removing the source also removes that
+association. On Android 8 to 11 the setting does not exist; if the app was force-stopped or
+Bluetooth is off, readings wait for the next regular pass. Pairing an Omron
 monitor creates the standard Android Bluetooth bond and programs the app's pairing key into
 the monitor; standard-BLE monitors use the system's own bonding. Removing a source in the app
 also removes its Bluetooth bond. Bluetooth scanning never derives or records your location.
@@ -57,6 +64,9 @@ Everything the app reads is used for exactly two things:
    by the automatic reads described above;
 2. keeping small amounts of local bookkeeping (record identifiers, sync timestamps, upload
    journals) so the same measurement is never read twice or uploaded twice.
+
+The system-triggered read after a measurement (when you have enabled that setting) changes only
+when a blood-pressure read happens — never what is read or where it goes.
 
 There is no other use. The app has no user profiles, no accounts of its own and no server
 operated by the developer.
@@ -107,6 +117,13 @@ and no tracking SDKs of any kind** — the dependency list of the build contains
   those Android versions.
 - **Notifications**: only to alert you when the background sync needs your attention (for
   example, the Garmin sign-in expired or Health Connect access was revoked).
+- **Companion-device presence (Android 12+)**: the `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE`
+  permission — a normal permission, granted at install with no prompt — lets the app tell the
+  system which associated monitor to watch for the optional "Read right after each measurement"
+  setting; the monitor is noticed by the system, not by the app scanning.
+- **Boot completion**: the `RECEIVE_BOOT_COMPLETED` permission (also normal, no prompt) lets the
+  app re-register that watch after a device restart or an app update, so the setting keeps
+  working.
 - **Internet**: to reach Garmin's services described above.
 
 ## 7. Your data and how to delete it
@@ -177,7 +194,14 @@ Omron) и приборы со стандартным Bluetooth-сервисом 
 сохранённые измерения с отметками времени прямо с устройства — по нажатию «Прочитать сейчас» и,
 для источника с включённой настройкой «Загружать в Garmin автоматически», автоматически, без
 нажатий: при каждом открытии приложения и периодическим фоновым проходом (примерно раз в
-3 часа), пока тонометр не спит. Подключение тонометра Omron создаёт стандартную связь
+3 часа), пока тонометр не спит. На Android 12 и новее — там, где система это поддерживает, —
+такому источнику можно дополнительно включить «Читать сразу после измерения»: одно системное
+окно связывает тонометр с приложением, и после этого уже сам Android замечает, когда тонометр
+начинает вещать после измерения, и будит приложение, которое читает тонометр и загружает
+показания точно так же, как фоновый проход, — без уведомления и без самостоятельного поиска
+устройств приложением. Удаление источника удаляет и эту связь. На Android 8–11 такой настройки
+нет; если приложение было остановлено принудительно или Bluetooth выключен, показания дождутся
+следующего регулярного прохода. Подключение тонометра Omron создаёт стандартную связь
 Bluetooth Android и записывает ключ сопряжения приложения в тонометр; стандартные BLE-приборы
 используют обычное системное сопряжение. Удаление источника в приложении удаляет и его связь
 Bluetooth. Поиск по Bluetooth никогда не используется для определения или записи вашего
@@ -197,6 +221,9 @@ Bluetooth. Поиск по Bluetooth никогда не используетс�
    описанными выше автоматическими чтениями;
 2. небольшой локальной бухгалтерии (идентификаторы записей, метки времени синхронизации, журналы
    загрузок), чтобы одно и то же измерение не читалось и не загружалось дважды.
+
+Вызванное системой чтение сразу после измерения (если вы включили эту настройку) меняет лишь
+момент, когда читается давление, — но не то, что читается, и не то, куда уходят данные.
 
 Иного использования нет. В приложении нет профилей пользователей, собственных аккаунтов и сервера
 разработчика.
@@ -249,6 +276,14 @@ Bluetooth. Поиск по Bluetooth никогда не используетс�
   поиска и ограничено этими версиями Android.
 - **Уведомления**: только чтобы сообщить, когда фоновой синхронизации нужно ваше внимание
   (например, истёк вход в Garmin или отозван доступ к Health Connect).
+- **Наблюдение за сопутствующим устройством (Android 12+)**: разрешение
+  `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` — обычное разрешение, выдаётся при установке без
+  запроса — позволяет приложению указать системе, за каким связанным тонометром наблюдать для
+  необязательной настройки «Читать сразу после измерения»; тонометр замечает система, а не само
+  приложение, ведущее поиск.
+- **Запуск при загрузке устройства**: разрешение `RECEIVE_BOOT_COMPLETED` (тоже обычное, без
+  запроса) позволяет приложению заново зарегистрировать это наблюдение после перезагрузки
+  устройства или обновления приложения, чтобы настройка продолжала работать.
 - **Интернет**: для доступа к описанным сервисам Garmin.
 
 ## 7. Ваши данные и способы их удаления

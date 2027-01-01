@@ -4,16 +4,37 @@
 
 ### Overview
 
-A cleanup release. Logs no longer contain the monitor's Bluetooth address or
-any measurement value, the manual pairing-key entry is gone — the guided
-pairing is the only way to set up an Omron monitor — and the Russian Play
-listing, the Play Console declarations, the knowledge base and the README
-describe the automatic reads exactly as they happen. The sync engine, the read
-protocol and the upload paths are unchanged (the unit suite grew from 761 to
-775 tests and stays green).
+A cleanup release with one new capability. Logs no longer contain the
+monitor's Bluetooth address or any measurement value, the manual pairing-key
+entry is gone — the guided pairing is the only way to set up an Omron
+monitor — and the Russian Play listing, the Play Console declarations, the
+knowledge base and the README describe the automatic reads exactly as they
+happen. The read protocol and the upload paths are unchanged; the one
+addition is a new trigger for the blood-pressure pass: on Android 12+ an
+opt-in per monitor lets the system itself wake the app right after a
+measurement (the unit suite
+grew from 775 to 873 tests and stays green).
 
 ### What changed
 
+- **Read right after each measurement (opt-in, Android 12+)**: a Bluetooth
+  source with automatic upload on can now be set to be read the moment a
+  measurement is taken — one system dialog associates the monitor with the
+  app, and from then on Android itself notices when the monitor starts
+  broadcasting after a measurement and wakes the app, which reads and
+  uploads exactly as the background pass does; no notification, and the app
+  does not scan by itself. Removing the source removes the association;
+  turning automatic upload off turns the setting off. Limits: nothing on
+  Android 8–11, and after a force-stop or with Bluetooth off, readings ride
+  with the next regular pass (every app open and the ~3-hourly background
+  sync) — that part is unchanged. Verified so far: the system dialog, the
+  association and the registration of the observation on a Pixel 11 Pro XL
+  (Android 17) with a real Omron M7 Intelli IT, and the setting row, the
+  dialog launch and the failure handling on an Android 15 emulator; the
+  complete chain with a real measurement is still being checked on the real
+  monitor — if a reading does not arrive right after a measurement, please
+  report it in [GitHub
+  issues](https://github.com/zamotkin/extrahealthgarmin/issues)
 - **No device address or measurement values in logs** — in debug and release
   builds alike. Every successful background upload used to print the readings
   it confirmed, and three Bluetooth error messages carried the monitor's
@@ -35,7 +56,11 @@ protocol and the upload paths are unchanged (the unit suite grew from 761 to
 ### Upgrade notes
 
 Installs directly over 3.1.0 to 3.3.0 (same application id, same signing key);
-no data migrations and no new permissions. A monitor that was set up with a
+no data migrations. Two new normal permissions are declared —
+`REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` and `RECEIVE_BOOT_COMPLETED` —
+both granted at install with no prompt (they back the opt-in
+read-right-after-each-measurement setting and its re-registration after a
+restart). A monitor that was set up with a
 typed pairing key keeps working; to pair it anew, use the guided pairing with
 the monitor in transfer mode.
 

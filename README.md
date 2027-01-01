@@ -14,6 +14,7 @@
 - Weigh-ins from Health Connect land in Garmin Connect: weight, body fat, BMI and the other body-composition values — and your water intake, if you want it.
 - Blood pressure from the monitor you own — an Omron M7 Intelli IT, any BLE monitor with the standard blood-pressure service, or Health Connect.
 - Nothing to press — sync runs when you open the app and about every 3 hours in the background, and the app tells you when it needs your attention.
+- On Android 12+, an opt-in setting lets Android itself wake the app right after each blood-pressure measurement — no tap, no notification.
 - One-time Garmin sign-in — email, password and MFA code; the session refreshes itself afterwards.
 - Pairing an Omron takes no typed key: the app bonds with the monitor and programs its own key into it.
 - A shared Omron keeps its two users apart: you pick yours once, and the other user's readings never enter the app.
@@ -51,6 +52,7 @@ Every connected source then behaves the same way:
 - **👥 Selected user only**: Omron monitors keep two separate users (USER1 / USER2) — you pick your slot once when adding the source, and the other user's medical data never enters the app; sources without user attribution assign all readings to you
 - **🔁 History / Current sync modes** (per source): **History** re-reads everything the device holds (idempotent), **Current** reads only measurements taken since the last successful read — a failed read never advances the anchor, so nothing is lost
 - **🤖 Automatic reads**: a BLE source with automatic upload on is read unattended — the ~3-hourly background pass and a pass on every app open read it whenever they find the monitor awake; no button press needed, and a rejected pairing key is never auto-retried
+- **⏰ Right after each measurement (Android 12+, opt-in)**: the per-source setting "Read right after each measurement" (available only while automatic upload is on) has one system dialog associate the monitor with the app, after which Android itself wakes the app when the monitor starts broadcasting after a measurement — the same read-and-upload pass then runs, with no notification and no scanning by the app
 - **📖 One Measurements page**: one slim card per source (its latest reading front and center, **Read now**) over day-grouped one-line readings — a colored AHA/ACC 2017 category dot, the time, systolic/diastolic/pulse; the tab appears as soon as a source is connected, and each source's automatic-upload toggle lives in its detail screen
 - **🔐 Private by design**: readings never leave the phone except for the Garmin upload — the BLE pairing key is AES-encrypted in the Android Keystore, and the local database is excluded from cloud backups and device transfers
 
@@ -109,6 +111,7 @@ On first sync the app backfills weigh-ins from the last 30 days; after that it p
 - **Background reads** — on some providers the Health Connect background-read permission cannot be granted; the periodic sync then quietly does nothing and manual foreground sync keeps working.
 - **Omron support is model-specific** — the proprietary BLE readout is implemented for the Omron M7 Intelli IT (HEM-7361T); other Omron monitors are untested (standard-BLE Omron models work through the 0x1810 source).
 - **Standard BLE monitors** — the 0x1810 source uses only the standard Blood Pressure Service profile; vendor-specific extensions are not decoded.
+- **Right-after-measurement reads need Android 12+** — on Android 8–11, after a force-stop, or with Bluetooth off, readings wait for the next regular pass (every app open and the ~3-hourly background sync).
 
 ### 🔒 Privacy & Security
 

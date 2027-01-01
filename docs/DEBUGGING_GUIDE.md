@@ -51,6 +51,10 @@ adb logcat -s MainActivity MainViewModel SyncWorker
 
 # Garmin-аутентификация и HTTP
 adb logcat -s MainActivity GarminAuth GarminHttp
+
+# Чтение сразу после измерения (наблюдение присутствия, Android 12+):
+# перерегистрация наблюдения, запуск прохода по событию системы
+adb logcat -s PresenceWatchRearm BleBpSyncScheduler BleBpSyncWorker
 ```
 
 ## 🗺️ Где что искать в приложении

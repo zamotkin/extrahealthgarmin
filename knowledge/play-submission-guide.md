@@ -230,8 +230,10 @@ every Health Connect data type the app requests.
 permission. Paste the matching block verbatim. Every text below follows the framing rule:
 user-initiated export into the user's own account, signed into inside the app; nothing sold,
 shared or analyzed; the Health Connect permission-usage rationale opens the in-app privacy
-dialog. (Never write "needed for app functionality" — that is an officially listed rejection
-reason.)
+dialog. Every transfer runs on the user's explicit action or on a sync the user has enabled —
+including, for a Bluetooth monitor on Android 12+, the opt-in read the system itself triggers
+right after a measurement. (Never write "needed for app functionality" — that is an officially
+listed rejection reason.)
 
 **READ_WEIGHT**
 
@@ -278,7 +280,7 @@ Extra Health reads height records solely to compute the BMI that accompanies eac
 **READ_BLOOD_PRESSURE**
 
 ```text
-Extra Health reads blood pressure records solely to export them into the user's own Garmin Connect account, which the user signs into inside the app. This is an optional source the user enables explicitly; until then nothing is read. Every transfer runs on the user's explicit action (the in-app "Sync now" control, or "Read now" for a Bluetooth monitor) or on the automatic sync the user has enabled; this export is the only use of the data. Nothing is sold, shared with any third party, or analyzed — the sole destination is the user's own Garmin Connect account over HTTPS. Health Connect's permission-usage screen opens the app's in-app privacy dialog, which explains exactly this use. Readings are uploaded as standard blood pressure entries; records already uploaded are journaled on the device so nothing is ever sent twice.
+Extra Health reads blood pressure records solely to export them into the user's own Garmin Connect account, which the user signs into inside the app. This is an optional source the user enables explicitly; until then nothing is read. Every transfer runs on the user's explicit action (the in-app "Sync now" control, or "Read now" for a Bluetooth monitor) or on the automatic sync the user has enabled — which, on Android 12+, includes the per-monitor opt-in "Read right after each measurement", where the system itself wakes the app right after a measurement and the app runs the same read-and-upload pass; this export is the only use of the data. Nothing is sold, shared with any third party, or analyzed — the sole destination is the user's own Garmin Connect account over HTTPS. Health Connect's permission-usage screen opens the app's in-app privacy dialog, which explains exactly this use. Readings are uploaded as standard blood pressure entries; records already uploaded are journaled on the device so nothing is ever sent twice.
 ```
 
 **READ_HYDRATION**
@@ -297,6 +299,14 @@ Supporting facts if the form asks for a prominent-disclosure or video-URL field:
 its privacy dialog in-app before permission flows, and the manifest exports a permission-usage
 rationale activity (VIEW_PERMISSION_USAGE) that opens the same dialog from Health Connect's own
 screen — the demo video (§4) shows the full flow.
+
+Android (manifest) permissions added in 3.4.0 for the same opt-in read, for whoever asks about
+the APK's permission list: `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` and
+`RECEIVE_BOOT_COMPLETED` — both **normal** install-time permissions granted with no prompt. The
+first lets the app register the user-associated monitor with the system's companion-device
+presence watch (Android 12+ only; the feature stays hidden where the system does not provide
+it); the second re-registers that watch after a device reboot or an app update. Neither reads
+any data — they change only when the system may wake the app.
 
 ### 2.8 Data safety — full toggle table
 
@@ -337,6 +347,13 @@ Cross-check before submitting the form: every YES above must be traceable to a s
 `docs/privacy-policy.md` (§2 data read, §3 purposes, §4 transit encryption, §7 deletion) and to
 the listing's PRIVACY block. If any answer changes, change all three in one commit and re-run the
 consistency gate.
+
+3.4.0 note — the presence watch changes **no** answer above: the opt-in system-triggered read
+(Android 12+, per-monitor setting, no notification, no app-side scanning) alters only WHEN
+blood-pressure readings are read and uploaded, into the same user's own Garmin Connect account
+over the same HTTPS endpoints. **No new data type is collected, no new recipient exists**, and
+the two new manifest permissions (`REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE`,
+`RECEIVE_BOOT_COMPLETED`) are normal install-time permissions that collect nothing.
 
 ### 2.9 Other App-content declarations — all "No"
 
@@ -386,13 +403,13 @@ allows in descriptions).
 | --- | --- | --- |
 | App name (en-US) | `docs/play/listing.md` → EN Title — `Extra Health for Garmin` | READY (23/30) |
 | Short description (en-US) | → EN Short description | READY (71/80) |
-| Full description (en-US) | → EN Full description | READY (2707/4000) |
+| Full description (en-US) | → EN Full description | READY (3054/4000) |
 | App icon 512×512 | `docs/images/play-icon-512.png` | READY (32-bit PNG, 19.5 KB) |
 | Feature graphic 1024×500 | `docs/images/play-feature-graphic.png` | READY (24-bit no-alpha, 73.3 KB) |
 | Phone screenshots (en-US) | `docs/screenshots/home.png`, `docs/screenshots/settings.png`, `docs/screenshots/measurements.png`, `docs/screenshots/source-detail.png`, `docs/screenshots/addsource-typepicker-en.png`, `docs/screenshots/addsource-blescan-en.png` | 6 of 4+ READY — all six committed (the 3.3.0 refresh added Measurements and source detail); the Russian screenshot set is still missing (see the ru-RU row below) |
 | App name (ru-RU) | → RU Название (identical Latin brand title) | READY (23/30) |
 | Short description (ru-RU) | → RU Краткое описание | READY (64/80) |
-| Full description (ru-RU) | → RU Полное описание | READY (2773/4000) |
+| Full description (ru-RU) | → RU Полное описание | READY (3097/4000) |
 | Phone screenshots (ru-RU) | RU set (Home/Settings/Measurements/add-source) | NOT READY — 0 committed (session captures pending the owner's personal-data decision); OPTIONAL at launch: Play falls back to EN graphics — add the RU set in a later release |
 
 Adding the RU translation (after the device-session screenshots exist): Main store listing →
@@ -623,3 +640,9 @@ promises.
   (EN 2707, RU 2773 after the RU block gained the 3.3.0 sentences); the release
   expectation moved to versionCode 11 / versionName 3.4.0; the committed EN screenshots
   (Measurements and source detail added) are reflected.
+- 2027-01-01 — presence watch (owner decision: part of 3.4.0) reflected: the §2.7 framing rule
+  and the READ_BLOOD_PRESSURE justification name the opt-in system-triggered read (Android 12+,
+  per-monitor setting, woken by the system, no notification, no app-side scanning); the
+  manifest-permission note covers the two new normal permissions; the §2.8 note states that no
+  data-safety answer changes (no new data collection); the listing recount after both full
+  descriptions gained the watch sentences (EN 2707 → 3054, RU 2773 → 3097) is carried into §3.

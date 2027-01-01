@@ -24,7 +24,10 @@ targetSdk 36, compileSdk 36) that moves personal health data into Garmin Connect
    user slot as one `blood_pressure.fit` batch. BLE sources with automatic
    upload on are also read unattended — by the ~3-hourly `SyncWorker` pass
    and a pass on every app open (`BleBpBackgroundSync`), whenever the
-   monitor is awake.
+   monitor is awake; on Android 12+, a per-source opt-in ("Read right after
+   each measurement") has the system itself wake the app (`devices/presence/`)
+   when the monitor starts broadcasting after a measurement, running the same
+   pass.
 3. **Hydration (Health Connect → Garmin).** `HydrationSync` PUTs new HC
    hydration entries to Garmin's daily log, remembering sent entries (35 d)
    and compensating deletions/edits with negative logs; no backfill.

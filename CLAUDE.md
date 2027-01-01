@@ -112,8 +112,10 @@ Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
   `PresenceWatchRearmReceiver` — Android 12 loses profile-less observations across a reboot, so
   the BOOT_COMPLETED re-ask is evidence-backed, see ADR-11) re-runs the same never-throwing
   sync; `SourcesViewModel` forgets the watch on source removal and re-syncs on autosync changes.
-  No foreground service, no notification, no app-side scanning, and no UI reads or writes the
-  flag so far (that is the settings task of the epic).
+  No foreground service, no notification, no app-side scanning; the source-detail screen's watch
+  row (`source_detail_watch_*`) is the only UI that reads and writes the flag — a turn-on runs
+  the system association dialog through `AssociationFlow` and only an approval saves the flag,
+  and turning automatic upload off clears the flag in the same row update.
 - `health/` — the sync core. `HealthConnectSource` reads the seven record types (weight, body fat,
   bone mass, lean body mass, body water, BMR, height) and manages changes tokens (first run = 30-day
   backfill; expired token = range re-read since the last sync anchor). `BodyMeasurementAggregator`
@@ -205,13 +207,18 @@ database in `omron/data/`.
    attempt; token refresh is automatic thereafter. Sign-out (Settings → Garmin Connect) clears
    only the tokens — a concurrently finishing upload pass cannot resurrect the session.
 4. Blood pressure: Settings → Connections lists the connected sources inline (each row opens its
-   detail — sync mode, user slot, autosync, "Stored readings" deletes, remove — dropping the row
-   also removes the OS bond) and "Add source" runs the guided flow (scan → pair — connect, SMP
+   detail — sync mode, user slot, autosync, the opt-in read-right-after-each-measurement toggle
+   (Android 12+, `source_detail_watch_*`), "Stored readings" deletes, remove — dropping the row
+   also removes the OS bond and the presence association) and "Add source" runs the guided flow
+   (scan → pair — connect, SMP
    consent, key programming — → save, or the Health Connect grant). The Measurements tab
    reads each source via `SourceReadUseCase.read` ("Read now") and, when that source's autosync is
    on, uploads its slot right after a successful read (`BpSyncCoordinator`). Background BP
    (epic `tefal2garmin-rgu`): the periodic `SyncWorker` pass and a one-time app-open pass run the
-   same read+upload pipeline for every BLE source with autosync on (`BleBpBackgroundSync`); the
+   same read+upload pipeline for every BLE source with autosync on (`BleBpBackgroundSync`) — and,
+   on Android 12+ with the per-source watch setting on, the system's presence event triggers one
+   expedited run of the same pipeline right after a measurement (`devices/presence/` →
+   `BleBpSyncScheduler`/`BleBpSyncWorker`); the
    monitor self-advertises right after a measurement, `Timeout`/`Disconnected` are silent, and a
    background `KeyRejected` is terminal (sticky device state until power-cycle).
 5. Failed records are never journaled — they stay retriable and ride with the next sync pass;
