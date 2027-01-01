@@ -6,7 +6,9 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.Observer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import com.zamotkin.extrahealthgarmin.BuildConfig
+import com.zamotkin.extrahealthgarmin.R
 import com.zamotkin.extrahealthgarmin.devices.SourceRegistry
 import com.zamotkin.extrahealthgarmin.devices.api.BpSourceType
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSource
@@ -15,12 +17,23 @@ import com.zamotkin.extrahealthgarmin.garmin.BpUploadJournal
 import com.zamotkin.extrahealthgarmin.garmin.UploadJournal
 import com.zamotkin.extrahealthgarmin.health.HealthPermissions
 import com.zamotkin.extrahealthgarmin.health.HealthSyncWiring
+import com.zamotkin.extrahealthgarmin.health.ReverseMetric
+import com.zamotkin.extrahealthgarmin.health.ReverseOverview
 import com.zamotkin.extrahealthgarmin.update.UpdateWiring
 import com.zamotkin.extrahealthgarmin.ui.MainUiState
 import com.zamotkin.extrahealthgarmin.ui.MainViewModel
 import com.zamotkin.extrahealthgarmin.ui.UploadSummary
+import com.zamotkin.extrahealthgarmin.ui.common.ReverseBlockUi
+import com.zamotkin.extrahealthgarmin.ui.common.ReverseDiagnosticRow
+import com.zamotkin.extrahealthgarmin.ui.common.ReverseTexts
+import com.zamotkin.extrahealthgarmin.ui.common.formatDateTime
+import com.zamotkin.extrahealthgarmin.ui.common.reverseBlockUi
+import com.zamotkin.extrahealthgarmin.ui.common.reverseDiagnosticRows
+import com.zamotkin.extrahealthgarmin.ui.common.timeAgoRes
 import com.zamotkin.extrahealthgarmin.ui.uploadSummary
 import java.time.Duration
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /**
  * Garmin Connect group state (task tefal2garmin-app-redesign-v3-xlg.7, epic
@@ -83,6 +96,8 @@ data class AboutGroupState(
     val lastUpdateCheckEpochMs: Long? = null,
     /** Why the last update pass failed - a constant name or an HTTP code; null = none, or no updater in this build (the row shows "none"). */
     val lastUpdateError: String? = null,
+    /** One row per selected metric of the reverse export (task ...l9k.5); empty until the overview arrives, or with nothing selected. */
+    val reverseDiagnostics: List<ReverseDiagnosticRow> = emptyList(),
 )
 
 /**
@@ -111,6 +126,15 @@ data class AboutGroupState(
  * clarity).
  *
  * Open solely so the unit test can subclass it and simulate [onCleared].
+ *
+ * The reverse export's block (task tefal2garmin-reverse-export-l9k.5) rides
+ * on three seams over the shared machine's facade - [reverseOverview],
+ * [setReverseEnabled], [setReverseMetric] - plus the string resolvers the
+ * block's and the diagnostics' composed text needs ([reverseTexts]); every
+ * one has an inert default so the existing tests compile unchanged. Its
+ * only state is what the permission screen was opened for: a request is
+ * never wider than the metrics being switched on, and a metric whose
+ * permission was not granted is never switched on.
  */
 open class SettingsViewModel(
     private val mainViewModel: MainViewModel,
@@ -122,6 +146,14 @@ open class SettingsViewModel(
     /** The updater's last automatic check and last failure for the About diagnostics; null when never / none, or no updater in this build. */
     private val lastUpdateCheckEpochMs: () -> Long?,
     private val lastUpdateError: () -> String?,
+    /** The reverse export's overview (facade `reverseOverview`); `null` = nothing known, the block draws off. */
+    private val reverseOverview: suspend () -> ReverseOverview? = { null },
+    /** Turns the export's master switch (facade `setReverseEnabled`). */
+    private val setReverseEnabled: suspend (Boolean) -> Unit = { },
+    /** Selects or drops a metric (facade `setReverseMetric`); selecting one turns the master switch on. */
+    private val setReverseMetric: suspend (ReverseMetric, Boolean) -> Unit = { _, _ -> },
+    /** The resolvers of the block's and the diagnostics' composed text; the default emits numbers only. */
+    private val reverseTexts: ReverseTexts = ReverseTexts(),
 ) : ViewModel() {
 
     private val _garmin = MutableLiveData<GarminGroupState>()
@@ -138,18 +170,42 @@ open class SettingsViewModel(
     )
     val about: LiveData<AboutGroupState> = _about
 
+    /** The reverse export's block; off with no rows until the first overview lands. */
+    private val _reverse = MutableLiveData(
+        reverseBlockUi(overview = null, denied = emptySet(), syncing = false, timeAgo = reverseTexts.timeAgo)
+    )
+    val reverse: LiveData<ReverseBlockUi> = _reverse
+
     /** Consecutive permission-screen cancellations; reset by a granted result. */
     private var permissionCancellations = 0
+
+    /** The metrics the open permission screen was launched for; `null` while none is pending. */
+    private var pendingReverse: Set<ReverseMetric>? = null
+
+    /** Metrics whose permission the user denied this session - their rows say so until a later tap is granted. */
+    private var deniedReverse: Set<ReverseMetric> = emptySet()
+
+    /** The newest overview read; what the block and the diagnostics draw from between reads. */
+    private var lastOverview: ReverseOverview? = null
+
+    /** The diagnostics rows of [lastOverview], kept so a `refresh` does not blank them before the next read lands. */
+    private var lastReverseDiagnostics: List<ReverseDiagnosticRow> = emptyList()
+
+    /** Counts overview reads: a read delivers only while it is the newest, so a slow one cannot land over a fresher result. */
+    private var overviewGeneration = 0L
 
     /**
      * Re-derives the Garmin and Health Connect groups on every shared-state
      * emission (a sync finishing, a status refresh) — observeForever so the
      * groups stay live without an on-screen observer, detached in
      * [onCleared] (the shared MainViewModel outlives this screen's entry).
+     * The reverse block re-emits too, from the overview it already holds:
+     * its running flag follows the shared sync state.
      */
     private val sharedStateObserver = Observer<MainUiState> {
         emitGarmin()
         emitHealthConnect()
+        emitReverse()
     }
 
     init {
@@ -160,6 +216,8 @@ open class SettingsViewModel(
     /**
      * Re-reads the store-backed groups — first entry and every return to
      * the tab. Cheap by design: one small JSON file and two journal reads.
+     * The reverse export's overview is read alongside (asynchronously: the
+     * diagnostics keep their last rows until it lands).
      */
     fun refresh() {
         val sources = store.load()
@@ -174,7 +232,9 @@ open class SettingsViewModel(
             },
             lastUpdateCheckEpochMs = lastUpdateCheckEpochMs(),
             lastUpdateError = lastUpdateError(),
+            reverseDiagnostics = lastReverseDiagnostics,
         )
+        refreshReverse()
     }
 
     /** The registry type behind a stored source, or null for an unknown id. */
@@ -216,6 +276,8 @@ open class SettingsViewModel(
             else permissionCancellations + 1
         emitHealthConnect()
         mainViewModel.onHcPermissionsResult(granted)
+        // The same screen can hand over a write permission of the export.
+        refreshReverse()
     }
 
     /**
@@ -224,6 +286,155 @@ open class SettingsViewModel(
      * pass "Sync now" runs, over the last [window].
      */
     fun backfill(window: Duration) = mainViewModel.backfill(window)
+
+    // ------------------------------------------------------------------ //
+    //  Reverse export (Garmin Connect -> Health Connect)                 //
+    // ------------------------------------------------------------------ //
+
+    /**
+     * A tap on the master switch while it is off. Targets: the selected
+     * metrics, or every supported metric when none is selected. Returns
+     * the write permissions still missing - an empty set means the screen
+     * launches nothing and this call applied the change itself (every
+     * target is permitted, so the switch goes on at once) or that nothing
+     * is known about the export yet. While a request is pending a second
+     * tap opens nothing: one request.
+     */
+    fun prepareReverseMasterToggle(): Set<String> {
+        if (pendingReverse != null) return emptySet()
+        val overview = lastOverview ?: return emptySet()
+        val targets = overview.state.metrics.ifEmpty { ReverseMetric.entries.toSet() }
+            .filter { overview.access[it]?.recordAvailable != false }
+        return prepareReverse(overview, targets) { setReverseEnabled(true) }
+    }
+
+    /**
+     * A tap on one metric's switch. A selected metric is switched off at
+     * once; otherwise the metric is switched on: an unsupported one is
+     * refused without any request or change, a permitted one is applied at
+     * once, and the rest request exactly their own permission (an empty set
+     * means the screen launches nothing - see [prepareReverseMasterToggle]).
+     */
+    fun prepareReverseMetricToggle(metric: ReverseMetric): Set<String> {
+        if (pendingReverse != null) return emptySet()
+        val overview = lastOverview ?: return emptySet()
+        if (metric in overview.state.metrics) {
+            applyReverse { setReverseMetric(metric, false) }
+            return emptySet()
+        }
+        if (overview.access[metric]?.recordAvailable == false) return emptySet()
+        return prepareReverse(overview, listOf(metric)) { setReverseMetric(metric, true) }
+    }
+
+    /**
+     * The permission screen's answer. The metrics of the pending request
+     * whose permission is in [granted] are switched on, the others are
+     * remembered as denied. Selecting a metric turns the master switch on
+     * (the engine's rule), so the overview is read again to probe the
+     * granted ones: when no selected metric can sync, the export is turned
+     * back off and the granted ones off too. An answer without a pending
+     * request changes nothing. The block is re-read after the answer - a
+     * read that started earlier cannot land over it.
+     */
+    fun onReversePermissionsResult(granted: Set<String>) {
+        val targets = pendingReverse ?: return
+        pendingReverse = null
+        val grantedMetrics = targets.filter { it.writePermission in granted }
+        deniedReverse = (deniedReverse + targets.filter { it.writePermission !in granted }) - grantedMetrics.toSet()
+        viewModelScope.launch {
+            try {
+                if (grantedMetrics.isNotEmpty()) {
+                    grantedMetrics.forEach { setReverseMetric(it, true) }
+                    val overview = readReverseOverview()
+                    if (overview != null && overview.activeMetrics.isEmpty()) {
+                        setReverseEnabled(false)
+                        grantedMetrics.forEach { setReverseMetric(it, false) }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A throwing seam leaves whatever landed as it is; the read below shows it.
+            }
+            refreshReverse()
+        }
+    }
+
+    /** The master switch turned off; the metric selection is kept and comes back on the next enable. */
+    fun onReverseMasterOff() = applyReverse { setReverseEnabled(false) }
+
+    /** The export's backfill over the last [window]: the shared pass, with the export's backfill in the weigh-in slot. */
+    fun reverseBackfill(window: Duration) = mainViewModel.reverseBackfill(window)
+
+    /**
+     * The shared half of the two prepares, over the [overview] the tap was
+     * answered from: [targets] whose permission is not known to be granted
+     * become the pending request and their permissions are returned; when
+     * every target is permitted [apply] runs instead and nothing is
+     * requested. Never wider than the targets.
+     */
+    private fun prepareReverse(overview: ReverseOverview, targets: List<ReverseMetric>, apply: suspend () -> Unit): Set<String> {
+        val missing = targets.filter { overview.access[it]?.permissionGranted != true }
+        if (missing.isEmpty()) {
+            applyReverse(apply)
+            return emptySet()
+        }
+        pendingReverse = missing.toSet()
+        return missing.mapTo(LinkedHashSet()) { it.writePermission }
+    }
+
+    /** Runs one switch change on the main dispatcher; the block is re-read after it so the row follows. */
+    private fun applyReverse(change: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                change()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A throwing seam leaves the state as it was.
+            }
+            refreshReverse()
+        }
+    }
+
+    /**
+     * Reads the overview into [lastOverview] unless a newer read started
+     * meanwhile, and returns what was read (null when nothing is known).
+     * A throwing read leaves the state as it was.
+     */
+    private suspend fun readReverseOverview(): ReverseOverview? {
+        val generation = ++overviewGeneration
+        val fresh = try {
+            reverseOverview()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        }
+        if (generation == overviewGeneration) lastOverview = fresh
+        return fresh
+    }
+
+    /** Re-reads the overview and emits the block and the diagnostics rows from it. */
+    private fun refreshReverse() {
+        viewModelScope.launch {
+            readReverseOverview()
+            emitReverse()
+            emitReverseDiagnostics()
+        }
+    }
+
+    /** The block from the overview already held; the running flag is the shared sync state. */
+    private fun emitReverse() {
+        val syncing = mainViewModel.uiState.value?.hcSyncRunning == true
+        _reverse.value = reverseBlockUi(lastOverview, deniedReverse, syncing, reverseTexts.timeAgo)
+    }
+
+    /** The diagnostics rows of the overview already held, merged into the About group. */
+    private fun emitReverseDiagnostics() {
+        lastReverseDiagnostics = reverseDiagnosticRows(lastOverview, reverseTexts)
+        _about.value = _about.value?.copy(reverseDiagnostics = lastReverseDiagnostics)
+    }
 
     // ------------------------------------------------------------------ //
     //  State plumbing                                                     //
@@ -297,6 +508,27 @@ class SettingsViewModelFactory(
             // diagnostics rows are hidden with it, their values read as
             // "never" / "none" in between.
             val updates = UpdateWiring.updates(application)
+            // The reverse export's seams go through the real facade, built
+            // the way MainViewModel builds its own (its field is private):
+            // every reverse member lands on the one process-wide engine
+            // and write sink (HealthSyncWiring.reverseSync /
+            // reverseRecordSink), so this is the same export.
+            val reverseFacade = HealthSyncWiring.facade(application)
+            // The block resolves its composed text here: the ViewModel holds
+            // no Context. A stamp within the minute or ahead of the clock
+            // (timeAgoRes answers null) reads as "just now", never negative.
+            val reverseTexts = ReverseTexts(
+                timeAgo = { epochMs ->
+                    when {
+                        epochMs == null -> null
+                        else -> timeAgoRes(epochMs, System.currentTimeMillis())
+                            ?.let { (res, count) -> application.getString(res, count) }
+                            ?: application.getString(R.string.reverse_time_just_now)
+                    }
+                },
+                written = { application.getString(R.string.reverse_diag_written, it) },
+                lastSuccess = { formatDateTime(it) },
+            )
             return SettingsViewModel(
                 mainViewModel = mainViewModel,
                 store = HealthSyncWiring.connectedSourceStore(application),
@@ -306,6 +538,10 @@ class SettingsViewModelFactory(
                 appVersion = BuildConfig.VERSION_NAME,
                 lastUpdateCheckEpochMs = { updates?.lastCheckEpochMs },
                 lastUpdateError = { updates?.lastError },
+                reverseOverview = { reverseFacade.reverseOverview() },
+                setReverseEnabled = { reverseFacade.setReverseEnabled(it) },
+                setReverseMetric = { metric, on -> reverseFacade.setReverseMetric(metric, on) },
+                reverseTexts = reverseTexts,
             )
         }
     }

@@ -547,6 +547,22 @@ class MainViewModel(
     }
 
     /**
+     * Manual backfill of the reverse export over the last [window] (its own
+     * picker in Settings, task tefal2garmin-reverse-export-l9k.5). The same
+     * state machine as [backfill]: the handed pass takes the weigh-in
+     * engine's slot and reports [SyncResult.Idle] (no weigh-in ran), so the
+     * blood-pressure, hydration and reverse phases after it run as usual -
+     * the second reverse pass is a cheap no-op over the anchors the
+     * backfill just advanced.
+     */
+    fun reverseBackfill(window: Duration) {
+        startSync(userInitiated = true) {
+            hcFacade.reverseBackfill(window)
+            SyncResult.Idle
+        }
+    }
+
+    /**
      * onResume hook: refresh the Health Connect status, then kick a sync pass
      * at most once per [RESUME_SYNC_THROTTLE_MS] (via the injectable [clock]).
      * The persisted lastSync also throttles across process restarts and

@@ -42,12 +42,18 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zamotkin.extrahealthgarmin.BuildConfig
 import com.zamotkin.extrahealthgarmin.R
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSource
+import com.zamotkin.extrahealthgarmin.health.ReverseMetric
 import com.zamotkin.extrahealthgarmin.ui.MainViewModel
+import com.zamotkin.extrahealthgarmin.ui.common.ReverseBlockUi
+import com.zamotkin.extrahealthgarmin.ui.common.ReverseMetricRowUi
+import com.zamotkin.extrahealthgarmin.ui.common.anyCanSync
 import com.zamotkin.extrahealthgarmin.ui.common.formatDateTime
 import com.zamotkin.extrahealthgarmin.ui.common.formatDateTimeSec
 import com.zamotkin.extrahealthgarmin.ui.common.garminStatusLineUi
 import com.zamotkin.extrahealthgarmin.ui.common.hcStatusLineUi
+import com.zamotkin.extrahealthgarmin.ui.common.reverseMetricLabel
 import com.zamotkin.extrahealthgarmin.ui.common.sourceNameUi
+import com.zamotkin.extrahealthgarmin.ui.common.timeAgoRes
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EhgButton
 import com.zamotkin.extrahealthgarmin.ui.kit.components.InfoNote
 import com.zamotkin.extrahealthgarmin.ui.kit.components.LabeledValue
@@ -86,14 +92,19 @@ private const val HC_PROVIDER_PLAY_URL =
  *    two permission-screen cancellations the grant stops re-prompting and
  *    directs to the Health Connect settings (official HC UX guideline).
  *    The optional-read notes are collapsed [InfoNote]s whose tap-to-allow
- *    line stays visible while the permission is ungranted;
+ *    line stays visible while the permission is ungranted. Under them the
+ *    reverse export's [ReverseExportBlock] (Garmin Connect -> Health
+ *    Connect, task tefal2garmin-reverse-export-l9k.5): a master switch,
+ *    one switch per metric with its one-line reason, its own backfill
+ *    picker and the last-export lines - only while Health Connect is
+ *    available, and only the master switch while the export is off;
  *  - **About**: version, the "App updates" block of the GitHub self-update
  *    (epic "Self-update from GitHub Releases", R6 - only in a build that
  *    carries the updater, R8), source link, the always-visible
  *    not-a-medical-device disclaimer (Google Play health-content policy)
  *    and the read-only diagnostics (dedup journal sizes, last sync
- *    anchors, the updater's last check and error) behind a collapsed
- *    [InfoNote].
+ *    anchors, the updater's last check and error, the reverse export's
+ *    per-metric rows) behind a collapsed [InfoNote].
  *
  * All logic stays in [SettingsViewModel] (and, behind it, the shared
  * [MainViewModel]); this file renders the group states and forwards taps.
@@ -119,16 +130,25 @@ fun SettingsScreen(
     val hcPermissionLauncher = rememberLauncherForActivityResult(
         PermissionController.createRequestPermissionResultContract()
     ) { granted -> viewModel.onHcPermissionsResult(granted) }
+    // The reverse export's own request: exactly the write permissions of
+    // the metrics being switched on, never the foreground set.
+    val reversePermissionLauncher = rememberLauncherForActivityResult(
+        PermissionController.createRequestPermissionResultContract()
+    ) { granted -> viewModel.onReversePermissionsResult(granted) }
 
     val garmin by viewModel.garmin.observeAsState()
     val healthConnect by viewModel.healthConnect.observeAsState()
     val connections by viewModel.connections.observeAsState()
     val about by viewModel.about.observeAsState()
+    val reverse by viewModel.reverse.observeAsState()
     val hc = healthConnect ?: HcGroupState(
         checking = true, available = false, granted = false,
         bloodPressureGranted = false, hydrationGranted = false,
         syncRunning = false, directToHcSettings = false,
     )
+    // The block's LiveData carries a value from construction; this only
+    // covers the frame before its observer attaches.
+    val reverseUi = reverse ?: ReverseBlockUi.OFF
 
     fun launchHcPermissions() {
         try {
@@ -145,7 +165,24 @@ fun SettingsScreen(
         if (hc.directToHcSettings) openHcSettings(context) else launchHcPermissions()
     }
 
-    var showBackfill by rememberSaveable { mutableStateOf(false) }
+    /**
+     * Launches the export's permission request; a non-empty set is the
+     * view model's answer to a tap, an empty one means it applied the
+     * change itself. If the provider vanished, the request is closed as
+     * unanswered (nothing switched on) and the store is the honest answer.
+     */
+    fun launchReversePermissions(missing: Set<String>) {
+        if (missing.isEmpty()) return
+        try {
+            reversePermissionLauncher.launch(missing)
+        } catch (e: ActivityNotFoundException) {
+            viewModel.onReversePermissionsResult(emptySet())
+            openHealthConnectInPlayStore(context)
+        }
+    }
+
+    /** Which backfill picker is open: the weigh-ins' or the reverse export's - never mixed up. */
+    var backfillTarget by rememberSaveable { mutableStateOf<BackfillTarget?>(null) }
 
     Column(
         modifier = modifier
@@ -174,6 +211,7 @@ fun SettingsScreen(
 
         HealthConnectGroup(
             hc = hc,
+            reverse = reverseUi,
             onToggleSync = {
                 if (hc.granted) {
                     // The app never revokes Health Connect permissions - the
@@ -185,24 +223,45 @@ fun SettingsScreen(
             },
             onManageAccess = { openHcSettings(context) },
             onInstallOrUpdate = { openHealthConnectInPlayStore(context) },
-            onBackfill = { showBackfill = true },
+            onBackfill = { backfillTarget = BackfillTarget.WEIGH_INS },
             onOptionalPermission = { requestPermissionsOrManage() },
+            onReverseMaster = {
+                // Off is applied at once; on asks the view model what is
+                // still missing and launches only that.
+                if (reverseUi.enabled) viewModel.onReverseMasterOff()
+                else launchReversePermissions(viewModel.prepareReverseMasterToggle())
+            },
+            onReverseMetric = { metric -> launchReversePermissions(viewModel.prepareReverseMetricToggle(metric)) },
+            onReverseBackfill = { backfillTarget = BackfillTarget.REVERSE_EXPORT },
         )
         Spacer(modifier = Modifier.height(24.dp))
 
         AboutGroup(viewModel = viewModel, about = about, updates = updates)
     }
 
-    if (showBackfill) {
-        BackfillDialog(
-            onDismiss = { showBackfill = false },
+    when (backfillTarget) {
+        BackfillTarget.WEIGH_INS -> BackfillDialog(
+            titleRes = R.string.backfill_title,
+            onDismiss = { backfillTarget = null },
             onWindowSelected = { window ->
-                showBackfill = false
+                backfillTarget = null
                 viewModel.backfill(window)
             },
         )
+        BackfillTarget.REVERSE_EXPORT -> BackfillDialog(
+            titleRes = R.string.reverse_backfill_title,
+            onDismiss = { backfillTarget = null },
+            onWindowSelected = { window ->
+                backfillTarget = null
+                viewModel.reverseBackfill(window)
+            },
+        )
+        null -> Unit
     }
 }
+
+/** The backfill pickers' target: the two backfills share one dialog and must not get mixed up. */
+private enum class BackfillTarget { WEIGH_INS, REVERSE_EXPORT }
 
 // --------------------------------------------------------------------- //
 //  Connections                                                          //
@@ -330,11 +389,15 @@ private fun GarminGroup(
 @Composable
 private fun HealthConnectGroup(
     hc: HcGroupState,
+    reverse: ReverseBlockUi,
     onToggleSync: () -> Unit,
     onManageAccess: () -> Unit,
     onInstallOrUpdate: () -> Unit,
     onBackfill: () -> Unit,
     onOptionalPermission: () -> Unit,
+    onReverseMaster: () -> Unit,
+    onReverseMetric: (ReverseMetric) -> Unit,
+    onReverseBackfill: () -> Unit,
 ) {
     SectionHeader(text = stringResource(R.string.settings_hc_title), subtle = true)
     Spacer(modifier = Modifier.height(8.dp))
@@ -388,7 +451,137 @@ private fun HealthConnectGroup(
             granted = hc.hydrationGranted,
             onRequest = onOptionalPermission,
         )
+        // The export writes into Health Connect: nothing to offer while the
+        // provider is missing. Only the master switch shows while the
+        // export is off; the rows, the backfill and the lines come with it.
+        if (hc.available) {
+            ReverseExportBlock(
+                ui = reverse,
+                foregroundGranted = hc.granted,
+                onMaster = onReverseMaster,
+                onMetric = onReverseMetric,
+                onBackfill = onReverseBackfill,
+            )
+        }
     }
+}
+
+/**
+ * The "From Garmin to Health Connect" block (task
+ * tefal2garmin-reverse-export-l9k.5): the master switch in the style of
+ * [SyncToggleRow] with a one-sentence summary under it; while the export
+ * is on, one switch row per metric with its one-line reason (the switch
+ * disabled when the record type is unsupported here), the tonal backfill
+ * button - enabled while a selected metric can sync, the foreground reads
+ * are granted (the shared pass needs them) and no pass runs - and the
+ * last-export lines. Every tap asks the view model first; it either
+ * applied the change or returned the permissions to request.
+ */
+@Composable
+private fun ReverseExportBlock(
+    ui: ReverseBlockUi,
+    foregroundGranted: Boolean,
+    onMaster: () -> Unit,
+    onMetric: (ReverseMetric) -> Unit,
+    onBackfill: () -> Unit,
+) {
+    Spacer(modifier = Modifier.height(12.dp))
+    ToggleRow(
+        label = stringResource(R.string.reverse_block_title),
+        checked = ui.enabled,
+        onToggle = onMaster,
+    )
+    Text(
+        text = stringResource(R.string.reverse_block_summary),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (!ui.enabled) return
+
+    ui.rows.forEach { row ->
+        Spacer(modifier = Modifier.height(4.dp))
+        ReverseMetricRow(row = row, onMetric = onMetric)
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+    EhgButton(
+        text = stringResource(R.string.reverse_backfill),
+        onClick = onBackfill,
+        enabled = ui.anyCanSync && foregroundGranted && !ui.syncing,
+        tonal = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    QuietLine(stringResource(R.string.reverse_records_written, ui.recordsWritten))
+    QuietLine(
+        ui.lastPassEpochMs?.let { epoch -> stringResource(R.string.reverse_last_export, timeAgoText(epoch)) }
+            ?: stringResource(R.string.reverse_not_yet)
+    )
+}
+
+/** One metric's switch: the label as the row, its reason under it, the switch off-limits when unsupported. */
+@Composable
+private fun ReverseMetricRow(row: ReverseMetricRowUi, onMetric: (ReverseMetric) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        ToggleRow(
+            label = stringResource(reverseMetricLabel(row.metric)),
+            checked = row.selected,
+            enabled = row.supported,
+            onToggle = { onMetric(row.metric) },
+        )
+        row.hintRes?.let { hintRes ->
+            Text(
+                text = row.hintArg?.let { arg -> stringResource(hintRes, arg) } ?: stringResource(hintRes),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * A switch row: the row and the switch both toggle; a disabled switch
+ * takes the row's click with it. The shape of the "Sync with Health
+ * Connect" toggle, shared with the reverse export's switches.
+ */
+@Composable
+private fun ToggleRow(
+    label: String,
+    checked: Boolean,
+    onToggle: () -> Unit,
+    enabled: Boolean = true,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (enabled) Modifier.clickable(onClick = onToggle) else Modifier)
+            .padding(vertical = 8.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = checked, onCheckedChange = { onToggle() }, enabled = enabled)
+    }
+}
+
+/** A small secondary line inside a card (the block's last-export lines). */
+@Composable
+private fun QuietLine(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** A stamp relative to now; one within the minute or ahead of the clock reads as "just now". */
+@Composable
+private fun timeAgoText(epochMs: Long): String {
+    val (res, count) = timeAgoRes(epochMs, System.currentTimeMillis())
+        ?: return stringResource(R.string.reverse_time_just_now)
+    return stringResource(res, count)
 }
 
 /**
@@ -414,20 +607,11 @@ private fun HcStatusRow(hc: HcGroupState) {
  */
 @Composable
 private fun SyncToggleRow(hc: HcGroupState, onToggle: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onToggle)
-            .padding(vertical = 8.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.settings_hc_sync_toggle),
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
-        )
-        Switch(checked = hc.granted, onCheckedChange = { onToggle() })
-    }
+    ToggleRow(
+        label = stringResource(R.string.settings_hc_sync_toggle),
+        checked = hc.granted,
+        onToggle = onToggle,
+    )
 }
 
 /**
@@ -552,6 +736,23 @@ private fun AboutGroup(viewModel: SettingsViewModel, about: AboutGroupState?, up
                     value = state.lastUpdateError ?: stringResource(R.string.update_diag_none),
                 )
             }
+            // The reverse export's per-metric rows (task ...l9k.5): what was
+            // written, when it last succeeded and how it last failed; a
+            // schema change adds its keys-only digest as a small line.
+            state.reverseDiagnostics.forEach { row ->
+                Spacer(modifier = Modifier.height(12.dp))
+                LabeledValue(
+                    label = stringResource(row.labelRes),
+                    value = row.statusText,
+                )
+                row.digest?.let { digest ->
+                    Text(
+                        text = digest,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             state.readAnchors.forEach { anchor ->
                 Spacer(modifier = Modifier.height(12.dp))
                 val name = anchorName(viewModel, anchor)
@@ -599,10 +800,12 @@ private fun anchorName(viewModel: SettingsViewModel, anchor: SourceReadAnchor) =
  * the cap. The durations stay index-aligned with R.array.backfill_windows.
  * Picking a window IS the confirm action, so the dialog's only button is
  * Cancel (task ui-settings-restructure dropped the empty confirm slot the
- * old copy carried).
+ * old copy carried). One picker for both backfills; [titleRes] names whose
+ * window is picked (the weigh-ins' or the reverse export's).
  */
 @Composable
 private fun BackfillDialog(
+    titleRes: Int,
     onDismiss: () -> Unit,
     onWindowSelected: (Duration) -> Unit,
 ) {
@@ -614,7 +817,7 @@ private fun BackfillDialog(
     val labels = stringArrayResource(R.array.backfill_windows)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.backfill_title)) },
+        title = { Text(stringResource(titleRes)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 labels.forEachIndexed { index, label ->

@@ -40,11 +40,14 @@ import com.zamotkin.extrahealthgarmin.ui.MainUiState
 import com.zamotkin.extrahealthgarmin.ui.MainViewModel
 import com.zamotkin.extrahealthgarmin.ui.WeighInHeroUi
 import com.zamotkin.extrahealthgarmin.ui.common.BloodPressureCategory
+import com.zamotkin.extrahealthgarmin.ui.common.ReverseHomeProblem
+import com.zamotkin.extrahealthgarmin.ui.common.ReverseHomeUi
 import com.zamotkin.extrahealthgarmin.ui.common.StatusTone
 import com.zamotkin.extrahealthgarmin.ui.common.formatDateTime
 import com.zamotkin.extrahealthgarmin.ui.common.formatDateTimeSec
 import com.zamotkin.extrahealthgarmin.ui.common.garminStatusLineUi
 import com.zamotkin.extrahealthgarmin.ui.common.hcStatusLineUi
+import com.zamotkin.extrahealthgarmin.ui.common.timeAgoRes
 import com.zamotkin.extrahealthgarmin.ui.kit.components.CategoryDot
 import com.zamotkin.extrahealthgarmin.ui.kit.components.EhgButton
 import com.zamotkin.extrahealthgarmin.ui.kit.components.HeroMetric
@@ -74,7 +77,8 @@ private const val OUTCOME_LINGER_MS = 9_000L
  * it, with one exception: while an app update waits for the user, one
  * quiet "Update available" line sits under the status area
  * ([AppUpdateLine], epic "Self-update from GitHub Releases", R6) and
- * nothing at all in every other updater state. The hero data is the
+ * nothing at all in every other updater state. The reverse export's
+ * [ReverseHomeLine] sits there too, only while that export is on. The hero data is the
  * read-only [MainUiState.lastWeighIn] projection
  * (MainViewModel/HealthSyncFacade.lastWeighIn); the transient outcome is a
  * pure UI concern — local state plus a [LaunchedEffect] timer, no
@@ -118,6 +122,10 @@ fun HomeScreen(
         Spacer(modifier = Modifier.height(12.dp))
 
         QuietStatusArea(s)
+        // The reverse export's one line (task ...l9k.5): only while the
+        // export is on - quiet when it is fine, as loud as a status problem
+        // when nothing can sync or the last export failed.
+        s.reverseHome?.let { ReverseHomeLine(it) }
         // The updater's one line (R6): renders only while a release waits
         // for the user; the row opens the Settings tab for the rest.
         updates?.let { AppUpdateLine(updates = it, onOpenSettings = onOpenSettings) }
@@ -294,6 +302,46 @@ private fun ProblemStatusLine(text: String) {
             color = MaterialTheme.colorScheme.error,
         )
     }
+}
+
+/**
+ * The reverse export's line (task tefal2garmin-reverse-export-l9k.5,
+ * requirement R9): one quiet line while the export is fine - the metrics
+ * that can sync, and when it last ran (no time before the first pass) -
+ * and the status area's own problem presentation for its two problems
+ * (nothing can sync; an active metric's last pass failed). Absent when
+ * [MainUiState.reverseHome] is null: the export is off or nothing is
+ * known about it. Rendered from the shared model; the resources resolve
+ * here.
+ */
+@Composable
+private fun ReverseHomeLine(line: ReverseHomeUi) {
+    when (line.problem) {
+        ReverseHomeProblem.NONE_CAN_SYNC -> ProblemStatusLine(stringResource(R.string.home_reverse_none_can_sync))
+        ReverseHomeProblem.NEEDS_ATTENTION -> ProblemStatusLine(stringResource(R.string.home_reverse_needs_attention))
+        null -> {
+            val labels = line.metricLabels.map { stringResource(it) }.joinToString(", ")
+            if (labels.isEmpty()) {
+                // The master switch is on with nothing selected yet.
+                QuietStatusLine(stringResource(R.string.home_reverse_no_metrics))
+                return
+            }
+            val now = System.currentTimeMillis()
+            QuietStatusLine(
+                line.lastPassEpochMs
+                    ?.let { epoch -> stringResource(R.string.home_reverse_line, labels, timeAgoText(epoch, now)) }
+                    ?: stringResource(R.string.home_reverse_line_no_time, labels)
+            )
+        }
+    }
+}
+
+/** A stamp relative to now; one within the minute or ahead of the clock reads as "just now". */
+@Composable
+private fun timeAgoText(epochMs: Long, nowEpochMs: Long): String {
+    val (res, count) = timeAgoRes(epochMs, nowEpochMs)
+        ?: return stringResource(R.string.reverse_time_just_now)
+    return stringResource(res, count)
 }
 
 /**

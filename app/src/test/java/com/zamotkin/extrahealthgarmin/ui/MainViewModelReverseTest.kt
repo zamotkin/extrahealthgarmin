@@ -76,7 +76,15 @@ class MainViewModelReverseTest {
             return SyncResult.Idle
         }
 
-        override suspend fun backfill(window: Duration): SyncResult = sync()
+        override suspend fun backfill(window: Duration): SyncResult {
+            calls += "backfill"
+            return SyncResult.Idle
+        }
+
+        override suspend fun reverseBackfill(window: Duration): ReverseSyncResult {
+            calls += "reverse-backfill:${window.toDays()}"
+            return ReverseSyncResult.INACTIVE
+        }
 
         override suspend fun syncBloodPressure(): BloodPressureResult {
             calls += "bp"
@@ -236,6 +244,21 @@ class MainViewModelReverseTest {
         assertFalse(state.showLoginDialog)
         assertTrue("the pass still connected", state.garminConnected)
         assertTrue("the pass still reached its end", calls.contains("overview"))
+    }
+
+    /** Catches the export's backfill running the weigh-in engine in its place, or dropping the phases that follow it (task ...l9k.5). */
+    @Test
+    fun `reverse_backfill_runs_the_reverse_backfill_in_place_of_the_weigh_in_pass`() {
+        refreshReady()
+        calls.clear()
+
+        viewModel.reverseBackfill(Duration.ofDays(7))
+        pumpUntil { !it.hcSyncRunning && calls.contains("overview") }
+
+        assertEquals(listOf("reverse-backfill:7", "bp", "hydration", "reverse", "overview"), calls)
+        val state = viewModel.uiState.value!!
+        assertEquals("no weigh-in ran, so nothing was uploaded", GarminUploadStatus.NOT_NEEDED, state.uploadStatus)
+        assertFalse(state.showLoginDialog)
     }
 
     // ------------------------------------------------------------------ //
