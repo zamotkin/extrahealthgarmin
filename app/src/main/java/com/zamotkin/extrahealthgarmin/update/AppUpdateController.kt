@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
  * The state machine of the self-update (epic "Self-update from GitHub
@@ -28,6 +29,11 @@ import java.io.File
  * then straight on to the install. A manual check never installs without
  * a tap.
  *
+ * A committed session owns the state until the system reports on it: while
+ * one is open nothing but `Installing` is published and no second session
+ * is started, and a status is matched to the session it belongs to before
+ * it is applied.
+ *
  * Never throws to the caller; a [CancellationException] propagates (R7),
  * with the state put back to rest first. Logs carry version tags, HTTP
  * codes, byte counts and constant or class names only.
@@ -43,17 +49,35 @@ class AppUpdateController(
     /** Every downloader and installer call runs on this dispatcher — `ApkDownloader` hashes the finished file on its caller's thread. */
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     /** Called after an automatic check leaves a release the app cannot install by itself (no permission, or app in the foreground). */
-    private val onAnnounced: suspend (AppRelease) -> Unit = {}
+    private val onAnnounced: suspend (AppRelease) -> Unit = {},
+    /** The running version name (`BuildConfig.VERSION_NAME` in production); blank when unknown, which never drops a pending release. */
+    private val currentVersionName: () -> String = { "" }
 ) {
 
     private val mutex = Mutex()
-    private val mutableState = MutableStateFlow(restingState())
+    private val mutableState = MutableStateFlow(initialState())
 
     /** The current state; starts from the persisted pending release. */
     val state: StateFlow<UpdateState> = mutableState.asStateFlow()
 
     /** The automatic-updates switch (R6); on when never set. */
     val autoUpdates: Boolean get() = store.autoUpdates
+
+    /**
+     * True from the moment a session is committed until a terminal outcome
+     * for it is applied. Read from the receiver's thread as well, hence
+     * volatile; [publish] turns everything but `Installing` into
+     * `Installing` while it is set.
+     */
+    @Volatile
+    private var sessionCommitted = false
+
+    /** True while `installer.install` runs on the IO dispatcher; the system may already be reporting then. */
+    @Volatile
+    private var committing = false
+
+    /** Statuses recorded while a commit was in flight; drained by whichever side ends the commit. */
+    private val parkedStatuses = ConcurrentLinkedQueue<InstallStatus>()
 
     // ------------------------------------------------------------------ //
     //  Triggers                                                           //
@@ -65,27 +89,27 @@ class AppUpdateController(
         val now = clock()
         if (!UpdateThrottle.isDue(store.lastCheckEpochMs, now, store.notBeforeEpochMs)) return@underLock
 
-        mutableState.value = UpdateState.Checking
+        publish(UpdateState.Checking)
         val result = checker.check()
         store.lastCheckEpochMs = now
         when (result) {
             CheckResult.UpToDate -> {
                 store.pending = null
                 deleteDownloads(keep = null)
-                mutableState.value = UpdateState.Idle
+                publish(UpdateState.Idle)
             }
             // Silent rows: nothing shows, but a release found earlier keeps its
             // notice instead of vanishing behind a transient feed problem.
             is CheckResult.RateLimited -> {
                 store.notBeforeEpochMs = result.retryAtEpochMs
                 Log.i(TAG, "Update feed rate-limited")
-                mutableState.value = restingState()
+                publish(restingState())
             }
             is CheckResult.Failed -> {
                 val reason = shownReason(result.reason)
                 store.lastError = reason
                 Log.w(TAG, "Automatic update check failed: $reason")
-                mutableState.value = restingState()
+                publish(restingState())
             }
             is CheckResult.Available -> {
                 store.pending = result.release
@@ -96,17 +120,21 @@ class AppUpdateController(
         }
     }
 
-    /** The "Check now" button: ignores the throttle, shows every outcome, never installs without a tap. */
-    suspend fun checkNow() = underLock { checkNowLocked() }
+    /** The "Check now" button: ignores the throttle, shows every outcome, never installs without a tap. Skipped while a session is committed. */
+    suspend fun checkNow() = underLock {
+        if (sessionCommitted) return@underLock
+        checkNowLocked()
+    }
 
-    /** The notice was tapped: asks for the permission once, then installs. */
+    /** The notice was tapped: asks for the permission once, then installs. Nothing happens while a session is committed. */
     suspend fun userTappedUpdate() = underLock {
+        if (sessionCommitted) return@underLock
         // No release known yet: the tap is a manual check that goes straight on
         // when it finds one (a check that finds nothing leaves no pending release).
         if (store.pending == null) checkNowLocked()
         val release = store.pending ?: return@underLock
         if (!environment.canInstallPackages()) {
-            mutableState.value = UpdateState.NeedsPermission(release)
+            publish(UpdateState.NeedsPermission(release))
             return@underLock
         }
         downloadAndInstall(release)
@@ -114,51 +142,43 @@ class AppUpdateController(
 
     /** The Android "allow from this source" screen closed: straight on to the install when the permission arrived. */
     suspend fun onPermissionScreenClosed() = underLock {
+        if (sessionCommitted) return@underLock
         val release = store.pending ?: return@underLock
         if (!environment.canInstallPackages()) {
             // Back to the notice: it stays tappable for the next attempt.
-            mutableState.value = UpdateState.Available(release)
+            publish(UpdateState.Available(release))
             return@underLock
         }
         downloadAndInstall(release)
     }
 
     /**
-     * "Not now" on the permission dialog: back to the notice. Does nothing
-     * when no release is pending. Not under the lock - the dialog's answer
-     * must never wait on a download; the store and the state flow are
-     * thread-safe on their own.
+     * "Not now" on the permission dialog: back to the notice. Acts only in
+     * `NeedsPermission` - in any other state a pending release is not
+     * waiting for this answer. Not under the lock: the dialog's answer must
+     * never wait on a download.
      */
     fun permissionDeclined() {
+        if (mutableState.value !is UpdateState.NeedsPermission) return
         val release = store.pending ?: return
-        mutableState.value = UpdateState.Available(release)
+        publish(UpdateState.Available(release))
     }
 
     /**
-     * The status receiver reports a committed session's verdict. Not under
-     * the lock: the receiver runs on the main thread and must never wait on
-     * a pass that is downloading.
+     * The status receiver reports a committed session's verdict, tagged
+     * with the session the system named ([sessionId], null when unknown).
+     * Not under the lock: the receiver runs on the main thread and must
+     * never wait on a download.
+     *
+     * The system may report while [UpdateInstaller.install] is still
+     * returning (a validation failure inside `commit()`). Such a status is
+     * recorded first and drained by the committing coroutine right after
+     * the call, so it is never overwritten by `Installing`.
      */
-    fun onInstallResult(outcome: InstallOutcome) {
-        when (outcome) {
-            InstallOutcome.Installed -> {
-                Log.i(TAG, "Update installed")
-                deleteDownloadsBlocking(keep = null)
-                store.pending = null
-                store.lastError = null
-                installer.abandon()
-                mutableState.value = UpdateState.Idle
-            }
-            InstallOutcome.AwaitingUserConfirmation ->
-                mutableState.value = UpdateState.Installing
-            is InstallOutcome.Failed -> {
-                Log.w(TAG, "Update install failed: ${outcome.reason}")
-                deleteDownloadsBlocking(keep = null)
-                store.lastError = outcome.reason
-                installer.abandon()
-                mutableState.value = UpdateState.Failed(outcome.reason)
-            }
-        }
+    fun onInstallResult(outcome: InstallOutcome, sessionId: Int? = null) {
+        parkedStatuses.add(InstallStatus(outcome, sessionId))
+        if (committing) return
+        drainParkedStatuses()
     }
 
     /** Turns the automatic checks on or off; nothing else changes, the next check is due whenever the throttle allows. */
@@ -171,39 +191,51 @@ class AppUpdateController(
     // ------------------------------------------------------------------ //
 
     /**
-     * The manual check rows. Only [AppUpdateStore.pending] is written: the
-     * button ignores the throttle, so it leaves its bookkeeping alone too,
-     * and every problem shows in the state instead of the store.
+     * The manual check rows. Besides [AppUpdateStore.pending] only
+     * [AppUpdateStore.lastError] is written: the button ignores the
+     * throttle, so it leaves its bookkeeping alone too.
      */
     private suspend fun checkNowLocked() {
-        mutableState.value = UpdateState.Checking
+        publish(UpdateState.Checking)
         when (val result = checker.check()) {
             CheckResult.UpToDate -> {
                 store.pending = null
                 deleteDownloads(keep = null)
-                mutableState.value = UpdateState.UpToDate
+                publish(UpdateState.UpToDate)
             }
-            is CheckResult.RateLimited ->
-                mutableState.value = UpdateState.Failed(RATE_LIMITED)
-            is CheckResult.Failed ->
-                mutableState.value = UpdateState.Failed(shownReason(result.reason))
+            is CheckResult.RateLimited -> manualFailure(RATE_LIMITED)
+            is CheckResult.Failed -> manualFailure(shownReason(result.reason))
             is CheckResult.Available -> {
                 store.pending = result.release
                 deleteDownloads(keep = result.release)
-                mutableState.value = UpdateState.Available(result.release)
+                publish(UpdateState.Available(result.release))
             }
         }
     }
 
     /**
+     * A failed manual check shows the failure - unless a release is
+     * pending, whose notice must stay reachable; the reason is remembered
+     * either way.
+     */
+    private fun manualFailure(reason: String) {
+        store.lastError = reason
+        val pending = store.pending
+        publish(if (pending != null) UpdateState.Available(pending) else UpdateState.Failed(reason))
+    }
+
+    /**
      * What happens to a release an automatic check found: by itself only
      * when the user allowed installs and the app is in the background;
-     * otherwise the notice, announced once.
+     * otherwise the notice, announced once. Nothing at all while a session
+     * is committed - the state stays `Installing` and the release is not
+     * announced twice.
      */
     private suspend fun automaticInstallRule(release: AppRelease) {
+        if (sessionCommitted) return
         if (!environment.canInstallPackages() || environment.isAppInForeground()) {
             Log.i(TAG, "Update ${release.tag} waits for the user")
-            mutableState.value = UpdateState.Available(release)
+            publish(UpdateState.Available(release))
             announce(release)
             return
         }
@@ -216,10 +248,10 @@ class AppUpdateController(
      * downloader verified; every failure deletes the file.
      */
     private suspend fun downloadAndInstall(release: AppRelease) {
-        // A session is already committed: a second one would only conflict with
-        // it, and the status receiver finishes the first.
-        if (mutableState.value is UpdateState.Installing) return
-        mutableState.value = UpdateState.Downloading
+        // A session is already committed: a second one would only conflict
+        // with it, and the status receiver finishes the first.
+        if (sessionCommitted) return
+        publish(UpdateState.Downloading)
         val target = targetFileFor(release)
         val download = withContext(ioDispatcher) { downloader.download(release, target) }
         when (download) {
@@ -227,23 +259,89 @@ class AppUpdateController(
             is ApkDownloader.DownloadResult.Failed -> {
                 withContext(ioDispatcher) { target.delete() }
                 Log.w(TAG, "APK download failed: ${download.reason}")
-                mutableState.value = UpdateState.Failed(downloadReason(download))
+                publish(UpdateState.Failed(downloadReason(download)))
             }
         }
     }
 
-    /** Hands the verified file to the installer; a session that fails right away deletes the file. */
+    /**
+     * Hands the verified file to the installer. A status that arrived
+     * during the call is drained right after it and wins over
+     * `Installing`; a session that fails right away deletes the file.
+     */
     private suspend fun install(download: ApkDownloader.DownloadResult.Verified) {
         Log.i(TAG, "APK verified: ${download.bytes} bytes")
-        val request = withContext(ioDispatcher) { installer.install(download.file) }
+        committing = true
+        val request = try {
+            withContext(ioDispatcher) { installer.install(download.file) }
+        } catch (e: Throwable) {
+            // Cancelled mid-commit: whatever the system already reported still counts.
+            committing = false
+            drainParkedStatuses()
+            throw e
+        }
+        if (request is InstallRequest.Submitted) sessionCommitted = true
+        committing = false
+        if (drainParkedStatuses()) return // the system already reported on the session: that verdict stands
         when (request) {
-            InstallRequest.Submitted -> mutableState.value = UpdateState.Installing
+            InstallRequest.Submitted -> publish(UpdateState.Installing)
             is InstallRequest.Failed -> {
                 withContext(ioDispatcher) { download.file.delete() }
                 Log.w(TAG, "Install session failed: ${request.reason}")
-                mutableState.value = UpdateState.Failed(request.reason)
+                publish(UpdateState.Failed(request.reason))
             }
         }
+    }
+
+    /**
+     * Applies every parked status in arrival order; true when one of them
+     * was applied. `poll` hands each status to exactly one caller, so the
+     * receiver and the committing coroutine can race here without applying
+     * anything twice or losing anything.
+     */
+    private fun drainParkedStatuses(): Boolean {
+        var applied = false
+        while (true) {
+            val status = parkedStatuses.poll() ?: return applied
+            if (applyInstallStatus(status)) applied = true
+        }
+    }
+
+    /**
+     * Applies one status and returns false when it was ignored. A status
+     * whose session is known and is not the committed one belongs to a
+     * session this controller gave up - applying it would abandon the live
+     * session and show a failure that is not its own.
+     */
+    private fun applyInstallStatus(status: InstallStatus): Boolean {
+        val committedId = installer.committedSessionId()
+        if (status.sessionId != null && committedId != null && status.sessionId != committedId) {
+            Log.i(TAG, "Install status of a given-up session ignored")
+            return false
+        }
+        when (val outcome = status.outcome) {
+            InstallOutcome.Installed -> {
+                Log.i(TAG, "Update installed")
+                deleteDownloadsBlocking(keep = null)
+                store.pending = null
+                store.lastError = null
+                sessionCommitted = false
+                installer.abandon()
+                publish(UpdateState.Idle)
+            }
+            InstallOutcome.AwaitingUserConfirmation ->
+                // Not terminal: the session stays committed and is not given up.
+                publish(UpdateState.Installing)
+            is InstallOutcome.Failed -> {
+                Log.w(TAG, "Update install failed: ${outcome.reason}")
+                deleteDownloadsBlocking(keep = null)
+                store.lastError = outcome.reason
+                sessionCommitted = false
+                installer.abandon()
+                publish(UpdateState.Failed(outcome.reason))
+            }
+        }
+        return true
     }
 
     /** [onAnnounced], with a failure that must not break the pass. */
@@ -261,23 +359,48 @@ class AppUpdateController(
      * Runs one trigger under the single lock, so two triggers never
      * download twice; a cancellation puts the state back to rest before it
      * propagates, so neither `Checking` nor `Downloading` is left on screen.
+     * A commit that completed just before the cancellation still counts.
      */
     private suspend fun underLock(trigger: suspend () -> Unit) = mutex.withLock {
         try {
             trigger()
         } catch (e: CancellationException) {
-            mutableState.value = restingState()
+            sessionCommitted = installer.committedSessionId() != null
+            publish(restingState())
             throw e
         }
     }
 
     // ------------------------------------------------------------------ //
-    //  Reasons, files                                                     //
+    //  State, reasons, files                                             //
     // ------------------------------------------------------------------ //
 
-    /** The state of a controller with nothing running: the pending release, else [UpdateState.Idle]. */
-    private fun restingState(): UpdateState =
-        store.pending?.let { UpdateState.Available(it) } ?: UpdateState.Idle
+    /** Publishes [state]; while a session is committed nothing but `Installing` is published. */
+    private fun publish(state: UpdateState) {
+        mutableState.value = if (sessionCommitted && state != UpdateState.Installing) UpdateState.Installing else state
+    }
+
+    /**
+     * The state at construction. A self-update kills the process, so the
+     * `Installed` status may never be processed and the new version would
+     * start with a pending release equal to itself: such a release is
+     * dropped, with its file, so the new version starts idle.
+     */
+    private fun initialState(): UpdateState {
+        val pending = store.pending ?: return UpdateState.Idle
+        val running = AppVersion.parse(currentVersionName()) ?: return UpdateState.Available(pending)
+        if (pending.version > running) return UpdateState.Available(pending)
+        Log.i(TAG, "Pending update ${pending.tag} dropped: not newer than the running version")
+        store.pending = null
+        targetFileFor(pending).delete()
+        return UpdateState.Idle
+    }
+
+    /** The state of a controller with nothing running: the committed session's `Installing`, else the pending release, else [UpdateState.Idle]. */
+    private fun restingState(): UpdateState = when {
+        sessionCommitted -> UpdateState.Installing
+        else -> store.pending?.let { UpdateState.Available(it) } ?: UpdateState.Idle
+    }
 
     /**
      * What a [CheckResult.Failed] reason may show as: the failure's constant
@@ -320,6 +443,9 @@ class AppUpdateController(
             if (file.isFile && isDownload && file != kept) file.delete()
         }
     }
+
+    /** One status as the receiver read it: the outcome and the session the system named. */
+    private class InstallStatus(val outcome: InstallOutcome, val sessionId: Int?)
 
     private companion object {
         private const val TAG = "AppUpdateController"

@@ -35,10 +35,13 @@ object UpdateStatusMapper {
 /**
  * Receives the verdict of the install session [PackageInstallerUpdateInstaller]
  * committed: the status PendingIntent aims explicitly at this class with
- * [ACTION_UPDATE_STATUS]. The verdict goes to the controller; while the
- * system is still asking the user, the session is left alone, otherwise it
- * is given up. Never throws: a status that cannot be handled is logged by
- * class name and dropped.
+ * [ACTION_UPDATE_STATUS]. The verdict travels to the controller together
+ * with the session the system named (`EXTRA_SESSION_ID`), so a status of a
+ * session that was given up is ignored instead of abandoning the live one.
+ * The controller owns the session from there: it gives it up on every
+ * terminal verdict it applies and leaves it alone while the system is
+ * still asking the user. Never throws: a status that cannot be handled is
+ * logged by class name and dropped.
  */
 class UpdateStatusReceiver : BroadcastReceiver() {
 
@@ -53,11 +56,12 @@ class UpdateStatusReceiver : BroadcastReceiver() {
 
     private fun handle(context: Context, intent: Intent) {
         val outcome = UpdateStatusMapper.outcomeOf(intent.getIntExtra(PackageInstaller.EXTRA_STATUS, STATUS_UNREADABLE))
+        val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, SESSION_ID_UNREADABLE)
+            .takeIf { it != SESSION_ID_UNREADABLE }
         Log.i(TAG, "Install status: ${outcome.javaClass.simpleName}")
         if (outcome is InstallOutcome.AwaitingUserConfirmation) startConfirmation(context, intent)
 
-        UpdateWiring.controller(context).onInstallResult(outcome)
-        if (outcome !is InstallOutcome.AwaitingUserConfirmation) UpdateWiring.installer(context).abandon()
+        UpdateWiring.controller(context).onInstallResult(outcome, sessionId)
     }
 
     /**
@@ -90,5 +94,8 @@ class UpdateStatusReceiver : BroadcastReceiver() {
 
         /** `getIntExtra`'s answer when the system sent no status at all. */
         private const val STATUS_UNREADABLE = Int.MIN_VALUE
+
+        /** The same for a status that named no session. */
+        private const val SESSION_ID_UNREADABLE = Int.MIN_VALUE
     }
 }

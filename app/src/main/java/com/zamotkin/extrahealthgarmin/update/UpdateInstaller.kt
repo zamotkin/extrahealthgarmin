@@ -52,4 +52,12 @@ interface UpdateInstaller {
 
     /** Gives up the open session, if any. Safe to call at any time. */
     fun abandon()
+
+    /**
+     * The id of the session that is committed and not yet given up, as
+     * [UpdateStatusReceiver] reads it back from `EXTRA_SESSION_ID`; null
+     * when there is none or the installer does not know it. The controller
+     * ignores a status whose known id is a different one.
+     */
+    fun committedSessionId(): Int?
 }

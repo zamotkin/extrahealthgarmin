@@ -49,7 +49,8 @@ object UpdateWiring {
             installer = installer(context),
             environment = AndroidUpdateEnvironment(context),
             store = SharedPreferencesUpdateStore(context),
-            updatesDir = updatesDir(context)
+            updatesDir = updatesDir(context),
+            currentVersionName = { BuildConfig.VERSION_NAME }
         )
     }
 

@@ -29,8 +29,16 @@ class PackageInstallerUpdateInstaller(context: Context) : UpdateInstaller {
     private val appContext: Context = context.applicationContext
     private val lock = Any()
 
-    /** The session that is open (or committed and not yet finished); guarded by [lock]. */
+    /** The session being written; guarded by [lock]. */
     private var sessionId: Int? = null
+
+    /**
+     * The session that was committed and not yet given up. Written under
+     * [lock] once `commit()` returned, read without it from the receiver's
+     * thread, which must never wait on a session being written.
+     */
+    @Volatile
+    private var committedSessionId: Int? = null
 
     override fun install(apk: File): InstallRequest = synchronized(lock) {
         abandonLocked() // a session left over from an earlier attempt never stacks under a new one
@@ -61,20 +69,30 @@ class PackageInstallerUpdateInstaller(context: Context) : UpdateInstaller {
             abandonLocked()
             return failure(e)
         }
+        // The system may already have reported on the session during commit();
+        // the controller drains that report only after this call returned.
+        sessionId = null
+        committedSessionId = id
         Log.i(TAG, "Install session committed")
         InstallRequest.Submitted
     }
 
     override fun abandon() = synchronized(lock) { abandonLocked() }
 
+    override fun committedSessionId(): Int? = committedSessionId
+
     private fun abandonLocked() {
-        val id = sessionId ?: return
+        val open = sessionId
+        val committed = committedSessionId
         sessionId = null
-        try {
-            appContext.packageManager.packageInstaller.abandonSession(id)
-        } catch (e: Exception) {
-            // A finished session is gone by itself; nothing to give up.
-            Log.i(TAG, "Install session already gone: ${e.javaClass.simpleName}")
+        committedSessionId = null
+        for (id in listOfNotNull(open, committed).distinct()) {
+            try {
+                appContext.packageManager.packageInstaller.abandonSession(id)
+            } catch (e: Exception) {
+                // A finished session is gone by itself; nothing to give up.
+                Log.i(TAG, "Install session already gone: ${e.javaClass.simpleName}")
+            }
         }
     }
 

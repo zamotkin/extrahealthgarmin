@@ -52,6 +52,7 @@ class AppUpdateControllerTest {
         environment = FakeEnvironment()
         store = MemoryStore()
         now = UpdateTestSupport.NOW_MS
+        runningVersion = "3.4.0"
     }
 
     @After
@@ -61,11 +62,14 @@ class AppUpdateControllerTest {
 
     private fun TestScope.io(): CoroutineDispatcher = UnconfinedTestDispatcher(testScheduler)
 
+    /** The running version both the checker and the controller see; "3.4.0" unless a test says otherwise. */
+    private var runningVersion: String = "3.4.0"
+
     private fun controller(
         io: CoroutineDispatcher,
         onAnnounced: suspend (AppRelease) -> Unit = { announced += it }
     ) = AppUpdateController(
-        checker = AppUpdateChecker(GitHubReleaseFeed(http), { "3.4.0" }),
+        checker = AppUpdateChecker(GitHubReleaseFeed(http)) { runningVersion },
         downloader = ApkDownloader(http),
         installer = installer,
         environment = environment,
@@ -73,7 +77,8 @@ class AppUpdateControllerTest {
         updatesDir = dir,
         clock = { now },
         ioDispatcher = io,
-        onAnnounced = onAnnounced
+        onAnnounced = onAnnounced,
+        currentVersionName = { runningVersion }
     )
 
     private fun feedReply(tag: String) =
@@ -268,6 +273,7 @@ class AppUpdateControllerTest {
         controller.checkNow()
         assertEquals(UpdateState.Failed("NETWORK"), controller.state.value)
         assertFalse(controller.state.value.toString().contains("connection refused"))
+        assertEquals("the manual failure is remembered too", "NETWORK", store.lastError)
         assertNull("a manual check leaves the throttle bookkeeping alone", store.lastCheckEpochMs)
     }
 
@@ -647,6 +653,236 @@ class AppUpdateControllerTest {
     }
 
     // ------------------------------------------------------------------ //
+    //  Review fixes: the commit race, the committed session, notices     //
+    // ------------------------------------------------------------------ //
+
+    @Test
+    fun `an_outcome_arriving_during_the_commit_wins_over_installing`() = runTest {
+        store.pending = UpdateTestSupport.release()
+        environment.canInstall = true
+        val controller = controller(io())
+        installer.whileCommitting = { controller.onInstallResult(InstallOutcome.Failed("STATUS_FAILURE_INVALID"), sessionId = 1) }
+
+        controller.userTappedUpdate()
+
+        assertEquals("the synchronous failure is not overwritten by Installing", UpdateState.Failed("STATUS_FAILURE_INVALID"), controller.state.value)
+        assertEquals(emptyList<String>(), filesOnDisk())
+        assertEquals(1, installer.abandons)
+        assertEquals("v3.5.0", store.pending?.tag)
+
+        installer.whileCommitting = null
+        controller.userTappedUpdate()
+        assertEquals("the committed flag was released: a tap retries", UpdateState.Installing, controller.state.value)
+        assertEquals(2, installer.installed.size)
+    }
+
+    @Test
+    fun `a_confirmation_arriving_during_the_commit_keeps_the_session`() = runTest {
+        store.pending = UpdateTestSupport.release()
+        environment.canInstall = true
+        val controller = controller(io())
+        val seenInsideTheCommit = mutableListOf<UpdateState>()
+        installer.whileCommitting = {
+            controller.onInstallResult(InstallOutcome.AwaitingUserConfirmation, sessionId = 1)
+            seenInsideTheCommit += controller.state.value
+        }
+
+        controller.userTappedUpdate()
+
+        assertEquals("nothing is applied while the commit is in flight", listOf(UpdateState.Downloading), seenInsideTheCommit)
+        assertEquals(UpdateState.Installing, controller.state.value)
+        assertEquals("the session is not given up while the system asks", 0, installer.abandons)
+        assertEquals(listOf("v3.5.0.apk"), filesOnDisk())
+
+        controller.onInstallResult(InstallOutcome.Installed, sessionId = 1)
+        assertEquals(UpdateState.Idle, controller.state.value)
+        assertEquals(1, installer.abandons)
+    }
+
+    @Test
+    fun `check_now_during_a_committed_session_does_not_allow_a_second_install`() = runTest {
+        store.pending = UpdateTestSupport.release()
+        environment.canInstall = true
+        val controller = controller(io())
+        controller.userTappedUpdate()
+        controller.onInstallResult(InstallOutcome.AwaitingUserConfirmation, sessionId = 1)
+        assertEquals(UpdateState.Installing, controller.state.value)
+        http.replies += feedReply("v3.5.0")
+
+        controller.checkNow()
+        assertEquals(UpdateState.Installing, controller.state.value)
+        assertEquals("the manual check is skipped while a session is committed", 0, http.gets)
+
+        controller.userTappedUpdate()
+        controller.onPermissionScreenClosed()
+        controller.permissionDeclined()
+        assertEquals(UpdateState.Installing, controller.state.value)
+        assertEquals("one session only", 1, installer.installed.size)
+        assertEquals("the live session is never given up", 0, installer.abandons)
+
+        now += UpdateThrottle.INTERVAL_MS
+        controller.checkAutomatically()
+        assertEquals("an automatic pass does not hide the committed session either", UpdateState.Installing, controller.state.value)
+        assertEquals(1, installer.installed.size)
+        assertTrue("and does not announce the release again", announced.isEmpty())
+
+        controller.onInstallResult(InstallOutcome.Installed, sessionId = 1)
+        assertEquals(UpdateState.Idle, controller.state.value)
+    }
+
+    @Test
+    fun `an_outcome_of_an_abandoned_session_is_ignored`() = runTest {
+        store.pending = UpdateTestSupport.release()
+        environment.canInstall = true
+        val controller = controller(io())
+        controller.userTappedUpdate()
+        controller.onInstallResult(InstallOutcome.Failed("STATUS_FAILURE_CONFLICT"), sessionId = 1)
+        assertEquals(1, installer.abandons)
+
+        controller.userTappedUpdate()
+        assertEquals(UpdateState.Installing, controller.state.value)
+        assertEquals(2, installer.installed.size)
+
+        // Giving session 1 up made the system report STATUS_FAILURE_ABORTED for
+        // it - through the same PendingIntent, while session 2 is live.
+        controller.onInstallResult(InstallOutcome.Failed("STATUS_FAILURE_ABORTED"), sessionId = 1)
+
+        assertEquals(UpdateState.Installing, controller.state.value)
+        assertEquals("the live session is not given up", 1, installer.abandons)
+        assertEquals("the stale failure does not overwrite the remembered one", "STATUS_FAILURE_CONFLICT", store.lastError)
+        assertEquals(listOf("v3.5.0.apk"), filesOnDisk())
+
+        controller.onInstallResult(InstallOutcome.Installed, sessionId = 2)
+        assertEquals(UpdateState.Idle, controller.state.value)
+        assertEquals(2, installer.abandons)
+    }
+
+    @Test
+    fun `an_outcome_without_a_session_id_is_still_applied`() = runTest {
+        store.pending = UpdateTestSupport.release()
+        environment.canInstall = true
+        val controller = controller(io())
+        controller.userTappedUpdate()
+        assertEquals(UpdateState.Installing, controller.state.value)
+
+        controller.onInstallResult(InstallOutcome.Installed)
+
+        assertEquals("unknown session: nothing to compare against", UpdateState.Idle, controller.state.value)
+        assertEquals(1, installer.abandons)
+    }
+
+    @Test
+    fun `a_rate_limited_automatic_check_keeps_a_pending_release_available`() = runTest {
+        val pending = UpdateTestSupport.release()
+        store.pending = pending
+        http.replies += rateLimitedReply()
+        val controller = controller(io())
+
+        controller.checkAutomatically()
+
+        assertEquals(UpdateState.Available(pending), controller.state.value)
+        assertEquals(RATE_LIMIT_RETRY_AT_MS, store.notBeforeEpochMs)
+        assertEquals(now, store.lastCheckEpochMs)
+        assertNull(store.lastError)
+    }
+
+    @Test
+    fun `a_failed_automatic_check_keeps_a_pending_release_available`() = runTest {
+        val pending = UpdateTestSupport.release()
+        store.pending = pending
+        http.failure = IOException("connection refused")
+        val controller = controller(io())
+
+        controller.checkAutomatically()
+
+        assertEquals(UpdateState.Available(pending), controller.state.value)
+        assertEquals("NETWORK", store.lastError)
+        assertEquals(pending, store.pending)
+    }
+
+    @Test
+    fun `a_failed_manual_check_keeps_a_pending_release_available`() = runTest {
+        val pending = UpdateTestSupport.release()
+        store.pending = pending
+        http.replies += BufferedReply(500, emptyMap(), "boom")
+        http.replies += rateLimitedReply()
+        val controller = controller(io())
+
+        controller.checkNow()
+        assertEquals(UpdateState.Available(pending), controller.state.value)
+        assertEquals("HTTP 500", store.lastError)
+
+        controller.checkNow()
+        assertEquals(UpdateState.Available(pending), controller.state.value)
+        assertEquals("RATE_LIMITED", store.lastError)
+
+        environment.canInstall = true
+        controller.userTappedUpdate()
+        assertEquals("the notice is still reachable", UpdateState.Installing, controller.state.value)
+    }
+
+    @Test
+    fun `a_failed_manual_check_without_a_pending_release_shows_the_failure`() = runTest {
+        http.replies += BufferedReply(500, emptyMap(), "boom")
+        val controller = controller(io())
+
+        controller.checkNow()
+
+        assertEquals(UpdateState.Failed("HTTP 500"), controller.state.value)
+        assertEquals("HTTP 500", store.lastError)
+    }
+
+    @Test
+    fun `a_pending_release_not_newer_than_the_running_version_is_dropped_on_start`() = runTest {
+        store.pending = UpdateTestSupport.release("v3.4.0")
+        File(dir, "v3.4.0.apk").writeBytes(UpdateTestSupport.APK_BYTES)
+        runningVersion = "3.4.0" // the new version, after the install that killed the old process
+
+        val controller = controller(io())
+
+        assertEquals(UpdateState.Idle, controller.state.value)
+        assertNull(store.pending)
+        assertEquals(emptyList<String>(), filesOnDisk())
+
+        store.pending = UpdateTestSupport.release("v3.3.0")
+        File(dir, "v3.3.0.apk").writeBytes(UpdateTestSupport.APK_BYTES)
+        assertEquals(UpdateState.Idle, controller(io()).state.value)
+        assertNull("older than the running version is dropped too", store.pending)
+        assertEquals(emptyList<String>(), filesOnDisk())
+
+        store.pending = UpdateTestSupport.release("v3.5.0")
+        assertAvailable("v3.5.0", controller(io()).state.value)
+        assertEquals("v3.5.0", store.pending?.tag)
+
+        runningVersion = ""
+        assertAvailable("v3.5.0", controller(io()).state.value)
+        assertEquals("an unknown running version never drops", "v3.5.0", store.pending?.tag)
+    }
+
+    @Test
+    fun `declining_with_a_pending_release_in_the_notice_state_changes_nothing`() = runTest {
+        val pending = UpdateTestSupport.release()
+        store.pending = pending
+        environment.canInstall = true
+        val controller = controller(io())
+        assertEquals(UpdateState.Available(pending), controller.state.value)
+
+        controller.permissionDeclined()
+        assertEquals(UpdateState.Available(pending), controller.state.value)
+
+        controller.userTappedUpdate()
+        controller.onInstallResult(InstallOutcome.Failed("STATUS_FAILURE_CONFLICT"), sessionId = 1)
+        assertEquals("v3.5.0", store.pending?.tag)
+        controller.permissionDeclined()
+        assertEquals("a failed install is not turned back into the notice", UpdateState.Failed("STATUS_FAILURE_CONFLICT"), controller.state.value)
+
+        controller.userTappedUpdate()
+        controller.onInstallResult(InstallOutcome.AwaitingUserConfirmation, sessionId = 2)
+        controller.permissionDeclined()
+        assertEquals("nor is a committed session", UpdateState.Installing, controller.state.value)
+    }
+
+    // ------------------------------------------------------------------ //
     //  Fakes                                                             //
     // ------------------------------------------------------------------ //
 
@@ -681,19 +917,34 @@ class AppUpdateControllerTest {
         }
     }
 
+    /**
+     * Records every call; a committed session gets the next id, which
+     * [committedSessionId] reports back like the real installer does, and
+     * [whileCommitting] runs inside [install] - the way the system reports
+     * a validation failure synchronously during `commit()`.
+     */
     private class FakeInstaller : UpdateInstaller {
         val installed = mutableListOf<File>()
         var reply: InstallRequest = InstallRequest.Submitted
         var abandons = 0
+        var committedId: Int? = null
+            private set
+        var whileCommitting: (() -> Unit)? = null
+        private var nextSessionId = 1
 
         override fun install(apk: File): InstallRequest {
             installed += apk
+            whileCommitting?.invoke()
+            if (reply is InstallRequest.Submitted) committedId = nextSessionId++
             return reply
         }
 
         override fun abandon() {
             abandons++
+            committedId = null
         }
+
+        override fun committedSessionId(): Int? = committedId
     }
 
     private class FakeEnvironment(
