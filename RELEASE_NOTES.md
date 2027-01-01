@@ -1,6 +1,6 @@
 # Extra Health Garmin — Release Notes
 
-## Version 3.4.0 — Private Logs, Guided-Only Pairing, a README That Leads With What You Get
+## Version 3.4.0 — Read Right After Each Measurement, Private Logs, Guided-Only Pairing
 
 ### Overview
 
@@ -12,8 +12,7 @@ knowledge base and the README describe the automatic reads exactly as they
 happen. The read protocol and the upload paths are unchanged; the one
 addition is a new trigger for the blood-pressure pass: on Android 12+ an
 opt-in per monitor lets the system itself wake the app right after a
-measurement (the unit suite
-grew from 775 to 873 tests and stays green).
+measurement (the unit suite grew from 775 to 873 tests and stays green).
 
 ### What changed
 

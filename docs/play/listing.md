@@ -189,7 +189,7 @@ docs/images/play-icon-512.png: 512x512 mode=RGBA 19.5 KB
 docs/screenshots/home.png:                       1344x2992 aspect=2.226 197 KB -> OK
 docs/screenshots/settings.png:                   1344x2992 aspect=2.226 314 KB -> OK
 docs/screenshots/measurements.png:               1344x2992 aspect=2.226 456 KB -> OK
-docs/screenshots/source-detail.png:              1344x2992 aspect=2.226 413 KB -> OK
+docs/screenshots/source-detail.png:              1344x2992 aspect=2.226 185 KB -> OK
 docs/screenshots/addsource-typepicker-en.png:     1344x2992 aspect=2.226 250 KB -> OK
 docs/screenshots/addsource-blescan-en.png:        1344x2992 aspect=2.226 181 KB -> OK
   (screenshot constraints: min side >=320, max side <=3840, aspect <=2.3, PNG <8 MB;

@@ -71,7 +71,7 @@ One activity, one design system: the whole app is Jetpack Compose with Material 
 | Home | Settings |
 | :---: | :---: |
 | <img src="docs/screenshots/home.png" width="260" alt="Extra Health Garmin home — the last weigh-in as a large hero metric with fat and BMI when present, the latest blood pressure as a quieter second metric under it, one quiet status line and the Sync now button"> | <img src="docs/screenshots/settings.png" width="260" alt="Extra Health Garmin settings — the Connections group with the connected Omron M7 Intelli IT source and Add source, followed by the Garmin Connect and Health Connect groups"> |
-| <img src="docs/screenshots/measurements.png" width="260" alt="Extra Health Garmin measurements — a card per connected blood-pressure source with its latest reading and Read now, over day-grouped one-line readings with colored AHA/ACC 2017 category dots and times"> | <img src="docs/screenshots/source-detail.png" width="260" alt="Extra Health Garmin source detail — Omron M7 Intelli IT title over the raw BLE name, device user, sync mode, automatic upload toggle, stored readings and remove"> |
+| <img src="docs/screenshots/measurements.png" width="260" alt="Extra Health Garmin measurements — a card per connected blood-pressure source with its latest reading and Read now, over day-grouped one-line readings with colored AHA/ACC 2017 category dots and times"> | <img src="docs/screenshots/source-detail.png" width="260" alt="Extra Health Garmin source detail — Omron M7 Intelli IT title over the raw BLE name, device user, the automatic upload toggle, the read-right-after-each-measurement toggle with its explanation, sync mode and stored readings"> |
 
 *Home — the data-first dashboard: last weigh-in hero, latest blood pressure, one quiet status line, one Sync now action.*
 
@@ -79,7 +79,7 @@ One activity, one design system: the whole app is Jetpack Compose with Material 
 
 *Measurements — one card per connected source over one-line readings with their AHA/ACC 2017 category dots.*
 
-*Source detail — everything per-source: sync mode, device user, automatic upload, stored readings, remove (which also drops the Bluetooth bond).*
+*Source detail — everything per-source: sync mode, device user, automatic upload, the read-right-after-each-measurement setting (Android 12+), stored readings, remove (which also drops the Bluetooth bond).*
 
 The add-source flow, captured on a real phone:
 
