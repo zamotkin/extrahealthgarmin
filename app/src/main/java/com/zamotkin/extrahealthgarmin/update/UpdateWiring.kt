@@ -5,6 +5,8 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.core.net.toUri
 import com.zamotkin.extrahealthgarmin.BuildConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.MainScope
 import java.io.File
 
 /**
@@ -29,6 +31,20 @@ object UpdateWiring {
 
     /** Whether this build carries the self-update: the `ehg.selfUpdate` switch, on by default. */
     fun isEnabled(): Boolean = BuildConfig.GITHUB_SELF_UPDATE
+
+    /**
+     * The scope the interface's manual triggers run in (`checkNow`,
+     * `userTappedUpdate`, `onPermissionScreenClosed`): one per process,
+     * main-dispatched, with a `SupervisorJob` - so a tap-started download
+     * survives the composable that started it. A tab switch or a rotation
+     * disposes the composition, and in a composition-scoped coroutine the
+     * controller's cancellation repair would put the release straight back
+     * to `Available`, making the user tap again. Here nothing cancels the
+     * trigger but the process; the busy state stays the controller's, which
+     * every screen renders from [AppUpdates.state]. Never cancelled, and
+     * never throwing: the triggers are the never-throw controller's (R7).
+     */
+    val manualTriggerScope: CoroutineScope by lazy { MainScope() }
 
     /** The downloads directory, `cacheDir/app-update`, created on demand. */
     fun updatesDir(context: Context): File =

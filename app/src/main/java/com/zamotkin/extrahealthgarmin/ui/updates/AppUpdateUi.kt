@@ -23,7 +23,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,7 +57,6 @@ import kotlinx.coroutines.launch
 fun AppUpdateBlock(updates: AppUpdates, modifier: Modifier = Modifier) {
     val state by updates.state.collectAsState()
     var autoUpdates by remember(updates) { mutableStateOf(updates.autoUpdates) }
-    val scope = rememberCoroutineScope()
     val status = updateStatusUi(state, autoUpdates)
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -81,7 +79,7 @@ fun AppUpdateBlock(updates: AppUpdates, modifier: Modifier = Modifier) {
         Spacer(modifier = Modifier.height(12.dp))
         EhgButton(
             text = stringResource(actionLabelRes(state, status.action)),
-            onClick = { status.action?.let { scope.runUpdateAction(it, updates) } },
+            onClick = { status.action?.let { UpdateWiring.manualTriggerScope.runUpdateAction(it, updates) } },
             enabled = !status.busy,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -104,7 +102,6 @@ fun AppUpdateLine(updates: AppUpdates, onOpenSettings: () -> Unit, modifier: Mod
         is UpdateState.NeedsPermission -> current.release
         else -> return
     }
-    val scope = rememberCoroutineScope()
     val status = updateStatusUi(state, updates.autoUpdates)
 
     Row(
@@ -120,7 +117,7 @@ fun AppUpdateLine(updates: AppUpdates, onOpenSettings: () -> Unit, modifier: Mod
                 .clickable(onClick = onOpenSettings)
                 .padding(vertical = 8.dp),
         )
-        TextButton(onClick = { status.action?.let { scope.runUpdateAction(it, updates) } }) {
+        TextButton(onClick = { status.action?.let { UpdateWiring.manualTriggerScope.runUpdateAction(it, updates) } }) {
             Text(stringResource(R.string.update_action_update))
         }
     }
@@ -136,14 +133,15 @@ fun AppUpdateLine(updates: AppUpdates, onOpenSettings: () -> Unit, modifier: Mod
  * install ([AppUpdates.onPermissionScreenClosed]). The launcher is
  * registered for as long as the app root is composed, not only while the
  * dialog shows, so the answer arrives even when the process was rebuilt
- * while that screen was open.
+ * while that screen was open; the continuation runs in
+ * [UpdateWiring.manualTriggerScope], so the install it starts survives
+ * leaving the tab as well.
  */
 @Composable
 fun AppUpdatePermissionDialog(updates: AppUpdates) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        scope.launch { updates.onPermissionScreenClosed() }
+        UpdateWiring.manualTriggerScope.launch { updates.onPermissionScreenClosed() }
     }
     val state by updates.state.collectAsState()
     if (state !is UpdateState.NeedsPermission) return
@@ -178,11 +176,14 @@ fun AppUpdatePermissionDialog(updates: AppUpdates) {
 
 /**
  * Runs [action] on [updates] - the single place the interface calls the
- * updater's triggers. "Try again" goes the notice's way too: it retries a
- * pending release, and with none pending the controller runs a check (its
- * own rule for a tap with nothing pending). "Allow" is the state whose
- * permission dialog is already open over the button; should the tap ever
- * arrive, the controller answers with the same dialog.
+ * updater's triggers. Called on [UpdateWiring.manualTriggerScope], the
+ * process-wide scope: a tap-started download must not die with the
+ * composable when the user switches tab or rotates. "Try again" goes the
+ * notice's way too: it retries a pending release, and with none pending the
+ * controller runs a check (its own rule for a tap with nothing pending).
+ * "Allow" is the state whose permission dialog is already open over the
+ * button; should the tap ever arrive, the controller answers with the same
+ * dialog.
  */
 private fun CoroutineScope.runUpdateAction(action: UpdateAction, updates: AppUpdates) = launch {
     when (action) {
