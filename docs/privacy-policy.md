@@ -4,7 +4,7 @@ title: Privacy Policy
 
 # Privacy Policy — Extra Health Garmin
 
-**Effective date:** 2026-12-31
+**Effective date:** 2027-01-01
 **Canonical URL:** <https://zamotkin.github.io/extrahealthgarmin/privacy-policy>
 
 This policy describes what the Android app **Extra Health Garmin** ("the app") reads, stores and
@@ -29,14 +29,19 @@ changes or deletes anything in Health Connect):
   basis of the weigh-in sync;
 - blood pressure and hydration — only if you enable those optional sources.
 
-Reads happen when you tap "Sync now" and periodically in the background (approximately every
-3 hours) while the sync is enabled, so new measurements reach your Garmin Connect account without
-manual action.
+Reads happen when you tap "Sync now", once each time you open the app, and periodically in the
+background (approximately every 3 hours) while the sync is enabled, so new measurements reach
+your Garmin Connect account without manual action.
 
 **From Bluetooth blood-pressure monitors** (only if you connect one): the Omron M7 Intelli IT
 (Omron's vendor-specific protocol) and monitors implementing the standard Bluetooth Blood
 Pressure Service. The app reads stored measurements with their timestamps directly from the
-device. Bluetooth scanning never derives or records your location.
+device — when you tap "Read now" and, for a source with "Upload to Garmin automatically"
+turned on, automatically without any tap: once each time you open the app and by the periodic
+background pass (approximately every 3 hours), whenever the monitor is awake. Pairing an Omron
+monitor creates the standard Android Bluetooth bond and programs the app's pairing key into
+the monitor; standard-BLE monitors use the system's own bonding. Removing a source in the app
+also removes its Bluetooth bond. Bluetooth scanning never derives or records your location.
 
 **Your Garmin account credentials**: to sign in to *your own* Garmin Connect account the app asks
 for your Garmin email, password and — when Garmin requires it — a one-time MFA code. These are
@@ -48,8 +53,8 @@ keeps only the OAuth tokens Garmin returns.
 Everything the app reads is used for exactly two things:
 
 1. syncing your measurements **into your own Garmin Connect account** (weigh-ins as
-   weight-scale entries, blood-pressure readings, daily hydration totals) — initiated by you or by
-   the periodic background sync;
+   weight-scale entries, blood-pressure readings, daily hydration totals) — initiated by you or
+   by the automatic reads described above;
 2. keeping small amounts of local bookkeeping (record identifiers, sync timestamps, upload
    journals) so the same measurement is never read twice or uploaded twice.
 
@@ -63,7 +68,8 @@ All data is stored **on your device only**:
 - Weigh-in bookkeeping (record identifiers, sync anchors, cached height, upload journal) — small
   JSON files and identifiers in the app's private storage.
 - Blood-pressure readings from your monitors — a local database inside the app's private storage.
-- Connected-source settings (device name/address, user slot, sync mode) — a local JSON file.
+- Connected-source settings (device name/address, user slot, sync mode, automatic-upload flag) —
+  a local JSON file.
 - Garmin OAuth tokens and the Bluetooth pairing key — encrypted at rest with AES keys that live
   in the Android Keystore and never leave the device in usable form.
 
@@ -72,6 +78,10 @@ backup and device-to-device transfer** (`res/xml/backup_rules.xml`, `res/xml/dat
 Other local files contain no credentials and no readings — record identifiers, sync timestamps
 and the most recent height value (used to compute BMI) — and may be included in Android's
 standard device backup as ciphertext or non-sensitive bookkeeping.
+
+The blood-pressure category shown next to each reading in the app (AHA/ACC 2017 thresholds) is
+computed on your device from that reading, for display only — it is neither stored nor
+transmitted.
 
 Everything the app transmits goes to Garmin over HTTPS (TLS): the sign-in exchange with Garmin's
 single sign-on and token services, and the measurement uploads to Garmin Connect — always into
@@ -104,7 +114,8 @@ and no tracking SDKs of any kind** — the dependency list of the build contains
 - **Garmin login:** Settings → Garmin Connect → Sign out — deletes the stored tokens
   immediately.
 - **Blood-pressure readings:** Settings → Connections → open a source → "Stored readings" →
-  delete (per user slot or all stored readings); removing the source deletes its settings.
+  delete (per user slot or all stored readings); removing the source deletes its settings and,
+  for a Bluetooth monitor, its Android pairing bond.
 - **Everything:** uninstalling the app removes every file, database and key the app keeps on the
   device. Clearing the app's data via Android Settings (Settings → Apps → Extra Health Garmin →
   Clear data) has the same effect. Nothing remains on any server of the developer, because
@@ -131,7 +142,7 @@ date. Material changes are highlighted in the project's release notes.
 
 # Политика конфиденциальности — Extra Health Garmin
 
-**Дата вступления в силу:** 2026-12-31
+**Дата вступления в силу:** 2027-01-01
 **Канонический URL:** <https://zamotkin.github.io/extrahealthgarmin/privacy-policy>
 
 Эта политика описывает, какие данные читает, хранит и передаёт Android-приложение **Extra Health
@@ -157,14 +168,20 @@ Connect» и «Health Connect» — товарные знаки их владе�
 - артериальное давление и потребление жидкости — только если вы включили эти необязательные
   источники.
 
-Чтение происходит по нажатию «Синхронизировать» и периодически в фоне (примерно раз в 3 часа),
-пока включена синхронизация, чтобы новые измерения попадали в ваш аккаунт Garmin Connect без
-ручных действий.
+Чтение происходит по нажатию «Синхронизировать», при каждом открытии приложения и периодически
+в фоне (примерно раз в 3 часа), пока включена синхронизация, чтобы новые измерения попадали в
+ваш аккаунт Garmin Connect без ручных действий.
 
 **С Bluetooth-тонометров** (только если вы их подключили): Omron M7 Intelli IT (фирменный протокол
 Omron) и приборы со стандартным Bluetooth-сервисом артериального давления. Приложение считывает
-сохранённые измерения с отметками времени прямо с устройства. Поиск по Bluetooth никогда не
-используется для определения или записи вашего местоположения.
+сохранённые измерения с отметками времени прямо с устройства — по нажатию «Прочитать сейчас» и,
+для источника с включённой настройкой «Загружать в Garmin автоматически», автоматически, без
+нажатий: при каждом открытии приложения и периодическим фоновым проходом (примерно раз в
+3 часа), пока тонометр не спит. Подключение тонометра Omron создаёт стандартную связь
+Bluetooth Android и записывает ключ сопряжения приложения в тонометр; стандартные BLE-приборы
+используют обычное системное сопряжение. Удаление источника в приложении удаляет и его связь
+Bluetooth. Поиск по Bluetooth никогда не используется для определения или записи вашего
+местоположения.
 
 **Данные входа в ваш аккаунт Garmin**: для входа в *ваш собственный* аккаунт Garmin Connect
 приложение запрашивает email, пароль и — когда Garmin требует — одноразовый код MFA. Они
@@ -176,8 +193,8 @@ Omron) и приборы со стандартным Bluetooth-сервисом 
 Всё прочитанное используется ровно для двух вещей:
 
 1. синхронизации ваших измерений **в ваш собственный аккаунт Garmin Connect** (взвешивания как
-   записи весов, показания давления, дневные объёмы жидкости) — по вашей команде или периодической
-   фоновой синхронизацией;
+   записи весов, показания давления, дневные объёмы жидкости) — по вашей команде или
+   описанными выше автоматическими чтениями;
 2. небольшой локальной бухгалтерии (идентификаторы записей, метки времени синхронизации, журналы
    загрузок), чтобы одно и то же измерение не читалось и не загружалось дважды.
 
@@ -191,8 +208,8 @@ Omron) и приборы со стандартным Bluetooth-сервисом 
 - Бухгалтерия взвешиваний (идентификаторы записей, метки синхронизации, кэшированный рост, журнал
   загрузок) — небольшие JSON-файлы и идентификаторы в приватном хранилище приложения.
 - Показания давления с ваших тонометров — локальная база данных в приватном хранилище приложения.
-- Настройки подключённых источников (имя/адрес прибора, слот пользователя, режим синхронизации) —
-  локальный JSON-файл.
+- Настройки подключённых источников (имя/адрес прибора, слот пользователя, режим
+  синхронизации, признак автоматической загрузки) — локальный JSON-файл.
 - OAuth-токены Garmin и ключ сопряжения Bluetooth — зашифрованы AES-ключами, которые живут в
   Android Keystore и никогда не покидают устройство в пригодном для использования виде.
 
@@ -202,6 +219,10 @@ Omron) и приборы со стандартным Bluetooth-сервисом 
 показаний — только идентификаторы записей, метки синхронизации и последнее значение роста
 (для расчёта ИМТ) — и могут попадать в стандартный бэкап Android как шифротекст или незначащая
 бухгалтерия.
+
+Категория давления, показываемая в приложении у каждого измерения (пороги AHA/ACC 2017),
+вычисляется на устройстве из самого измерения и только для отображения — она не сохраняется и
+не передаётся.
 
 Всё, что приложение передаёт, уходит в Garmin по HTTPS (TLS): обмен входа с сервисами единого
 входа и токенов Garmin и загрузка измерений в Garmin Connect — всегда в ваш собственный аккаунт.
@@ -234,7 +255,8 @@ Omron) и приборы со стандартным Bluetooth-сервисом 
 
 - **Вход в Garmin:** Настройки → Garmin Connect → Выйти — сохранённые токены удаляются немедленно.
 - **Показания давления:** Настройки → Подключения → открыть источник → «Сохранённые показания» →
-  удалить (по слоту пользователя или все сохранённые); удаление источника удаляет его настройки.
+  удалить (по слоту пользователя или все сохранённые); удаление источника удаляет его настройки
+  и, для Bluetooth-тонометра, его связь Bluetooth Android.
 - **Всё:** удаление приложения стирает все файлы, базы данных и ключи, которые приложение хранит
   на устройстве. Очистка данных приложения в настройках Android (Настройки → Приложения →
   Extra Health Garmin → Очистить данные) даёт тот же результат. На серверах разработчика ничего

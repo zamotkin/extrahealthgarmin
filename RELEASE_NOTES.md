@@ -7,7 +7,7 @@
 The release that takes the blood-pressure monitor out of the sync loop: the
 Omron M7 Intelli IT is now read automatically whenever it has something to
 say, and pairing a new monitor walks the full protocol dance by itself. The
-750-test unit suite stays green; the sync engine and Garmin upload paths are
+761-test unit suite stays green; the sync engine and Garmin upload paths are
 unchanged.
 
 ### What changed
@@ -32,6 +32,10 @@ unchanged.
 - **Clearer source naming**: "Omron M7 Intelli IT" leads everywhere, the raw
   BLE identifier is small service text; removing a source also drops the
   Bluetooth bond so re-adding always starts clean
+- **Privacy policy describes the automatic reads**: the bilingual policy and
+  the in-app privacy dialog now state that monitors with automatic upload on
+  are read without any tap (once per app open, plus the ~3-hourly background
+  pass) and that pairing creates the monitor's Bluetooth bond
 
 ## Version 3.2.0 — Google Play Release
 

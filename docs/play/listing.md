@@ -37,18 +37,18 @@ Extra Health sends the health data you already have to the Garmin Connect accoun
 
 <b>WHAT IT DOES</b>
 <br>• Body composition from Health Connect: weight, body fat, bone mass, lean body mass, body water, basal metabolic rate and height, with BMI computed for you. Measurements taken at the same moment are merged into one weigh-in.
-<br>• Blood pressure from the monitor you own: an Omron M7 Intelli IT over its own Bluetooth LE channel, any standard BLE Blood Pressure Service (0x1810) monitor, or Health Connect itself.
+<br>• Blood pressure from the monitor you own: an Omron M7 Intelli IT over its own Bluetooth LE channel, any standard BLE Blood Pressure Service (0x1810) monitor, or Health Connect itself. Pairing is guided, and with automatic upload on the monitor is read — and its new readings sent — without any tap, while it is awake.
 <br>• Hydration (optional): new water entries from Health Connect are added to Garmin Connect's daily hydration log.
 
 <b>HOW IT WORKS</b>
 <br>1. Grant the Health Connect read permissions in the app.
 <br>2. Sign in to your own Garmin account — email, password and MFA code. Only encrypted session tokens are stored on the device, never your password.
-<br>3. Sync: tap "Sync now", or let the background sync run about every 3 hours.
+<br>3. Sync: tap "Sync now", or let the automatic sync run — about every 3 hours and once each time you open the app.
 
 Weigh-ins and blood-pressure readings are uploaded with the official Garmin FIT SDK as standard weight-scale and blood-pressure files. Uploaded records are journaled on your device, so nothing is ever sent twice.
 
 <b>PRIVACY</b>
-<br>• Everything is stored on your device. The only destination is Garmin Connect, and only when you sync.
+<br>• Everything is stored on your device. The only destination is Garmin Connect, and data leaves it only when a sync runs — tapped or automatic.
 <br>• No ads, no analytics, no trackers, no developer server.
 <br>• Garmin tokens and the Bluetooth pairing key are encrypted in the Android Keystore.
 <br>• Privacy policy: https://zamotkin.github.io/extrahealthgarmin/privacy-policy
@@ -65,7 +65,7 @@ This app is not affiliated with or endorsed by Garmin. "Garmin" and "Garmin Conn
 Extra Health Garmin is not a medical device and does not diagnose, treat, cure, or prevent any medical condition. Blood pressure and body-composition readings are informational only — consult a healthcare professional for medical advice.
 ```
 
-**CHARS: 2496 (limit 4000)** — plain text + the only HTML Play allows here (`<b>`, `<br>`).
+**CHARS: 2707 (limit 4000)** — plain text + the only HTML Play allows here (`<b>`, `<br>`).
 
 ---
 
@@ -138,7 +138,7 @@ Every Play Console graphics/text field mapped to its repo artifact or an explici
 | App name (title) | ru-RU | `docs/play/listing.md` → RU Название | READY — 23/30 |
 | Short description | en-US | `docs/play/listing.md` → EN Short | READY — 71/80 |
 | Short description | ru-RU | `docs/play/listing.md` → RU Краткое | READY — 64/80 |
-| Full description | en-US | `docs/play/listing.md` → EN Full | READY — 2496/4000 |
+| Full description | en-US | `docs/play/listing.md` → EN Full | READY — 2707/4000 |
 | Full description | ru-RU | `docs/play/listing.md` → RU Полное | READY — 2554/4000 |
 | App icon — 512×512, 32-bit PNG, ≤1 MB | — | `docs/images/play-icon-512.png` | READY — rasterized from the launcher vector drawables (`ic_launcher_background` + `ic_launcher_foreground`) at native 512, no upscaling; generator `docs/images/play-icon-512.py` |
 | Feature graphic — 1024×500, 24-bit PNG without alpha, ≤1 MB | — | `docs/images/play-feature-graphic.png` | READY — generator `docs/images/play-feature-graphic.py` (adapted from the social-preview banner); all text inside the 918×450 safe zone |
@@ -179,7 +179,7 @@ output is the gate for this task; refresh it after any edit:
 ```text
 CHARS 23/30 OK  (EN title)      CHARS 23/30 OK  (RU title)
 CHARS 71/80 OK  (EN short)      CHARS 64/80 OK  (RU short)
-CHARS 2496/4000 OK (EN full)    CHARS 2554/4000 OK (RU full)
+CHARS 2707/4000 OK (EN full)    CHARS 2554/4000 OK (RU full)
 
 docs/images/play-feature-graphic.png: 1024x500 mode=RGB 73.3 KB
   -> OK (need 1024x500 RGB no-alpha <1 MB)
