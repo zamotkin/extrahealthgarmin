@@ -232,7 +232,9 @@ class OmronGattConnection private constructor(
         servicesResult = services
         try {
             val gatt = device.connectGatt(context, false, gattCallback)
-                ?: throw OmronBleException("connectGatt returned null for ${device.address}")
+                // No address in the message (epic tefal2garmin-gar R1) - it
+                // flows into logs; callers correlate by source name/id.
+                ?: throw OmronBleException("connectGatt returned null")
             this.gatt = gatt
             withTimeoutOrNull(CONNECT_TIMEOUT_MS) { connected.await() }
                 ?: throw GattTimeoutException("connect", "GATT connect timed out after ${CONNECT_TIMEOUT_MS}ms")

@@ -1,5 +1,6 @@
 package com.zamotkin.extrahealthgarmin.debug
 
+import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -35,6 +36,13 @@ import kotlinx.coroutines.launch
  */
 class OmronDevReceiver : BroadcastReceiver() {
 
+    /**
+     * Debug-only tooling driven by the owner over adb (never compiled into
+     * release): createBond()/device.name need BLUETOOTH_CONNECT, which the
+     * operator's shell session holds - same suppression stance as the two
+     * GATT connection classes.
+     */
+    @SuppressLint("MissingPermission")
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext
         when (intent.action) {
@@ -55,7 +63,9 @@ class OmronDevReceiver : BroadcastReceiver() {
             ACTION_BOND -> runAsync(app) { _ ->
                 val address = intent.getStringExtra(EXTRA_ADDRESS)?.trim().orEmpty()
                 if (!AddressPattern.matches(address)) {
-                    Log.w(TAG, "BOND failed: bad address '$address'")
+                    // No device handle in the log (epic tefal2garmin-gar R1)
+                    // - the operator supplied it via the broadcast extra.
+                    Log.w(TAG, "BOND failed: malformed extra")
                     return@runAsync
                 }
                 val adapter = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
@@ -71,7 +81,7 @@ class OmronDevReceiver : BroadcastReceiver() {
                     IntentFilter(android.bluetooth.BluetoothDevice.ACTION_BOND_STATE_CHANGED),
                 )
                 val started = device.createBond()
-                Log.i(TAG, "BOND createBond() started=$started for $address (${device.name})")
+                Log.i(TAG, "BOND createBond() started=$started for '${device.name ?: "unnamed device"}'")
             }
             ACTION_IMPORT_KEY -> runAsync(app) { keyStore ->
                 val hex = intent.getStringExtra(EXTRA_KEY)?.trim().orEmpty()

@@ -111,7 +111,8 @@ class BloodPressureSync(
         val known = state.handledIds.toSet() + state.waiting.map { it.reading.id }
         val fresh = incoming.distinctBy { it.id }.filter { it.id !in known }
         val (valid, invalid) = fresh.partition { it.inGarminRange() }
-        invalid.forEach { Log.w(TAG, "Dropping out-of-range reading ${it.systolic}/${it.diastolic}") }
+        // Counts only - never the values (epic tefal2garmin-gar R1).
+        if (invalid.isNotEmpty()) Log.w(TAG, "Dropping ${invalid.size} out-of-range reading(s)")
 
         // Deleted in Health Connect before upload (e.g. a mistyped entry): never send it.
         var waiting = (state.waiting + valid.map { WaitingBloodPressure(it, now.toEpochMilli()) })
@@ -132,7 +133,8 @@ class BloodPressureSync(
         val (expired, kept) = waiting.partition {
             now.toEpochMilli() - it.firstSeenEpochMs >= GIVE_UP_AFTER.toMillis()
         }
-        expired.forEach { Log.w(TAG, "Giving up on reading at ${Instant.ofEpochMilli(it.reading.epochMs)}: no pulse") }
+        // Counts only - never the readings' values or times (epic tefal2garmin-gar R1).
+        if (expired.isNotEmpty()) Log.w(TAG, "Giving up on ${expired.size} reading(s): no pulse sample arrived")
 
         store.save(
             BloodPressureState(

@@ -192,7 +192,10 @@ database in `omron/data/`.
 - All UI strings via `R.string` — English in `res/values/strings.xml`, Russian in
   `res/values-ru/strings.xml`; keep both in sync (the app name "Extra Health Garmin" is the
   identical brand string in both locales — it is not translated).
-- Logging: `android.util.Log` with a per-class `TAG` in the `companion object`.
+- Logging: `android.util.Log` with a per-class `TAG` in the `companion object`. Never log a
+  Bluetooth device address or a measurement value (blood pressure, body height) in any build
+  variant — log counts instead and correlate devices by source name/id;
+  `NoSensitiveDataInLogsTest` scans the sources and fails the build on a violation.
 - No DI framework — wiring stays manual and explicit.
 - The toolchain is Gradle 9.6.0 / JDK 26 with a single AGP version (9.4.1) declared only in the
   root `build.gradle` `plugins {}` block — no `buildscript {}` classpath. AGP 9 compiles Kotlin via

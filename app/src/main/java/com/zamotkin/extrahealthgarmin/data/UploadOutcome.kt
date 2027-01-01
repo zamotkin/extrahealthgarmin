@@ -41,7 +41,17 @@ sealed class UploadOutcome {
     data class BpUploaded(
         val confirmedRecords: List<BloodPressureReading>,
         val failureMessages: List<String> = emptyList()
-    ) : UploadOutcome()
+    ) : UploadOutcome() {
+
+        /**
+         * Counts only: this outcome is interpolated into log lines (the BLE
+         * background autosync pass), and readings must never reach a log in
+         * any build variant (epic tefal2garmin-gar R1; enforced by
+         * NoSensitiveDataInLogsTest). equals/hashCode/copy stay generated.
+         */
+        override fun toString(): String =
+            "BpUploaded(confirmed=${confirmedRecords.size}, rejected=${failureMessages.size})"
+    }
     data class Retryable(val reason: String) : UploadOutcome()
     object LoginRequired : UploadOutcome()
 }

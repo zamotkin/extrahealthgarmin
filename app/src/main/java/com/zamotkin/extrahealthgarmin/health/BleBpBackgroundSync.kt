@@ -144,7 +144,21 @@ class BleBpBackgroundSync(
         val current = sources().firstOrNull { it.id == source.id } ?: return
         if (!current.autoSync) return
         val slot = current.userSlot ?: BpReading.APP_OWNER_SLOT
-        Log.i(TAG, "Autosync upload of '${current.name}' (slot $slot): ${upload(slot)}")
+        // Counts only - never the readings themselves (epic tefal2garmin-gar
+        // R1); BpUploaded.toString() is the same backstop elsewhere.
+        when (val outcome = upload(slot)) {
+            is UploadOutcome.BpUploaded -> Log.i(
+                TAG,
+                "Autosync upload of '${current.name}' (slot $slot): " +
+                    "${outcome.confirmedRecords.size} confirmed, ${outcome.failureMessages.size} rejected"
+            )
+            is UploadOutcome.LoginRequired ->
+                Log.w(TAG, "Autosync upload of '${current.name}' (slot $slot): Garmin login required")
+            is UploadOutcome.Retryable ->
+                Log.w(TAG, "Autosync upload of '${current.name}' (slot $slot) failed: ${outcome.reason}")
+            else ->
+                Log.i(TAG, "Autosync upload of '${current.name}' (slot $slot): nothing new")
+        }
     }
 
     companion object {

@@ -426,7 +426,8 @@ class GarminRepository internal constructor(
             return records to tokens
         }
         val height = profile.heightMeters ?: return records to profile.tokens
-        Log.d(TAG, "Upload: BMI from Garmin profile height ${"%.2f".format(height)} m")
+        // No height value in the log - it is a measurement (epic tefal2garmin-gar R1).
+        Log.d(TAG, "Upload: BMI filled from the Garmin profile height")
         return records.map { GarminProfileHeight.withBmi(it, height) } to profile.tokens
     }
 

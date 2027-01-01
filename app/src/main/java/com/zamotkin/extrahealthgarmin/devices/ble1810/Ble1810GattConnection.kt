@@ -93,7 +93,10 @@ class Ble1810GattConnection private constructor(
             val device = try {
                 adapter.getRemoteDevice(address)
             } catch (e: IllegalArgumentException) {
-                throw Ble1810Exception("invalid device address: $address")
+                // No address in the message - it flows into logs and the
+                // on-screen error detail (epic tefal2garmin-gar R1);
+                // callers correlate by source name/id.
+                throw Ble1810Exception("invalid stored device address")
             }
             val connection = Ble1810GattConnection(context.applicationContext, device)
             try {
@@ -220,7 +223,9 @@ class Ble1810GattConnection private constructor(
         servicesResult = services
         try {
             val gatt = device.connectGatt(context, false, gattCallback)
-                ?: throw Ble1810Exception("connectGatt returned null for ${device.address}")
+                // No address in the message (epic tefal2garmin-gar R1) - it
+                // flows into logs; callers correlate by source name/id.
+                ?: throw Ble1810Exception("connectGatt returned null")
             this.gatt = gatt
             withTimeoutOrNull(CONNECT_TIMEOUT_MS) { connected.await() }
                 ?: throw Ble1810TimeoutException("connect", "GATT connect timed out after ${CONNECT_TIMEOUT_MS}ms")
@@ -624,39 +629,4 @@ class AndroidBle1810ScanTransport(context: Context) : Ble1810ScanTransport {
     private companion object {
         const val TAG = "Ble1810ScanTransport"
     }
-}
-
-/**
- * Best-effort system-bond removal when a 0x1810 source is removed (spec
- * §4.2 quirk note): `removeBond()` is hidden API, reflection is the only
- * third-party path. Failure is logged and returned, never thrown - the
- * user can always unpair in system Bluetooth settings.
- */
-object Ble1810Bonds {
-
-    /**
-     * @return true when the bond is gone (or never existed); false when the
-     *   removal could not be performed
-     */
-    @SuppressLint("MissingPermission")
-    fun removeBond(context: Context, address: String): Boolean {
-        val adapter =
-            (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
-                ?: return false
-        val device = try {
-            adapter.getRemoteDevice(address)
-        } catch (e: IllegalArgumentException) {
-            return false
-        }
-        if (device.bondState != BluetoothDevice.BOND_BONDED) return true
-        return try {
-            val removeBond = device.javaClass.getMethod("removeBond")
-            removeBond.invoke(device) == true
-        } catch (e: Exception) {
-            Log.w(TAG, "removeBond failed for $address: ${e.message}")
-            false
-        }
-    }
-
-    private const val TAG = "Ble1810Bonds"
 }

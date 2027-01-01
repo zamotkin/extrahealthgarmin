@@ -116,9 +116,9 @@ class Ble1810Source(
  * the real GATT client for the discovered [device]'s address and the
  * per-device fingerprint journal. The address is the persisted handle
  * ([com.zamotkin.extrahealthgarmin.devices.store.ConnectedSource.address]);
- * removal of a source should also drop the system bond
- * ([Ble1810Bonds.removeBond]) — the add-source flow (task xlg.3) owns that
- * step.
+ * removal of a source also drops the system bond — the sources screen
+ * ([com.zamotkin.extrahealthgarmin.ui.screens.devices.SourcesViewModel])
+ * owns that step.
  */
 object Ble1810BpSourceType : BleBpSourceType {
 
