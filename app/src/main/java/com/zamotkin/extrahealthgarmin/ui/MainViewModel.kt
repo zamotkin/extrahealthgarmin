@@ -658,7 +658,9 @@ class MainViewModel(
     /** Best effort after the blood pressure pass; results only reach the log. */
     private suspend fun syncHydration() {
         try {
-            Log.d(TAG, "Hydration pass: ${hcFacade.syncHydration()}")
+            val result = hcFacade.syncHydration()
+            // Counts only - the pass's result object is never printed (epic tefal2garmin-gar R1).
+            Log.d(TAG, "Hydration pass: ${result.sent} sent, ${result.queued} queued")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

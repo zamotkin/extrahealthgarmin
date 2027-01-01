@@ -105,7 +105,9 @@ class SyncWorker(
     /** Best effort, like blood pressure; unsent entries stay queued for the next pass. */
     private suspend fun syncHydration(facade: HealthSyncFacade) {
         try {
-            Log.d(TAG, "Hydration pass: ${facade.syncHydration()}")
+            val result = facade.syncHydration()
+            // Counts only - the pass's result object is never printed (epic tefal2garmin-gar R1).
+            Log.d(TAG, "Hydration pass: ${result.sent} sent, ${result.queued} queued")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

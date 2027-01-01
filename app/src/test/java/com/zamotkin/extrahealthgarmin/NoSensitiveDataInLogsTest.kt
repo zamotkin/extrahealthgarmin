@@ -23,14 +23,17 @@ import java.nio.file.Files
  *
  *  - Rule 1 — inside every `Log.[vdiwe](..)` call, no interpolated
  *    expression may name an address/mac, a measurement field of the
- *    weigh-in, blood-pressure or reverse-export models (`.systolic`/`.diastolic`/`.pulse`/
- *    `.heartRate`/`.height`/`.weight`/`.percentFat`/`.bmi`/`.lastNightAvg`/
- *    `.percentage`/`.rate`/... - renames like `.systolicMmHg` covered by
- *    prefix matching), a bare reading collection, or a bare sensitive
+ *    weigh-in, blood-pressure or reverse-export models (a member access
+ *    whose name carries a stem at a word start: `.systolic`/`.diastolic`/
+ *    `.pulse`/`.heartRate`/`.height`/`.weight`/`.percentFat`/`.bmi`/
+ *    `.lastNightAvg`/`.averageSpo2Percent`/`.averageRespirationRate`/...),
+ *    a bare reading collection, or a bare sensitive
  *    object (`$source`, `$device`, `$night`, `$this`, ...) whose default
  *    `toString()` carries values or an address; and no non-literal operand
  *    of a `+`-concatenated message may name an address or a measurement
- *    field.
+ *    field. The coverage of the reverse export's declared fields is proven
+ *    against the production sources by
+ *    [every_reverse_export_property_is_covered_by_the_log_guard].
  *  - Rule 2 — NO string template anywhere in the scanned sources may
  *    interpolate an address outside [addressAllowlist]. This is what keeps
  *    addresses out of exception messages and any future reason/detail text
@@ -85,23 +88,33 @@ class NoSensitiveDataInLogsTest {
 
     /**
      * Measurement fields of the weigh-in, blood-pressure and reverse-export
-     * models as property accesses, with prefix matching so renamed units
-     * stay covered (`.systolicMmHg`, `.pulseBpm`, `.heartRateBpm` - heart
-     * rate IS the pulse of a blood-pressure reading, `.heightMeters`,
-     * `.weightKg`, `.boneMassKg`, ...). `pulse(?!less)` keeps the UI counter
+     * models as property accesses. A stem counts wherever it starts a word
+     * of the member's name - right after the dot (`.systolic`,
+     * `.systolicMmHg`, `.heightMeters`, `.weightKg`, `.boneMassKg`), after
+     * an underscore (`HEART_RATE`) or at a camel-case hump
+     * (`.averageSpo2Percent`, `.averageRespirationRate`,
+     * `.restingHeartRate`) - the RS-4 review found the dot-anchored form
+     * blind to the production names - while the same letters inside an
+     * ordinary word do not (`generated`, `integrated`, `moderate` carry no
+     * `rate`). Matching ignores case. `pulse(?!less)` keeps the UI counter
      * `.pulselessCount` out, `hydration(?!Granted)` keeps the permission
      * flag `.hydrationGranted` out.
      *
-     * The reverse export's fields (epic tefal2garmin-reverse-export, R11)
-     * follow the same prefix rule: the Garmin night's HRV, RMSSD, SpO2,
-     * respiration and skin temperature (`lastNightAvg`, `skinTemp...`),
-     * the VO2 estimates and everything a parsed night or rate carries
-     * (`temperature`, `percentage`, `rate`, `delta`, `baseline`).
+     * The reverse export's fields (epic tefal2garmin-reverse-export, R11):
+     * the Garmin night's HRV, RMSSD, SpO2, respiration, sleep window and
+     * skin temperature (`lastNightAvg`, `sleepStart`, `sleepEnd`,
+     * `skinTemp`), the VO2 estimates and everything a parsed night or rate
+     * carries (`temperature`, `percentage`, `rate`, `delta`, `baseline`).
+     * [every_reverse_export_property_is_covered_by_the_log_guard] reads the
+     * production declarations and proves the coverage.
      */
     private val measurementField = Regex(
-        "\\.(systolic|diastolic|pulse(?!less)|heartRate|height|weight|percentFat|bmi|boneMass|leanBodyMass|bodyWater|water|" +
+        "\\.\\w*?(?:(?<=\\.)|(?<=_)|(?<=[a-z0-9])(?=[A-Z]))" +
+            "(?i:systolic|diastolic|pulse(?!less)|heartRate|height|weight|percentFat|bmi|boneMass|leanBodyMass|bodyWater|water|" +
             "basalMetabolicRate|hydration(?!Granted)|volumeMl|valueMl|" +
-            "hrv|rmssd|spo2|oxygenSaturation|respir|vo2|skinTemp|lastNightAvg|temperature|percentage|rate|delta|baseline)\\w*\\b"
+            "hrv|rmssd|spo2|oxygenSaturation|respir|vo2|skinTemp|lastNightAvg|sleepStart|sleepEnd|" +
+            "temperature|percentage|rate|delta|baseline)" +
+            "\\w*\\b"
     )
 
     /**
@@ -564,7 +577,14 @@ class NoSensitiveDataInLogsTest {
     //  The reverse export's fields (epic tefal2garmin-reverse-export, R11) //
     // ------------------------------------------------------------------ //
 
-    /** Catches a Garmin night's or a rate's value reaching a log through the new field names, prefixes included. */
+    /**
+     * Catches a Garmin night's or a rate's value reaching a log through the
+     * field names, prefixes included. The first three are the PRODUCTION
+     * names `ReverseRecordMapper` reads; the rest are invented renames -
+     * which on their own proved nothing (RS-4 review: `averageSpo2Percent`
+     * matched no rule while `oxygenSaturation` did). The proof against
+     * renaming is [every_reverse_export_property_is_covered_by_the_log_guard].
+     */
     @Test
     fun `reverse_measurement_fields_trip_the_guard`() {
         fun reasonsFor(logCallSource: String) =
@@ -572,14 +592,19 @@ class NoSensitiveDataInLogsTest {
                 .flatMap { logCallViolationReasons(it) }
         // Every field the reverse export parses trips, renamed units included:
         listOf(
+            "night.averageSpo2Percent",
+            "night.averageRespirationRate",
+            "night.skinTempDeviationC",
+            "night.sleepStartEpochMs",
+            "night.sleepEndEpochMs",
+            "night.lastNightAvgMillis",
+            "estimate.vo2Max",
             "night.hrv",
             "night.rmssd",
             "night.spo2",
             "night.oxygenSaturation",
             "night.respiratoryRate",
             "night.respiration",
-            "estimate.vo2Max",
-            "night.skinTempDeviationC",
             "night.lastNightAvgHrv",
             "night.temperature",
             "night.percentage",
@@ -593,11 +618,294 @@ class NoSensitiveDataInLogsTest {
         listOf(
             """Log.d(TAG, "hrv §{night.lastNightAvgHrv}")""",
             """Log.d(TAG, "spo2 §{night.oxygenSaturation}")""",
+            """Log.d(TAG, "spo2 §{night.averageSpo2Percent}")""",
+            """Log.d(TAG, "breaths §{night.averageRespirationRate}")""",
             """Log.d(TAG, "pct §{night.percentage} rate §{night.rate}")""",
             """Log.d(TAG, "deviation " + night.skinTempDeviationC)""",
         ).forEach { src ->
             assertTrue("the Log rule must flag: $src", reasonsFor(src).isNotEmpty())
         }
+    }
+
+    /**
+     * Catches the stem rule sliding back to the dot (the RS-4 review:
+     * `averageSpo2Percent` carried the stem `spo2` and `averageRespirationRate`
+     * carried `respir` and `rate`, yet neither matched a rule anchored at the
+     * dot) - a stem counts wherever it starts a word of the member name:
+     * right after the dot, after an underscore or at a camel-case hump.
+     * ...while the same letters inside an ordinary word stay allowed: `rate`
+     * is a rate and a `...Rate`, never a `generated`, `operating`,
+     * `integrated` or `moderate`. A call whose name carries a stem trips
+     * like a field (`facade.syncHydration()`): the pass's result object is
+     * never printed, its counts are.
+     */
+    @Test
+    fun `measurement_stems_match_at_a_word_start_only`() {
+        listOf(
+            "night.averageSpo2Percent",
+            "night.averageRespirationRate",
+            "reading.restingHeartRate",
+            "night.sleepStartEpochMs",
+            "stats.HEART_RATE",
+            "it.systolicMmHg",
+            "x.lastNightAvgMillis",
+            "facade.syncHydration()",
+        ).forEach { expression ->
+            assertTrue("the measurement field rule must flag $expression", measurementField.containsMatchIn(expression))
+        }
+        listOf(
+            "task.generated",
+            "task.generatedAt",
+            "mode.operating",
+            "result.integrated",
+            "report.moderate",
+            "report.accurate",
+            "parts.separate",
+            "result.pulselessCount",
+            "snapshot.hydrationGranted",
+        ).forEach { expression ->
+            assertTrue("the measurement field rule must not flag $expression", !measurementField.containsMatchIn(expression))
+        }
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Proof against renaming: every property of the reverse export      //
+    // ------------------------------------------------------------------ //
+
+    /** The production sources whose declared properties the Log rule must answer for. */
+    private val reverseExportSources = listOf(
+        "com/zamotkin/extrahealthgarmin/garmin/wellness/GarminSleepNight.kt",
+        "com/zamotkin/extrahealthgarmin/garmin/wellness/GarminHrvDaily.kt",
+        "com/zamotkin/extrahealthgarmin/garmin/wellness/GarminVo2MaxDaily.kt",
+        "com/zamotkin/extrahealthgarmin/health/ReverseRecordMapper.kt",
+        "com/zamotkin/extrahealthgarmin/health/ReverseSyncState.kt",
+    )
+
+    /**
+     * The declared properties of the reverse export that carry no measurement
+     * value - the only ones the Log rule may let through. Every entry names
+     * its reason; a value field is never listed here, it gets a stem in
+     * [measurementField] instead.
+     */
+    private val reverseExportNonValueProperties: Map<String, String> = mapOf(
+        // The local day a value is filed under - a date (a_bare_night_trips_the_guard pins it allowed):
+        "calendarDate" to "the local day a value is filed under",
+        // A switch or an enum constant - not a number:
+        "enabled" to "the master switch",
+        "sport" to "the sport an estimate belongs to (an enum)",
+        "status" to "how a metric ended (an enum)",
+        "id" to "Garmin's name of a sport (an enum's own text)",
+        // Counts of records handed over:
+        "written" to "records handed to Health Connect this pass - a count",
+        "writtenTotal" to "records handed over in total - a count",
+        // Value-free by contract (ReverseMetricOutcome / ReverseMetricStats):
+        "detail" to "a failure's reason - a remote's reason, a class name or a keys-only digest, never a value",
+        "lastError" to "the last failure's status and value-free reason",
+        "lastDigest" to "a keys-only digest of the last schema mismatch",
+        // When a pass ran - bookkeeping time, not a measurement:
+        "lastPassEpochMs" to "when the last pass ran",
+        "lastSuccessEpochMs" to "when a metric last succeeded",
+        // The switches and the bookkeeping maps - dates, switches and the stats above:
+        "metrics" to "the set of switched-on metrics",
+        "anchors" to "per metric the newest calendar date requested",
+        "journal" to "per metric the calendar dates fully handled",
+        "stats" to "per metric the cumulative figures above",
+        // Constants that are not data:
+        "GARMIN_WATCH" to "the Device every record is attributed to",
+        "ID_DATE" to "a date formatter",
+        "lock" to "the store's own lock",
+        "file" to "the state file the store reads and writes",
+    )
+
+    /**
+     * Proof against renaming (RS-4 review): every property the reverse
+     * export declares - the parsed Garmin values, everything the mapper and
+     * the state carry - is read from the production sources and pushed
+     * through the Log rule itself as `Log.d(TAG, "value ${x.<name>}")`. Each
+     * one must trip unless it is one of the declared non-value properties
+     * ([reverseExportNonValueProperties]), and each listed non-value property
+     * must still exist. A renamed or added value field therefore fails here
+     * until [measurementField] covers it - the invented names of
+     * `reverse_measurement_fields_trip_the_guard` alone proved nothing.
+     */
+    @Test
+    fun `every_reverse_export_property_is_covered_by_the_log_guard`() {
+        val moduleDir = File(requireNotNull(System.getProperty("user.dir")))
+        val names = reverseExportSources.flatMap { path ->
+            val source = moduleDir.resolve("src/main/java").resolve(path)
+            assertTrue("reverse export source not found: $path", source.isFile)
+            declaredPropertyNames(source.readText())
+        }.toSet()
+        assertTrue("the extractor is broken, not the sources: only ${names.size} properties found", names.size >= 25)
+
+        val uncovered = names.filter { name ->
+            KotlinSourceScanner.analyze("t.kt", kt("""Log.d(TAG, "value §{x.$name}")"""))
+                .logCalls.none { logCallViolationReasons(it).isNotEmpty() }
+        } - reverseExportNonValueProperties.keys
+        assertTrue(
+            "the Log rule must reject these reverse-export properties (a value field gets a stem, " +
+                "a non-value one a reason in reverseExportNonValueProperties): $uncovered",
+            uncovered.isEmpty()
+        )
+        val stale = reverseExportNonValueProperties.keys - names
+        assertTrue("stale non-value entries (no such property is declared any more) - remove them: $stale", stale.isEmpty())
+    }
+
+    /** Pins the extractor the proof above relies on: declarations are properties, function locals and `const` literals are not. */
+    @Test
+    fun `property_extractor_reads_declarations_not_locals_or_constants`() {
+        val source = kt(
+            """
+            const val TOP_LEVEL_LIMIT = 400
+            // An expression-bodied function has no brace of its own - the class after it must still be read:
+            fun expressionBodied() = 1
+            class Demo(val fromConstructor: Double?, private val cached: Double = 0.0) {
+                companion object {
+                    const val KEY_NAME = "dailySleepDTO"
+                    val other = 2
+                }
+                init { val inInit = 1 }
+                fun block(p: Int): Int {
+                    val local = p
+                    return run { val nested = local + 1; nested }
+                }
+                fun withLambda(p: Int): Int = p.let { val inLambda = it; inLambda }
+                val byWhen = when { true -> 1; else -> 2 }
+                val byTry = try { 1 } catch (e: Exception) { val inCatch = 2; inCatch }
+            }
+            object Solo {
+                // A comment or a string naming a val or a brace is neither:
+                /* val notAProperty } */
+                val alone = "val notAProperty {"
+                fun f() { val inside = 2 }
+            }
+            """.trimIndent()
+        )
+        assertEquals(
+            setOf("fromConstructor", "cached", "other", "byWhen", "byTry", "alone"),
+            declaredPropertyNames(source)
+        )
+    }
+
+    /**
+     * Every property declared in [source]: `val`/`var` in a class or object
+     * header and body, private ones included - never a function's local
+     * (every brace block that does not open a class, object or interface
+     * body is blanked whole, so `val rate = night.…` inside a mapper function
+     * is not mistaken for a property) and never a `const` (a literal - a JSON
+     * key name, a tag, a limit - which cannot carry a Garmin value).
+     */
+    private fun declaredPropertyNames(source: String): Set<String> {
+        val code = maskStringsAndComments(source)
+        val kept = code.toCharArray()
+        var i = 0
+        while (i < code.length) {
+            if (code[i] == '{') {
+                val close = matchingBrace(code, i)
+                if (opensClassBody(code, i)) {
+                    i++
+                } else {
+                    (i..close).forEach { kept[it] = ' ' }
+                    i = close + 1
+                }
+            } else {
+                i++
+            }
+        }
+        return Regex("(?<!const )\\b(?:val|var)\\s+([A-Za-z_]\\w*)")
+            .findAll(String(kept))
+            .map { it.groupValues[1] }
+            .toSet()
+    }
+
+    /**
+     * Whether the brace at [open] opens a class, object or interface body:
+     * the declaration that owns the brace starts after the previous brace or
+     * `fun` keyword (an expression-bodied function has no brace of its own),
+     * and that header must name a class, object or interface and no function.
+     */
+    private fun opensClassBody(code: String, open: Int): Boolean {
+        val since = maxOf(
+            code.lastIndexOf('{', open - 1),
+            code.lastIndexOf('}', open - 1),
+            Regex("\\bfun\\b").findAll(code.substring(0, open)).lastOrNull()?.range?.first ?: -1,
+        ) + 1
+        val header = code.substring(since, open)
+        return Regex("\\b(class|object|interface)\\b").containsMatchIn(header) && !Regex("\\bfun\\b").containsMatchIn(header)
+    }
+
+    /** The index of the `}` closing the `{` at [open]; the sources are balanced, anything else is the extractor's bug. */
+    private fun matchingBrace(code: String, open: Int): Int {
+        var depth = 0
+        for (j in open until code.length) {
+            when (code[j]) {
+                '{' -> depth++
+                '}' -> if (--depth == 0) return j
+            }
+        }
+        fail("unbalanced braces at offset $open")
+        throw AssertionError()
+    }
+
+    /** [source] with every string literal and comment reduced to spaces (line breaks kept), so braces and keywords inside them never count. */
+    private fun maskStringsAndComments(source: String): String {
+        val masked = source.toCharArray()
+        fun blank(from: Int, to: Int) {
+            for (k in from until to) if (masked[k] != '\n') masked[k] = ' '
+        }
+        var i = 0
+        while (i < source.length) {
+            val start = i
+            val isLiteral = when {
+                source.startsWith("//", i) -> {
+                    i = source.indexOf('\n', i).let { if (it == -1) source.length else it }
+                    true
+                }
+                source.startsWith("/*", i) -> {
+                    var depth = 0
+                    do {
+                        when {
+                            source.startsWith("/*", i) -> { depth++; i += 2 }
+                            source.startsWith("*/", i) -> { depth--; i += 2 }
+                            else -> i++
+                        }
+                    } while (depth > 0 && i < source.length)
+                    true
+                }
+                source[i] == '"' -> {
+                    val raw = source.startsWith("\"\"\"", i)
+                    i += if (raw) 3 else 1
+                    while (i < source.length) {
+                        if (!raw && source[i] == '\\') {
+                            i += 2
+                        } else if (raw && source.startsWith("\"\"\"", i)) {
+                            i += 3
+                            break
+                        } else if (!raw && source[i] == '"') {
+                            i++
+                            break
+                        } else {
+                            i++
+                        }
+                    }
+                    true
+                }
+                source[i] == '\'' -> {
+                    i++
+                    while (i < source.length && source[i] != '\'' && source[i] != '\n') {
+                        i += if (source[i] == '\\') 2 else 1
+                    }
+                    i++
+                    true
+                }
+                else -> {
+                    i++
+                    false
+                }
+            }
+            if (isLiteral) blank(start, i)
+        }
+        return String(masked)
     }
 
     /** Catches a whole parsed night printed through its data class toString(), which carries every value. */
