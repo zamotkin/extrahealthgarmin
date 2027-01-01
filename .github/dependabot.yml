@@ -1,0 +1,67 @@
+# Dependabot version updates (docs:
+# https://docs.github.com/en/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
+# and
+# https://docs.github.com/en/code-security/reference/supply-chain-security/supported-ecosystems-and-repositories)
+#
+# Two ecosystems cover everything this repository pins:
+#   - gradle         — the root build.gradle `plugins {}` block (AGP, KSP,
+#                      Compose compiler) and app/build.gradle's dependency
+#                      lines. Per the docs the Gradle updater parses these
+#                      files statically ("without needing to run Gradle"), so
+#                      the absence of an Android SDK in Dependabot's updater
+#                      does not block dependency updates; only the separate
+#                      Gradle *wrapper* job runs Gradle (and the `wrapper`
+#                      task needs no Android SDK here — the root plugins are
+#                      declared `apply false`, so no Android project is
+#                      configured).
+#   - github-actions — .github/workflows/dependency-submission.yml
+#                      (actions/checkout, actions/setup-java,
+#                      gradle/actions/dependency-submission); `directory: "/"`
+#                      makes Dependabot scan `.github/workflows` itself.
+version: 2
+updates:
+  # Gradle plugins and dependencies (root build.gradle + app/build.gradle).
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      # Early Monday UTC: lands before the European working day and during
+      # the American night — quiet hours either way. (schedule.time is
+      # best-effort per the docs; expect some drift around the slot.)
+      day: "monday"
+      time: "04:00"
+      timezone: "Etc/UTC"
+    # 10 instead of the default 5: the first run surfaces a backlog of
+    # stale versions at once and the queue should hold the whole first wave.
+    # Review each bump against the compileSdk-36 ceilings documented in
+    # app/build.gradle (compose-bom <= 2026.06.01, navigation <= 2.9.x)
+    # before merging.
+    open-pull-requests-limit: 10
+    commit-message:
+      # Conventional-commit style, as in `git log` ("chore:", "ci:", ...).
+      # GitHub inserts the colon and the scope, producing e.g.
+      # "chore(deps): bump okhttp from 4.12.0 to 5.1.0" and
+      # "chore(deps-dev): bump ..." for test-scoped dependencies.
+      prefix: "chore"
+      include: "scope"
+    # No `groups` on purpose: one dependency per pull request keeps a bad
+    # bump bisectable, and the project convention (CLAUDE.md) pairs every
+    # change to sync logic / FIT encoding / auth with a unit test — that is
+    # hard to attribute inside one multi-dependency bump.
+
+  # GitHub Actions (dependency-submission.yml — the only workflow today).
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      # Same quiet slot as the Gradle ecosystem: one review window per week.
+      day: "monday"
+      time: "04:00"
+      timezone: "Etc/UTC"
+    # Only three action references exist; the default of 5 is comfortable.
+    open-pull-requests-limit: 5
+    commit-message:
+      # The workflow itself was committed as `ci: ...` — keep Dependabot's
+      # action bumps in that register: "ci(deps): bump actions/checkout ...".
+      prefix: "ci"
+      include: "scope"
