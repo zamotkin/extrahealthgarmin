@@ -5,7 +5,7 @@ status: current
 generated: 2026-10-26
 tags: [android, health-connect, garmin, kotlin]
 ---
-Extra Health Garmin (v3.3.0 — bump this line with each release) is a single-module Android app (Kotlin, minSdk 26,
+Extra Health Garmin (v3.4.0 — bump this line with each release) is a single-module Android app (Kotlin, minSdk 26,
 targetSdk 36, compileSdk 36) that moves personal health data into Garmin Connect.
 
 **Pipelines:**

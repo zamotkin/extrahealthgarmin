@@ -1,5 +1,44 @@
 # Extra Health Garmin — Release Notes
 
+## Version 3.4.0 — Private Logs, Guided-Only Pairing, a README That Leads With What You Get
+
+### Overview
+
+A cleanup release. Logs no longer contain the monitor's Bluetooth address or
+any measurement value, the manual pairing-key entry is gone — the guided
+pairing is the only way to set up an Omron monitor — and the Russian Play
+listing, the Play Console declarations, the knowledge base and the README
+describe the automatic reads exactly as they happen. The sync engine, the read
+protocol and the upload paths are unchanged (the unit suite grew from 761 to
+775 tests and stays green).
+
+### What changed
+
+- **No device address or measurement values in logs** — in debug and release
+  builds alike. Every successful background upload used to print the readings
+  it confirmed, and three Bluetooth error messages carried the monitor's
+  address. Readings are logged as counts, and a source-scanning guard test
+  fails the build if a log line regresses
+- **Guided pairing only**: "Enter pairing key manually" is removed — it
+  skipped the guided pairing and worked unreliably with the Omron M7 Intelli
+  IT. A source that was set up with a typed key keeps working; nothing is
+  migrated or regenerated
+- **Truthful documentation**: the Russian Play listing and the Play Console
+  declarations now describe the automatic reads (once per app open and by the
+  ~3-hourly background pass, while the monitor is awake); the README opens
+  with a plain list of what the app does for you and keeps the details after
+  it; its download instruction no longer points at a file name that does not
+  exist; the knowledge base matches the code again
+- **Clean lint**: the two long-standing lint errors in the debug-only receiver
+  are fixed; `./gradlew lintDebug` passes
+
+### Upgrade notes
+
+Installs directly over 3.1.0 to 3.3.0 (same application id, same signing key);
+no data migrations and no new permissions. A monitor that was set up with a
+typed pairing key keeps working; to pair it anew, use the guided pairing with
+the monitor in transfer mode.
+
 ## Version 3.3.0 — Automatic Blood-Pressure Sync
 
 ### Overview
