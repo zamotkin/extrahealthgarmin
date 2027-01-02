@@ -175,7 +175,8 @@ class FileConnectedSourceStore(private val file: File) : ConnectedSourceStore {
         try {
             fromJson(JSONObject(text))
         } catch (e: JSONException) {
-            Log.w(TAG, "Corrupted ${file.name}; starting from empty", e)
+            // The throwable is left out: on Android its message ends with the file's text - the device addresses.
+            Log.w(TAG, "Corrupted ${file.name}; starting from empty: ${e.javaClass.simpleName}")
             emptyList()
         }
     }

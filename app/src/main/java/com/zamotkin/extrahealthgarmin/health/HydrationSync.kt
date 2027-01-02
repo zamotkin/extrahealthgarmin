@@ -192,7 +192,8 @@ class FileHydrationStateStore(private val file: File) : HydrationStateStore {
         Log.w(TAG, "Failed to read ${file.name}; starting empty", e)
         HydrationState()
     } catch (e: JSONException) {
-        Log.w(TAG, "Corrupted ${file.name}; starting empty", e)
+        // The throwable is left out: on Android its message ends with the file's text - the entries.
+        Log.w(TAG, "Corrupted ${file.name}; starting empty: ${e.javaClass.simpleName}")
         HydrationState()
     }
 

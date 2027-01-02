@@ -57,7 +57,8 @@ class FileSyncStateStore(private val file: File) : SyncStateStore {
         try {
             fromJson(JSONObject(text))
         } catch (e: JSONException) {
-            Log.w(TAG, "Corrupted sync state in ${file.name}; starting from empty state", e)
+            // The throwable is left out: on Android its message ends with the file's text - the cached height.
+            Log.w(TAG, "Corrupted sync state in ${file.name}; starting from empty state: ${e.javaClass.simpleName}")
             SyncState()
         }
     }

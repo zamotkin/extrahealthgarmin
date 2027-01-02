@@ -2,6 +2,7 @@ package com.zamotkin.extrahealthgarmin.garmin
 
 import android.util.Log
 import org.json.JSONArray
+import org.json.JSONException
 import java.io.File
 
 /**
@@ -109,8 +110,9 @@ class UploadJournal(private val persistence: JournalPersistence) {
                 loaded += array.getString(i)
             }
             sentKeys += loaded
-        } catch (e: Exception) {
-            Log.w(TAG, "Corrupted upload journal; starting fresh: ${e.message}")
+        } catch (e: JSONException) {
+            // The message is left out: on Android it ends with the file's text - the weights.
+            Log.w(TAG, "Corrupted upload journal; starting fresh: ${e.javaClass.simpleName}")
             sentKeys.clear()
         }
     }

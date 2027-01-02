@@ -3,6 +3,7 @@ package com.zamotkin.extrahealthgarmin.garmin
 import android.util.Log
 import com.zamotkin.extrahealthgarmin.omron.BloodPressureReading
 import org.json.JSONArray
+import org.json.JSONException
 import java.io.File
 
 /**
@@ -114,8 +115,9 @@ class BpUploadJournal(private val persistence: JournalPersistence) {
         return try {
             val array = JSONArray(raw)
             (0 until array.length()).mapTo(mutableSetOf()) { array.getString(it) }
-        } catch (e: Exception) {
-            Log.w(TAG, "Corrupted BP upload journal; treating as empty: ${e.message}")
+        } catch (e: JSONException) {
+            // The message is left out: on Android it ends with the file's text - the readings' keys.
+            Log.w(TAG, "Corrupted BP upload journal; treating as empty: ${e.javaClass.simpleName}")
             null
         }
     }

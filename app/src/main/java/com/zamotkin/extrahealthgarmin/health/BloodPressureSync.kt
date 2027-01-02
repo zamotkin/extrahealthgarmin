@@ -190,7 +190,8 @@ class FileBloodPressureStateStore(private val file: File) : BloodPressureStateSt
         Log.w(TAG, "Failed to read ${file.name}; starting empty", e)
         BloodPressureState()
     } catch (e: JSONException) {
-        Log.w(TAG, "Corrupted ${file.name}; starting empty", e)
+        // The throwable is left out: on Android its message ends with the file's text - the readings.
+        Log.w(TAG, "Corrupted ${file.name}; starting empty: ${e.javaClass.simpleName}")
         BloodPressureState()
     }
 

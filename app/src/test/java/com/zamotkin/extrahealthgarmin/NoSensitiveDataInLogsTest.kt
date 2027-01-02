@@ -43,6 +43,13 @@ import java.nio.file.Files
  *    collection, a bare sensitive object or a bare `$this` - the same
  *    expression checks Rule 1 applies to Log calls, because a thrown
  *    message reaches the logs verbatim.
+ *  - Rule 4 — inside a `catch` whose caught type is `JSONException`, no
+ *    `Log.` call may pass the caught exception as its throwable argument,
+ *    nor print it or its message any other way: on Android the message of
+ *    a `JSONException` ends with the text being parsed, so a corrupted
+ *    state file would print its readings into the log. The exception's
+ *    class name is the only thing about it that may be logged
+ *    ([a_json_exception_is_never_passed_to_a_log_call]).
  *
  * The scanned source roots (all three mandatory, see [sourceRootSpecs]):
  * `src/main/java`, `src/debug/java` and `src/release/java`, with a
@@ -259,6 +266,104 @@ class NoSensitiveDataInLogsTest {
         assertTrue(
             "Exception/Error messages must never embed a device address, a measurement value, " +
                 "a whole reading/collection or the whole receiver - they reach the logs verbatim:\n" +
+                violations.joinToString("\n"),
+            violations.isEmpty()
+        )
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Rule 4 — a caught JSONException never reaches a Log call           //
+    // ------------------------------------------------------------------ //
+
+    /** One `catch (name: JSONException) { … }` clause: the caught variable and the lines its body spans (those of its braces included). */
+    private data class JsonCatch(val variable: String, val firstLine: Int, val lastLine: Int)
+
+    /** The header of a `catch` clause catching `JSONException` up to its opening brace; the import-qualified type is allowed too. */
+    private val jsonCatchClause =
+        Regex("\\bcatch\\s*\\(\\s*(?:val\\s+)?([A-Za-z_]\\w*)\\s*:\\s*(?:[\\w.]+\\.)?JSONException\\s*\\)\\s*\\{")
+
+    /**
+     * Every `catch` clause of [text] that catches a `JSONException`, located
+     * on the comment- and string-masked copy so a brace or a `catch` inside
+     * a literal never counts; the line numbers are the file's.
+     */
+    private fun jsonCatches(text: String): List<JsonCatch> {
+        val code = maskStringsAndComments(text)
+        return jsonCatchClause.findAll(code).map { match ->
+            val open = match.range.last
+            val close = matchingBrace(code, open)
+            JsonCatch(match.groupValues[1], lineOf(text, open), lineOf(text, close))
+        }.toList()
+    }
+
+    /** The 1-based line of the character at [offset]. */
+    private fun lineOf(text: String, offset: Int): Int = text.substring(0, offset).count { it == '\n' } + 1
+
+    /**
+     * Rule 4 core for one Log call inside a `catch` of a `JSONException`:
+     * the reason it trips when the caught exception reaches the call as
+     * anything but its class name - the throwable argument, a wrapped cause,
+     * a concatenated operand or an interpolation of the exception or of its
+     * message. `e.javaClass.simpleName` and `e::class.java.simpleName` stay
+     * allowed; so does any other throwable.
+     */
+    private fun caughtJsonExceptionMention(call: KotlinSourceScanner.LogCall, caught: String): String? {
+        val notClassName = Regex("\\b${Regex.escape(caught)}\\b(?!\\s*(?:\\.javaClass\\b|::class\\b))")
+        call.interpolations.firstOrNull { notClassName.containsMatchIn(it.expression) }
+            ?.let { return "line ${it.line}: prints the caught JSONException (${it.expression.trim()})" }
+        val operands = maskStringsAndComments(call.span.args)
+        return if (notClassName.containsMatchIn(operands)) "line ${call.span.line}: passes the caught JSONException to the Log call" else null
+    }
+
+    /**
+     * Every reason the `catch (…: JSONException)` clauses of the source at
+     * [path] break Rule 4: the Log calls inside each clause's lines that
+     * mention its caught exception.
+     */
+    private fun jsonExceptionLogViolations(path: String, text: String): List<String> {
+        val logCalls = KotlinSourceScanner.analyze(path, text).logCalls
+        return jsonCatches(text).flatMap { caught ->
+            logCalls.filter { it.span.line in caught.firstLine..caught.lastLine }
+                .mapNotNull { call -> caughtJsonExceptionMention(call, caught.variable)?.let { "$path:$it${callSnippet(call.span)}" } }
+        }
+    }
+
+    /**
+     * Self-test and source scan in one (security review of 3.5.0): the rule
+     * itself on samples - the throwable argument, the wrapped cause and the
+     * printed message trip, the class name does not, nor does another
+     * exception type - and then every scanned source, where a corrupted
+     * state file's reader once logged the `JSONException` itself.
+     */
+    @Test
+    fun `a_json_exception_is_never_passed_to_a_log_call`() {
+        fun reasonsFor(src: String) = jsonExceptionLogViolations("t.kt", kt(src))
+        listOf(
+            """fun f() { try { JSONObject(text) } catch (e: JSONException) { Log.w(TAG, "corrupt", e) } }""",
+            """fun f() { try { JSONObject(text) } catch (e: org.json.JSONException) { Log.w(TAG, "corrupt", e) } }""",
+            """fun f() { try { JSONObject(text) } catch (e: JSONException) { Log.w(TAG, "corrupt §e") } }""",
+            """fun f() { try { JSONObject(text) } catch (e: JSONException) { Log.w(TAG, "corrupt: §{e.message}") } }""",
+            """fun f() { try { JSONObject(text) } catch (e: JSONException) { Log.w(TAG, "corrupt: " + e.message) } }""",
+            """fun f() { try { JSONObject(text) } catch (e: JSONException) { Log.w(TAG, "corrupt", IllegalStateException(e)) } }""",
+        ).forEach { src ->
+            assertTrue("the JSONException rule must flag: $src", reasonsFor(src).isNotEmpty())
+        }
+        listOf(
+            """fun f() { try { JSONObject(text) } catch (e: JSONException) { Log.w(TAG, "corrupt: §{e.javaClass.simpleName}") } }""",
+            """fun f() { try { JSONObject(text) } catch (e: JSONException) { Log.w(TAG, "corrupt: " + e::class.java.simpleName) } }""",
+            """fun f() { try { JSONObject(text) } catch (e: JSONException) { Log.w(TAG, "corrupt") } }""",
+            """fun f() { try { JSONObject(text) } catch (e: JSONException) { Log.w(TAG, "corrupt", IOException("x")) } }""",
+            """fun f() { try { file.readText() } catch (e: IOException) { Log.w(TAG, "unreadable", e) } }""",
+        ).forEach { src ->
+            assertTrue("the JSONException rule must not flag: $src", reasonsFor(src).isEmpty())
+        }
+
+        val violations = allSources().flatMap { (path, _, text) ->
+            jsonExceptionLogViolations(path, text)
+        }
+        assertTrue(
+            "Inside a catch of a JSONException no Log call may pass the exception or its message - " +
+                "on Android the message ends with the file's text, which is the readings; log the class name:\n" +
                 violations.joinToString("\n"),
             violations.isEmpty()
         )
