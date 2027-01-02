@@ -203,7 +203,7 @@ small, .small { font-size: .875rem; line-height: 1.5; }
 .flow { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: 1fr; gap: 12px; }
 .flow li { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 24px; }
 .flow li.is-app { border-color: var(--accent); }
-.flow .flow-kicker { display: block; font-family: var(--font-mono); font-size: .8125rem; color: var(--text-muted); margin-bottom: 4px; }
+.flow .flow-kicker { display: block; font-family: var(--font-body); font-size: .8125rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 4px; }
 .flow .flow-connector { background: none; border: 0; padding: 0 24px; height: 48px; display: flex; align-items: center; }
 .flow-connector .ecg { width: 100%; }
 .flow-connector::before { content: ""; width: 2px; height: 100%; background: repeating-linear-gradient(180deg, var(--accent) 0 8px, transparent 8px 16px); }
@@ -213,7 +213,7 @@ small, .small { font-size: .875rem; line-height: 1.5; }
   .flow-connector::before { display: none; }
 }
 @media (max-width: 899px) { .flow-connector .ecg { display: none; } }
-.flow-back { display: flex; align-items: center; gap: 12px; color: var(--blue); font-family: var(--font-mono); font-size: .8125rem; }
+.flow-back { display: flex; align-items: center; gap: 12px; color: var(--blue); font-family: var(--font-body); font-size: .8125rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
 .flow-back svg { flex: none; width: 24px; height: 24px; }
 .flow-back svg path { fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .flow-back .ecg-line::before { background: repeating-linear-gradient(90deg, currentColor 0 6px, transparent 6px 14px); }
@@ -290,6 +290,12 @@ small, .small { font-size: .875rem; line-height: 1.5; }
   html { scroll-behavior: auto; }
   .reveal { animation: none !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none; }
+}
+
+/* ---------- Print: nothing the scroll reveal hides stays hidden on paper; the header stops sticking ---------- */
+@media print {
+  .site-header { position: static; }
+  .reveal { animation: none !important; opacity: 1 !important; transform: none !important; }
 }
 
 /* ---------- Phones ---------- */
