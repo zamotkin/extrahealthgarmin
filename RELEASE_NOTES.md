@@ -123,8 +123,10 @@ up to date") — and its updater was proven end to end against the published
 v3.4.0 (recorded below). Not exercised locally: the confirmation dialog of
 Android 8–11, because no system image of those versions was available. The
 live check of the reverse export against a real Garmin account ran on the
-author's phone after the emulator work and found one defect in the first
-candidate, which was fixed and re-verified there (recorded below).
+author's phone after the emulator work and found two defects in the first
+candidate — the export itself failed, and the Settings block did not
+refresh while a pass ran — both fixed and re-verified there (recorded
+below).
 
 **Live check (the author's phone: Pixel 11 Pro XL, Android 17, Garmin
 signed in, Omron monitor paired; the final build installed over 3.4.0 with
@@ -136,11 +138,14 @@ heart-rate variability, blood oxygen, respiration and VO2 max into Health
 Connect from the real Garmin account — no schema mismatch, no retry, no
 crash — and repeated passes ("Sync now", app open, a second 30-day run)
 added nothing new; the watch provides no skin temperature, and that metric
-reports no data. The first live check, on the build before the fix, had
+reports no data. The first live check, on the build before the fixes, had
 failed: Health Connect refuses a record dated in the future, and that
-build stamped the current day's values at noon. After the fix the same
-phone exported normally, and Settings shows the count and the last result
-per metric, refreshing by itself when a pass ends. The updater checked
+build stamped the current day's values at noon. After the first fix the
+same phone exported normally. The second fixed the Settings block, which
+had reloaded its numbers only when the screen was opened and so kept
+saying that nothing was exported yet while a pass was already writing;
+it now shows the count and the last result per metric and refreshes by
+itself when a pass ends. The updater checked
 GitHub once on the phone: "You have the latest version". The written
 counters count every record handed to Health Connect, so a night read
 again by the overlap window counts again.
