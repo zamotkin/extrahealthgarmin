@@ -47,9 +47,10 @@ import org.mockito.Mockito
  * across an off, the backfill delegation and the diagnostics rows.
  *
  * The fake export keeps the engine's own rules (`withMetric` turns the
- * master on) and the facade's RS-4 shape: its overview probes the SELECTED
- * metrics only, answering "granted and available" unless a test overrides a
- * metric's access. Same harness as SettingsViewModelTest: no Robolectric,
+ * master on) and the facade's shape: its overview probes every metric while
+ * the export is on or has a selection and nothing while it is entirely
+ * off, answering "granted and available" unless a test pins a metric's
+ * access. Same harness as SettingsViewModelTest: no Robolectric,
  * Dispatchers.Main swapped for a StandardTestDispatcher, LiveData read under
  * InstantTaskExecutorRule, a hand fake [HealthSyncFacade].
  */
@@ -87,6 +88,9 @@ class SettingsViewModelReverseTest {
     /** The shared machine's backfill calls. */
     private val backfills = mutableListOf<Long>()
 
+    /** Every read of the overview the shared machine makes - each one refreshes Home's export line. */
+    private val homeReads = mutableListOf<String>()
+
     private val fakeFacade = object : HealthSyncFacade {
         override suspend fun status() = HcStatusSnapshot(HcSdkStatus.Available, true)
 
@@ -99,23 +103,32 @@ class SettingsViewModelReverseTest {
             return ReverseSyncResult.INACTIVE
         }
 
+        override suspend fun reverseOverview(): ReverseOverview {
+            homeReads += "home"
+            return overview()
+        }
+
         override fun lastSyncEpochMs(): Long? = null
 
         override fun permissionsToRequest() = HealthPermissions.REQUIRED_PERMISSIONS
     }
 
     /**
-     * The facade's RS-4 shape: an entry per selected metric (granted and
-     * available unless a test overrides it) - plus whatever a test pinned
-     * for an unselected metric, which is how the "already permitted" and
-     * "unsupported before selection" branches are reached.
+     * The facade's shape: an entry for EVERY metric - granted and
+     * available unless a test pins another answer - while the export is on
+     * or has a selection, and nothing at all while it is entirely off (a
+     * fresh install): support is unknown precisely then, which is why the
+     * first master tap has nothing better than all five to ask for.
      */
-    private fun overview(): ReverseOverview = ReverseOverview(
-        state,
-        access + ReverseMetric.entries.filter { it in state.metrics }.associateWith {
-            access[it] ?: ReverseMetricAccess(permissionGranted = true, recordAvailable = true)
-        },
-    )
+    private fun overview(): ReverseOverview {
+        val probed = state.enabled || state.metrics.isNotEmpty()
+        val defaults = if (probed) {
+            ReverseMetric.entries.associateWith { ReverseMetricAccess(permissionGranted = true, recordAvailable = true) }
+        } else {
+            emptyMap()
+        }
+        return ReverseOverview(state, defaults + access)
+    }
 
     private lateinit var mainViewModel: MainViewModel
 
@@ -205,29 +218,51 @@ class SettingsViewModelReverseTest {
 
     /**
      * Catches a master switch that requests nothing when nothing is
-     * selected - the facade probes selected metrics only, so every metric
-     * counts as supported until it says otherwise (a literal "probed true"
-     * would leave the export unturnable).
+     * selected. What really happens: on a fresh install the export is
+     * entirely off, the facade probes nothing, and support is unknown - so
+     * every metric counts as supported and the request is all five (the
+     * overview has nothing better to offer); once support is known, only
+     * the supported ones are asked for. A literal "probed true" would
+     * request nothing here and leave the export unturnable.
      */
     @Test
     fun `master_toggle_with_no_selection_requests_all_supported_metrics`() {
         val vm = newViewModel()
         pump()
 
-        val missing = vm.prepareReverseMasterToggle()
+        val unknown = vm.prepareReverseMasterToggle()
         pump()
 
-        assertEquals(ReverseMetric.ALL_WRITE_PERMISSIONS, missing)
+        assertEquals("support unknown: all five", ReverseMetric.ALL_WRITE_PERMISSIONS, unknown)
         assertFalse("a pending request applies nothing yet", calls.contains("enabled=true"))
+
+        // Support known: the facade probes every metric once the export is on
+        // (the only probed state with no selection) - skin temperature is
+        // unavailable here, so it is not asked for; the rest is unpermitted.
+        vm.onReversePermissionsResult(emptySet())
+        pump()
+        state = ReverseSyncState(enabled = true)
+        access = ReverseMetric.entries.associateWith {
+            ReverseMetricAccess(permissionGranted = false, recordAvailable = it != ReverseMetric.SKIN_TEMPERATURE)
+        }
+        vm.refresh()
+        pump()
+
+        assertEquals(
+            "support known: only the supported ones",
+            ReverseMetric.ALL_WRITE_PERMISSIONS - ReverseMetric.SKIN_TEMPERATURE.writePermission,
+            vm.prepareReverseMasterToggle(),
+        )
     }
 
-    /** Catches the master switch asking for a metric the user has not selected (requirement R2: never wider). */
+    /** Catches the master switch asking for a metric the user has not selected, or one the device cannot store (requirement R2: never wider). */
     @Test
     fun `master_toggle_with_a_selection_requests_only_selected_metrics`() {
-        state = ReverseSyncState(metrics = setOf(ReverseMetric.HRV, ReverseMetric.SPO2))
+        state = ReverseSyncState(metrics = setOf(ReverseMetric.HRV, ReverseMetric.SPO2, ReverseMetric.SKIN_TEMPERATURE))
         access = mapOf(
             ReverseMetric.HRV to ReverseMetricAccess(permissionGranted = false, recordAvailable = true),
             ReverseMetric.SPO2 to ReverseMetricAccess(permissionGranted = false, recordAvailable = true),
+            ReverseMetric.SKIN_TEMPERATURE to ReverseMetricAccess(permissionGranted = false, recordAvailable = false),
         )
         val vm = newViewModel()
         pump()
@@ -323,15 +358,37 @@ class SettingsViewModelReverseTest {
     }
 
     /**
+     * Catches a granted metric whose record type the device cannot store
+     * being left selected (Android 13: skin temperature would be switched
+     * on and show "Not supported"): it is switched back off, the metrics
+     * that can sync stay on, and the master switch follows them.
+     */
+    @Test
+    fun `granted_but_unsupported_metrics_are_switched_back_off`() {
+        val vm = newViewModel()
+        pump()
+        vm.prepareReverseMasterToggle()
+        // The answer granted two metrics; the probe after it shows the
+        // device cannot store one of them.
+        access = mapOf(ReverseMetric.SKIN_TEMPERATURE to ReverseMetricAccess(permissionGranted = true, recordAvailable = false))
+
+        vm.onReversePermissionsResult(setOf(ReverseMetric.HRV.writePermission, ReverseMetric.SKIN_TEMPERATURE.writePermission))
+        pump()
+
+        assertEquals(listOf("HRV=true", "SKIN_TEMPERATURE=true", "SKIN_TEMPERATURE=false"), calls)
+        assertEquals(setOf(ReverseMetric.HRV), state.metrics)
+        assertTrue("a metric that can sync keeps the export on", state.enabled)
+        assertTrue(reverse(vm).enabled)
+        assertEquals("and the dropped one says why", R.string.reverse_hint_unsupported, row(vm, ReverseMetric.SKIN_TEMPERATURE).hintRes)
+    }
+
+    /**
      * Catches the export left on - or a metric left selected - when the
-     * permission was granted but the re-read shows no selected metric can
-     * sync (here: the record type turns out unavailable once probed - an
-     * unsupported metric is never requested, so the probe must flip after
-     * the answer): the export stays off and the granted ones stay off too.
+     * only granted metric turns out unavailable once probed: the export
+     * stays off and the granted one is switched back off too.
      */
     @Test
     fun `granted_result_where_nothing_can_sync_leaves_the_export_off`() {
-        access = mapOf(ReverseMetric.HRV to ReverseMetricAccess(permissionGranted = false, recordAvailable = true))
         val vm = newViewModel()
         pump()
         vm.prepareReverseMasterToggle()
@@ -341,9 +398,34 @@ class SettingsViewModelReverseTest {
         vm.onReversePermissionsResult(setOf(ReverseMetric.HRV.writePermission))
         pump()
 
-        assertEquals(listOf("HRV=true", "enabled=false", "HRV=false"), calls)
+        assertEquals(listOf("HRV=true", "HRV=false", "enabled=false"), calls)
         assertFalse(state.enabled)
         assertTrue(state.metrics.isEmpty())
+        assertFalse(reverse(vm).enabled)
+    }
+
+    /**
+     * Catches a metric's permission result turning the master switch back
+     * on after the user turned it off meanwhile (selecting a metric turns
+     * the master on in the engine): a metric request leaves the master
+     * switch as the user left it, and keeps the metric selected.
+     */
+    @Test
+    fun `a_metric_result_after_the_master_was_turned_off_does_not_reenable_it`() {
+        state = ReverseSyncState(enabled = true, metrics = setOf(ReverseMetric.HRV))
+        access = mapOf(ReverseMetric.SPO2 to ReverseMetricAccess(permissionGranted = false, recordAvailable = true))
+        val vm = newViewModel()
+        pump()
+        assertEquals(setOf(ReverseMetric.SPO2.writePermission), vm.prepareReverseMetricToggle(ReverseMetric.SPO2))
+        // Meanwhile, in another window, the user turns the master off.
+        state = state.withEnabled(false)
+
+        vm.onReversePermissionsResult(setOf(ReverseMetric.SPO2.writePermission))
+        pump()
+
+        assertEquals(listOf("SPO2=true", "enabled=false"), calls)
+        assertFalse(state.enabled)
+        assertEquals("the selection is kept for the next enable", setOf(ReverseMetric.HRV, ReverseMetric.SPO2), state.metrics)
         assertFalse(reverse(vm).enabled)
     }
 
@@ -363,21 +445,47 @@ class SettingsViewModelReverseTest {
         assertTrue(row(vm, ReverseMetric.HRV).selected)
     }
 
+    /**
+     * Catches a switch change that opens no permission screen never reaching
+     * Home's export line: the shared machine re-reads its overview only on
+     * a status refresh, so every applied change (master off, a permitted
+     * metric turned on) must trigger one - otherwise Home keeps the line of
+     * the previous switches until the next resume.
+     */
+    @Test
+    fun `a_switch_change_refreshes_the_home_line`() {
+        mainViewModel.refreshHcStatus()
+        pumpUntil { it.hcAvailable == true && it.hcPermissionsGranted }
+        assertEquals("the status refresh itself", listOf("home"), homeReads)
+        state = ReverseSyncState(enabled = true, metrics = setOf(ReverseMetric.HRV))
+        val vm = newViewModel()
+        pump()
+        assertEquals("the Settings block reads through its own seam", listOf("home"), homeReads)
+
+        vm.onReverseMasterOff()
+        pump()
+        assertEquals(listOf("home", "home"), homeReads)
+
+        vm.prepareReverseMetricToggle(ReverseMetric.SPO2) // permitted: applied at once, no screen
+        pump()
+        assertEquals(listOf("home", "home", "home"), homeReads)
+    }
+
     // ------------------------------------------------------------------ //
     //  One metric                                                        //
     // ------------------------------------------------------------------ //
 
-    /** Catches a permission screen for a metric Health Connect already permits. */
+    /** Catches a permission screen for a metric Health Connect already permits (an earlier grant, the metric deselected since). */
     @Test
     fun `metric_toggle_with_permission_applies_without_a_request`() {
-        access = mapOf(ReverseMetric.HRV to ReverseMetricAccess(permissionGranted = true, recordAvailable = true))
+        state = ReverseSyncState(enabled = true, metrics = setOf(ReverseMetric.HRV))
         val vm = newViewModel()
         pump()
 
-        assertTrue(vm.prepareReverseMetricToggle(ReverseMetric.HRV).isEmpty())
+        assertTrue(vm.prepareReverseMetricToggle(ReverseMetric.SPO2).isEmpty())
         pump()
 
-        assertEquals(listOf("HRV=true"), calls)
+        assertEquals(listOf("SPO2=true"), calls)
         assertTrue(state.enabled)
     }
 
@@ -409,18 +517,20 @@ class SettingsViewModelReverseTest {
         assertFalse(state.enabled)
     }
 
-    /** Catches an unsupported metric's tap opening a permission screen or changing the selection. */
+    /** Catches an unsupported metric's tap opening a permission screen or changing the selection (the probe shows it before it is switched on). */
     @Test
     fun `unsupported_metric_toggle_changes_nothing`() {
+        state = ReverseSyncState(enabled = true, metrics = setOf(ReverseMetric.HRV))
         access = mapOf(ReverseMetric.SKIN_TEMPERATURE to ReverseMetricAccess(permissionGranted = true, recordAvailable = false))
         val vm = newViewModel()
         pump()
+        val before = state
 
         assertTrue(vm.prepareReverseMetricToggle(ReverseMetric.SKIN_TEMPERATURE).isEmpty())
         pump()
 
         assertTrue(calls.isEmpty())
-        assertFalse(state.enabled)
+        assertEquals(before, state)
     }
 
     /** Catches turning a selected metric off needing - or opening - a permission screen. */

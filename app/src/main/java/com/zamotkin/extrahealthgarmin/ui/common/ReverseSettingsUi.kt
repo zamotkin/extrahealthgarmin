@@ -86,7 +86,7 @@ data class ReverseTexts(
  * without one. The rows follow [ReverseMetric] order, five of them; the
  * label resources are [reverseMetricLabel]'s. A metric is [supported]
  * unless the facade probed its record type and found it unavailable: the
- * overview carries an entry per SELECTED metric only
+ * facade probes nothing while the export is entirely off
  * (HealthSyncFacade.reverseOverviewOf), so a missing entry means "not
  * probed", never "unsupported" - otherwise no metric could be turned on.
  *

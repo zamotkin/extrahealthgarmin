@@ -15,11 +15,12 @@ import org.junit.Test
 /**
  * Pins the pure mappers of the reverse export's Settings block and
  * Diagnostics rows (task tefal2garmin-reverse-export-l9k.5), bug-named per
- * the TDD list. The overviews take the facade's RS-4 shape: `access` holds
- * an entry per SELECTED metric only, so an unselected metric has none - the
- * tests pin that a missing entry means "not probed", never "unsupported"
- * (otherwise no metric could ever be turned on). The time resolver is a
- * test double that echoes the stamp, so the assertions stay resource-free.
+ * the TDD list. The overviews take the facade's shape: `access` holds an
+ * entry only for a metric the facade probed, so an unprobed one has none -
+ * the tests pin that a missing entry means "not probed", never
+ * "unsupported" (otherwise no metric could ever be turned on). The time
+ * resolver is a test double that echoes the stamp, so the assertions stay
+ * resource-free.
  */
 class ReverseSettingsUiTest {
 

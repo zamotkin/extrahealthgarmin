@@ -100,6 +100,12 @@ data class AboutGroupState(
     val reverseDiagnostics: List<ReverseDiagnosticRow> = emptyList(),
 )
 
+/** Which switch of the reverse export opened the permission screen: the answer settles the master switch accordingly. */
+private enum class ReverseRequestKind { MASTER, METRIC }
+
+/** The reverse export's open permission request: the metrics it asks for, and the switch that asked. */
+private class PendingReverseRequest(val metrics: Set<ReverseMetric>, val kind: ReverseRequestKind)
+
 /**
  * Backs the grouped Settings screen (task
  * tefal2garmin-app-redesign-v3-xlg.7, epic R7): one state class per group —
@@ -179,8 +185,8 @@ open class SettingsViewModel(
     /** Consecutive permission-screen cancellations; reset by a granted result. */
     private var permissionCancellations = 0
 
-    /** The metrics the open permission screen was launched for; `null` while none is pending. */
-    private var pendingReverse: Set<ReverseMetric>? = null
+    /** The open permission screen's request - which metrics it asks for and which switch tapped; `null` while none is pending. */
+    private var pendingReverse: PendingReverseRequest? = null
 
     /** Metrics whose permission the user denied this session - their rows say so until a later tap is granted. */
     private var deniedReverse: Set<ReverseMetric> = emptySet()
@@ -297,15 +303,21 @@ open class SettingsViewModel(
      * the write permissions still missing - an empty set means the screen
      * launches nothing and this call applied the change itself (every
      * target is permitted, so the switch goes on at once) or that nothing
-     * is known about the export yet. While a request is pending a second
-     * tap opens nothing: one request.
+     * is known about the export yet.
+     *
+     * Support is only what the overview probed: while the export is
+     * entirely off (a fresh install, or after the last metric was dropped)
+     * the facade probes nothing, so the first tap has nothing better than
+     * all five to ask for - the metrics the device cannot store are
+     * switched back off once the answer lets the overview probe them. A
+     * tap while a request is pending opens nothing: one request.
      */
     fun prepareReverseMasterToggle(): Set<String> {
         if (pendingReverse != null) return emptySet()
         val overview = lastOverview ?: return emptySet()
         val targets = overview.state.metrics.ifEmpty { ReverseMetric.entries.toSet() }
             .filter { overview.access[it]?.recordAvailable != false }
-        return prepareReverse(overview, targets) { setReverseEnabled(true) }
+        return prepareReverse(overview, targets, ReverseRequestKind.MASTER) { setReverseEnabled(true) }
     }
 
     /**
@@ -323,33 +335,28 @@ open class SettingsViewModel(
             return emptySet()
         }
         if (overview.access[metric]?.recordAvailable == false) return emptySet()
-        return prepareReverse(overview, listOf(metric)) { setReverseMetric(metric, true) }
+        return prepareReverse(overview, listOf(metric), ReverseRequestKind.METRIC) { setReverseMetric(metric, true) }
     }
 
     /**
      * The permission screen's answer. The metrics of the pending request
      * whose permission is in [granted] are switched on, the others are
-     * remembered as denied. Selecting a metric turns the master switch on
-     * (the engine's rule), so the overview is read again to probe the
-     * granted ones: when no selected metric can sync, the export is turned
-     * back off and the granted ones off too. An answer without a pending
-     * request changes nothing. The block is re-read after the answer - a
-     * read that started earlier cannot land over it.
+     * remembered as denied; then the switches are settled over a fresh
+     * read ([applyReverseResult]). An answer without a pending request
+     * changes nothing. The block is re-read after the answer - a read that
+     * started earlier cannot land over it - and the shared status too, so
+     * Home's export line follows.
      */
     fun onReversePermissionsResult(granted: Set<String>) {
-        val targets = pendingReverse ?: return
+        val request = pendingReverse ?: return
         pendingReverse = null
-        val grantedMetrics = targets.filter { it.writePermission in granted }
-        deniedReverse = (deniedReverse + targets.filter { it.writePermission !in granted }) - grantedMetrics.toSet()
+        val grantedMetrics = request.metrics.filter { it.writePermission in granted }
+        deniedReverse = (deniedReverse + request.metrics.filter { it.writePermission !in granted }) - grantedMetrics.toSet()
         viewModelScope.launch {
             try {
                 if (grantedMetrics.isNotEmpty()) {
-                    grantedMetrics.forEach { setReverseMetric(it, true) }
-                    val overview = readReverseOverview()
-                    if (overview != null && overview.activeMetrics.isEmpty()) {
-                        setReverseEnabled(false)
-                        grantedMetrics.forEach { setReverseMetric(it, false) }
-                    }
+                    applyReverseResult(grantedMetrics, request.kind)
+                    mainViewModel.refreshHcStatus()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -357,6 +364,28 @@ open class SettingsViewModel(
                 // A throwing seam leaves whatever landed as it is; the read below shows it.
             }
             refreshReverse()
+        }
+    }
+
+    /**
+     * Switches the granted metrics on and settles the switches around them.
+     * A grant can land for a record the device cannot store: every granted
+     * metric the re-read shows as unavailable is switched back off, so it
+     * never sits selected under a "not supported" reason. The master switch
+     * comes on only when a selected metric can sync after that - otherwise
+     * the export stays off. And a METRIC request never turns it on: the
+     * switches were visible when the user tapped, so a master that is off
+     * by the time the answer arrives was turned off by the user since, and
+     * is put back off (selecting a metric turns it on in the engine).
+     */
+    private suspend fun applyReverseResult(grantedMetrics: List<ReverseMetric>, kind: ReverseRequestKind) {
+        val before = readReverseOverview()
+        grantedMetrics.forEach { setReverseMetric(it, true) }
+        val after = readReverseOverview() ?: return
+        grantedMetrics.filter { after.access[it]?.recordAvailable != true }.forEach { setReverseMetric(it, false) }
+        val masterWasOff = before?.state?.enabled == false
+        if (after.activeMetrics.isEmpty() || (kind == ReverseRequestKind.METRIC && masterWasOff)) {
+            setReverseEnabled(false)
         }
     }
 
@@ -369,25 +398,35 @@ open class SettingsViewModel(
     /**
      * The shared half of the two prepares, over the [overview] the tap was
      * answered from: [targets] whose permission is not known to be granted
-     * become the pending request and their permissions are returned; when
-     * every target is permitted [apply] runs instead and nothing is
-     * requested. Never wider than the targets.
+     * become the pending request of [kind] and their permissions are
+     * returned; when every target is permitted [apply] runs instead and
+     * nothing is requested. Never wider than the targets.
      */
-    private fun prepareReverse(overview: ReverseOverview, targets: List<ReverseMetric>, apply: suspend () -> Unit): Set<String> {
+    private fun prepareReverse(
+        overview: ReverseOverview,
+        targets: List<ReverseMetric>,
+        kind: ReverseRequestKind,
+        apply: suspend () -> Unit,
+    ): Set<String> {
         val missing = targets.filter { overview.access[it]?.permissionGranted != true }
         if (missing.isEmpty()) {
             applyReverse(apply)
             return emptySet()
         }
-        pendingReverse = missing.toSet()
+        pendingReverse = PendingReverseRequest(missing.toSet(), kind)
         return missing.mapTo(LinkedHashSet()) { it.writePermission }
     }
 
-    /** Runs one switch change on the main dispatcher; the block is re-read after it so the row follows. */
+    /**
+     * Runs one switch change on the main dispatcher, then re-reads the
+     * block so the row follows and refreshes the shared status so Home's
+     * export line follows too (it is re-derived only by that refresh).
+     */
     private fun applyReverse(change: suspend () -> Unit) {
         viewModelScope.launch {
             try {
                 change()
+                mainViewModel.refreshHcStatus()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
