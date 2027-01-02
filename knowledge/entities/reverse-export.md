@@ -92,5 +92,5 @@ date or chunk whose request completed before that keeps its anchor and journal
 `HealthSyncFacadeReverseTest`, `GarminWellnessRemoteTest`, `MainViewModelReverseTest`,
 `ReverseStatusUiTest`, `GarminHrvDailyTest`, `GarminSleepNightTest`,
 `GarminVo2MaxDailyTest`, `GarminWellnessPathsTest`, `WellnessJsonTest`,
-`WellnessParseResultTest`, and `NoSensitiveDataInLogsTest`'s field-name coverage
-of the parsers and the mapper.
+and `NoSensitiveDataInLogsTest`'s field-name coverage of the parsers and
+the mapper.
