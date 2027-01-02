@@ -14,8 +14,8 @@ checks for a new release, verifies the APK against the digest GitHub
 publishes and installs it by itself once you have allowed it to install
 apps. The toolchain moved with seven dependency updates (Gradle 9.9.4,
 AGP 9.5.3, KSP 2.3.16, Compose plugin 2.5.0, coroutines 1.11.0,
-mockito-core 5.25.0); the unit suite grew from 886 to 1263 tests at the time
-of writing and stays green.
+mockito-core 5.25.0); the unit suite grew from 886 to 1350 tests and
+stays green.
 
 ### What changed
 
@@ -67,7 +67,11 @@ of writing and stays green.
   (automatic-updates switch on by default, "Check for updates", a status line), and
   Diagnostics shows the last automatic check and the last error. A failed
   check, download or install never crashes the app and never fails a sync
-  pass. A Google Play build carries none of it (see the upgrade notes)
+  pass. The check uses GitHub's API without an account — at most 60
+requests per hour per network address, a limit shared by everyone behind
+it: when it is used up, the app reports a failed check and tries again
+once the limit resets. A Google Play build carries none of it (see the
+upgrade notes)
 - **Loop prevention**: every existing Health Connect reader — weigh-ins,
   blood pressure, hydration — now excludes records whose origin is this
   app's own package as well as Garmin Connect's, so nothing the export
@@ -105,21 +109,33 @@ of writing and stays green.
   updates merged); the three updates that need compileSdk 37 are not part of
   this release
 
-**Verification status.** Verified so far: the whole unit suite (1263 tests
-at the time of writing) is green and `./gradlew lintDebug` reports 0
-errors; a build with `-Pehg.selfUpdate=false` was verified for the debug
-variant — it compiles, its APK declares neither install permission and it
-shows no updater (the release variant is verified by the release-candidate
-step). Not verified by unit tests: the updater's Android glue. The status
-receiver's mapping and its distribution-switch guard are unit-tested; what
-has no unit tests is the install session, the receiver's `onReceive`, the
-notification and the permission dialog — these are exercised on the emulator
-by the release-candidate step. Not yet run: the live check of the reverse
-export against a real Garmin account, and the end-to-end self-update run.
-Both results are recorded below before publication.
+**Verification status.** Verified: the whole unit suite (1350 tests) is
+green and `./gradlew lintDebug` reports 0 errors; a build with
+`-Pehg.selfUpdate=false` was verified on the debug and the release
+variant — it compiles, its APK declares neither install permission nor the
+updater's status receiver and shows no updater; on an Android 15 emulator
+the final release build was exercised — the export's settings block with
+its Health Connect permissions, a sync pass without a Garmin account (it
+ends in the sign-in prompt, no crash), a real check against GitHub ("You're
+up to date") — and its updater was proven end to end against the published
+v3.4.0 (recorded below). Not exercised locally: the confirmation dialog of
+Android 8–11, because no system image of those versions was available. Not
+yet run: the live check of the reverse export against a real Garmin
+account; its result is recorded below before publication.
 
 RELEASE-GATE: LIVE-CHECK — Owner's phone (Android 17, Garmin signed in, Health Connect installed), all five metrics turned on: this line is replaced with the observed outcome before publication — whether records of each metric the watch provides appear under this app in Health Connect, whether Diagnostics shows their status, whether a second pass adds nothing, and whether the app stays crash-free.
-RELEASE-GATE: EMULATOR-E2E — Emulator (API 35), end-to-end self-update: this line is replaced with the observed outcome before publication — whether a release-signed build with a lower version offers the published release, installs it after the one-time permission and reports the new version, and whether the pre-permission path shows the notice and the permission screen.
+**Self-update, end to end (emulator, Android 15, final build).** A
+release-signed build of the release code carrying version 3.3.9 found the
+published v3.4.0 through GitHub's API, downloaded the published APK
+(4,280,053 bytes), verified its SHA-256 against the digest GitHub
+publishes and installed it over itself — twice. By the tap path: the
+update line, the app's one-sentence permission explanation, Android's
+"Allow from this source" screen, then a silent install with no system
+confirmation. By the automatic path: with the install permission granted
+and the app in the background, the background pass downloaded and installed
+it with no dialog, no tap and no notification. In both runs the device
+reported version 3.4.0 afterwards and no crash was logged. Before the
+permission, the app showed the notice and downloaded nothing.
 
 ### Upgrade notes
 
