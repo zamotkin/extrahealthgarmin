@@ -461,6 +461,53 @@ class SettingsViewModelReverseTest {
         assertFalse(reverse(vm).enabled)
     }
 
+    /**
+     * The twin the guard above must not swallow: the master switch is on
+     * when the metric's permission arrives, and it has to stay on. Catches
+     * the METRIC guard of `applyReverseResult` being widened to every such
+     * grant - turning the export off whenever a metric's permission lands
+     * would stop the whole export after the user switched one more metric
+     * on.
+     */
+    @Test
+    fun `a_metric_granted_while_the_master_is_on_stays_on_and_turns_that_metric_on`() {
+        state = ReverseSyncState(enabled = true, metrics = setOf(ReverseMetric.HRV))
+        access = mapOf(ReverseMetric.SPO2 to ReverseMetricAccess(permissionGranted = false, recordAvailable = true))
+        val vm = newViewModel()
+        pump()
+        assertEquals(setOf(ReverseMetric.SPO2.writePermission), vm.prepareReverseMetricToggle(ReverseMetric.SPO2))
+        access = emptyMap() // the answer granted it: the re-read sees it permitted
+
+        vm.onReversePermissionsResult(setOf(ReverseMetric.SPO2.writePermission))
+        pump()
+
+        assertEquals("only the granted metric is switched on - the master switch is not touched", listOf("SPO2=true"), calls)
+        assertTrue("the master switch stays on", state.enabled)
+        assertTrue(reverse(vm).enabled)
+        assertTrue(row(vm, ReverseMetric.SPO2).selected)
+        assertEquals(setOf(ReverseMetric.HRV, ReverseMetric.SPO2), state.metrics)
+        assertTrue("a granted metric is not remembered as denied", reverse(vm).denied.isEmpty())
+    }
+
+    /** Catches a permission result that arrives with no request open - a late answer of a screen the user left - switching anything on or off. */
+    @Test
+    fun `a_result_without_a_pending_request_changes_nothing`() {
+        state = ReverseSyncState(enabled = true, metrics = setOf(ReverseMetric.HRV))
+        access = mapOf(ReverseMetric.SPO2 to ReverseMetricAccess(permissionGranted = false, recordAvailable = true))
+        val vm = newViewModel()
+        pump()
+        val before = state
+
+        vm.onReversePermissionsResult(setOf(ReverseMetric.HRV.writePermission))
+        pump()
+
+        assertTrue("no facade call without a request: $calls", calls.isEmpty())
+        assertEquals(before, state)
+        assertTrue(reverse(vm).enabled)
+        assertEquals(setOf(ReverseMetric.HRV), reverse(vm).rows.filter { it.selected }.map { it.metric }.toSet())
+        assertTrue("nothing is remembered as denied", reverse(vm).denied.isEmpty())
+    }
+
     /** Catches the master switch dropping the selection when turned off - it must come back on the next enable. */
     @Test
     fun `master_off_keeps_the_selection`() {
@@ -620,6 +667,27 @@ class SettingsViewModelReverseTest {
     // ------------------------------------------------------------------ //
     //  Reads                                                             //
     // ------------------------------------------------------------------ //
+
+    /**
+     * Catches a tap before the first overview has landed opening a
+     * permission screen or applying a change: nothing is known about the
+     * export yet - neither what the user selected nor what Health Connect
+     * permits - so both prepares answer "launch nothing" and call no seam
+     * until the read arrives.
+     */
+    @Test
+    fun `a_tap_before_the_first_overview_opens_nothing_and_changes_nothing`() {
+        val vm = newViewModel()
+        // The first read is queued on the test dispatcher and has not run yet.
+
+        assertTrue("the master switch opens nothing", vm.prepareReverseMasterToggle().isEmpty())
+        assertTrue("a metric's switch opens nothing", vm.prepareReverseMetricToggle(ReverseMetric.SPO2).isEmpty())
+        pump() // the first read lands, then
+
+        assertTrue("no switch was changed: $calls", calls.isEmpty())
+        assertEquals(ReverseSyncState(), state)
+        assertFalse(reverse(vm).enabled)
+    }
 
     /**
      * Catches a slow overview read landing over a newer one and bringing

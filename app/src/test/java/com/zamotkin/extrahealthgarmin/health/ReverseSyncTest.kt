@@ -20,6 +20,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -109,6 +110,9 @@ class ReverseSyncTest {
         /** How many upcoming loads throw [loadException] instead of answering. */
         var loadFailures = 0
         var loadException: Exception = IllegalStateException("store down")
+        /** From this save number on, every save throws [saveException] instead of answering - a disk that filled up mid-pass. */
+        var failSavesFrom: Int = Int.MAX_VALUE
+        var saveException: Exception = IOException("disk full")
         override fun load(): ReverseSyncState {
             if (loadFailures > 0) {
                 loadFailures--
@@ -117,6 +121,7 @@ class ReverseSyncTest {
             return state
         }
         override fun save(state: ReverseSyncState) {
+            if (saves >= failSavesFrom) throw saveException
             saves++
             this.state = state
         }
@@ -1274,5 +1279,55 @@ class ReverseSyncTest {
         assertEquals("UNAVAILABLE", rig.store.state.stats.getValue(ReverseMetric.SKIN_TEMPERATURE).lastError)
         assertEquals(1, rig.store.saves)
         assertTrue(rig.store.state.anchors.isEmpty())
+    }
+
+    // ------------------------------------------------------------------ //
+    //  A failing store                                                    //
+    // ------------------------------------------------------------------ //
+
+    /**
+     * Catches a save failing mid-pass - a disk that filled up after the
+     * first night - turning a pass that wrote every record into RETRYABLE,
+     * or stopping it before the end: the state is a cache of what was read
+     * (losing a save costs requests, never data - the client ids keep the
+     * records single), so the pass goes on to the end and reports what it
+     * wrote.
+     */
+    @Test
+    fun `a_store_failure_mid_pass_keeps_the_written_records_ok`() = runTest {
+        val rig = Rig().apply { answersNights() }
+        val sync = engine(rig, setOf(ReverseMetric.SPO2))
+        rig.store.failSavesFrom = 1 // the first save lands, every one after it throws
+
+        val result = sync.sync()
+
+        assertEquals(30, rig.remote.paths.size)
+        assertEquals(30, rig.ids(ReverseMetric.SPO2).size)
+        assertEquals(ReverseMetricOutcome(ReverseMetricStatus.OK, written = 30), result.outcomes.getValue(ReverseMetric.SPO2))
+        assertTrue(result.isActive)
+        assertEquals(clock().millis(), result.passEpochMs)
+        // The store failed as arranged: one save landed, the other thirty threw,
+        // so the stored anchor stops at the first night - the next pass resumes there.
+        assertEquals(1, rig.store.saves)
+        assertEquals(today.minusDays(29), rig.store.state.anchors[ReverseMetric.SPO2])
+    }
+
+    /** Catches a store that cannot write at all making a switch change throw into the Settings screen: the change is lost, the call returns. */
+    @Test
+    fun `a_switch_change_on_a_failing_store_returns_normally`() = runTest {
+        val rig = Rig()
+        val failing = object : ReverseSyncStateStore {
+            override fun load(): ReverseSyncState = ReverseSyncState()
+            override fun save(state: ReverseSyncState) = Unit
+            override fun update(transform: (ReverseSyncState) -> ReverseSyncState): Unit = throw IOException("disk full")
+        }
+        val sync = ReverseSync(rig.remote, rig.sink, failing, clock(), pause = {})
+
+        sync.setMetric(ReverseMetric.HRV, true)
+        sync.setEnabled(false)
+
+        assertEquals(ReverseSyncState(), sync.status())
+        assertTrue("a switch change touches neither Garmin nor Health Connect", rig.remote.paths.isEmpty())
+        assertTrue(rig.sink.inserts.isEmpty())
     }
 }

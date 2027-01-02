@@ -32,7 +32,8 @@ import java.time.Duration
  * The update phase (task tefal2garmin-self-update-1zq.3,
  * [SyncWorker.runUpdatePhase]) is pinned by its catch ladder: the
  * phase runs the handed check once, swallows its failure and lets a
- cancellation through.
+ * cancellation through; its disabled half - the early return on
+ * `UpdateWiring.isEnabled()` - by scanning the source, the same way.
  */
 class SyncWorkerTest {
 
@@ -160,18 +161,39 @@ class SyncWorkerTest {
     /**
      * The enabled half is the one a plain JVM test reaches honestly: the
      * phase runs the automatic check it is handed, exactly once. The
-     * disabled half — the early return on `UpdateWiring.isEnabled()` —
-     * reads the debug variant's compile-time `BuildConfig.GITHUB_SELF_UPDATE`
-     * (true here), so it cannot be flipped from a unit test; the
-     * `-Pehg.selfUpdate=false` build and its merged manifest pin it.
+     * disabled half reads the debug variant's compile-time
+     * `BuildConfig.GITHUB_SELF_UPDATE` (true here), so it cannot be flipped
+     * from a unit test: it is pinned as text below, and the
+     * `-Pehg.selfUpdate=false` build and its merged manifest pin the rest.
      */
     @Test
-    fun `update phase runs when enabled and is skipped when disabled`() = runTest {
+    fun `update phase runs the handed check once`() = runTest {
         var checks = 0
 
         SyncWorker.runUpdatePhase { checks++ }
 
         assertEquals("the handed check runs once", 1, checks)
+    }
+
+    /**
+     * Catches the disabled half going missing: a Play build
+     * (`-Pehg.selfUpdate=false`) carries no updater - neither permission
+     * nor receiver - and the phase must return on `UpdateWiring.isEnabled()`
+     * before it reaches [SyncWorker.runUpdatePhase]. Pinned by scanning the
+     * source, like the reverse phase's order pin above.
+     */
+    @Test
+    fun `update_phase_returns_before_the_check_while_the_switch_is_off`() {
+        val source = File(requireNotNull(System.getProperty("user.dir")))
+            .resolve("src/main/java/com/zamotkin/extrahealthgarmin/health/SyncWorker.kt")
+        assertTrue("SyncWorker.kt must be found under the module dir", source.isFile)
+        val body = source.readText()
+            .substringAfter("private suspend fun checkForUpdate()")
+            .substringBefore("companion object")
+
+        val guard = body.indexOf("if (!UpdateWiring.isEnabled()) return")
+        assertTrue("checkForUpdate must return before the phase while the switch is off: $body", guard >= 0)
+        assertTrue("the guard comes before the phase: $body", body.indexOf("runUpdatePhase {") > guard)
     }
 
     @Test

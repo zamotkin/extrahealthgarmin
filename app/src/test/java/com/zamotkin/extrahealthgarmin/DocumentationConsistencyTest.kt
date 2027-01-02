@@ -19,7 +19,9 @@ import java.io.File
  * root, located the way [NoSensitiveDataInLogsTest] finds the module's
  * source roots — `user.dir` is the `app` module, its parent the root. The
  * test pins what goes stale (directions, endpoints, permissions, toolchain
- * versions, placeholders), never the prose.
+ * versions, placeholders), never the prose. The toolchain versions are read
+ * from the build files, so the comparison follows a bump: a build file that
+ * moves and a document that does not fails the build as well.
  */
 class DocumentationConsistencyTest {
 
@@ -34,6 +36,35 @@ class DocumentationConsistencyTest {
         assertTrue("$document must carry the marker '$marker'", split > 0)
         return text.substring(0, split) to text.substring(split)
     }
+
+    /**
+     * The toolchain as the build files declare it - the truth the documents
+     * are compared against, named by what a document calls it. Read on
+     * first use; every pattern must match exactly once, so a renamed
+     * dependency or a reformatted plugin block fails loudly instead of
+     * passing on a version nothing declares any more.
+     */
+    private val toolchain: Map<String, String> by lazy {
+        linkedMapOf(
+            "Gradle wrapper" to versionIn("gradle/wrapper/gradle-wrapper.properties", WRAPPER_VERSION),
+            "AGP" to pluginVersion("com.android.application"),
+            "KSP" to pluginVersion("com.google.devtools.ksp"),
+            "Compose plugin" to pluginVersion("org.jetbrains.kotlin.plugin.compose"),
+            "kotlinx-coroutines" to versionIn("app/build.gradle", COROUTINES_VERSION),
+            "mockito-core" to versionIn("app/build.gradle", MOCKITO_VERSION),
+        )
+    }
+
+    /** The one version [pattern]'s first group names in the repository's [path]. */
+    private fun versionIn(path: String, pattern: Regex): String {
+        val versions = pattern.findAll(doc(path)).map { it.groupValues[1] }.distinct().toList()
+        assertEquals("$path must declare the version $pattern matches exactly once, found $versions", 1, versions.size)
+        return versions.single()
+    }
+
+    /** The version the root `build.gradle` `plugins {}` block declares for [id]. */
+    private fun pluginVersion(id: String): String =
+        versionIn("build.gradle", Regex("""id\s+['"]${Regex.escape(id)}['"]\s+version\s+['"]([^'"]+)['"]"""))
 
     // ------------------------------------------------------------------ //
     //  README                                                            //
@@ -51,8 +82,9 @@ class DocumentationConsistencyTest {
     @Test
     fun `readme names the current toolchain`() {
         val readme = doc("README.md")
-        listOf("9.9.4", "9.5.3").forEach { version ->
-            assertTrue("README.md must name $version", version in readme)
+        listOf("Gradle wrapper", "AGP").forEach { name ->
+            val version = toolchain.getValue(name)
+            assertTrue("README.md must name the $name version $version", version in readme)
         }
     }
 
@@ -72,8 +104,8 @@ class DocumentationConsistencyTest {
     @Test
     fun `claude_md names the current toolchain and no stale version`() {
         val claude = doc("CLAUDE.md")
-        CURRENT_TOOLCHAIN.forEach { version ->
-            assertTrue("CLAUDE.md must name $version", version in claude)
+        toolchain.forEach { (name, version) ->
+            assertTrue("CLAUDE.md must name the $name version $version - bump the document together with the build file", version in claude)
         }
         STALE_TOOLCHAIN.forEach { stale ->
             assertFalse("CLAUDE.md still carries the stale '$stale'", stale in claude)
@@ -191,10 +223,16 @@ class DocumentationConsistencyTest {
         /** The newest release's heading: `## Version 3.5.0 — …`. */
         val VERSION_HEADING = Regex("^## Version (\\S+)", RegexOption.MULTILINE)
 
-        /** The toolchain of release 3.5.0: Gradle wrapper, AGP, KSP, Compose plugin, coroutines, mockito-core. */
-        val CURRENT_TOOLCHAIN = listOf("9.9.4", "9.5.3", "2.3.16", "2.5.0", "1.11.0", "5.25.0")
+        /** The wrapper's version: the tail of `distributionUrl`, `gradle-9.9.4-bin.zip`. */
+        val WRAPPER_VERSION = Regex("""distributionUrl=.*gradle-([A-Za-z0-9._-]+)-bin\.zip""")
 
-        /** What the documents carried before it: the four versions of the previous toolchain and the JDK they named. */
+        /** The production coroutines artifact's version in `app/build.gradle` (`-android`, never `-test`). */
+        val COROUTINES_VERSION = Regex("""kotlinx-coroutines-android:([A-Za-z0-9._-]+)""")
+
+        /** `mockito-core`'s version in `app/build.gradle` - the group's name keeps `mockito-inline`'s out. */
+        val MOCKITO_VERSION = Regex("""org\.mockito:mockito-core:([A-Za-z0-9._-]+)""")
+
+        /** What the documents carried before the current toolchain: the four versions of the previous one and the JDK it named. */
         val STALE_TOOLCHAIN = listOf("9.6.0", "9.4.1", "2.3.12", "2.2.10", "JDK 26")
 
         /** `github.com` as a host of its own — not the `api.` subdomain. */
