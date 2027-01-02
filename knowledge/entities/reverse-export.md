@@ -83,7 +83,9 @@ temperature; one request per due date, ≤ 60 per pass) → `finish()` stamps th
 stats and the pass time. A date or chunk is journaled and its anchor moves
 only once its request completed; yesterday and today are never journaled (the
 2-day overlap re-reads them); one metric's failure ends only that metric;
-`LOGIN_REQUIRED` and `RATE_LIMITED` end the whole pass with no anchor moved.
+`LOGIN_REQUIRED` and `RATE_LIMITED` end the whole pass where they happen — every
+date or chunk whose request completed before that keeps its anchor and journal
+(`persist()` after each), and the next pass resumes from there.
 
 **Tests.** `ReverseSyncTest`, `ReverseSyncStateTest`, `ReverseMetricTest`,
 `ReverseRecordMapperTest`, `HcOriginPolicyTest`, `HealthConnectRecordSinkTest`,

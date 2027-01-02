@@ -1,7 +1,8 @@
 # Java Installation Required
 
 > **Historical note:** early-project troubleshooting record from the original Gradle 8.x /
-> JDK 17 setup era. The build now runs on AGP 9 / Gradle 9.9.4 / JDK 25 (see
+> JDK 17 setup era. The build now runs on AGP 9 / Gradle 9.9.4, built and tested on JDK 25
+> locally and on Temurin 26 in CI — nothing in the build files fixes a minimum (see
 > [CLAUDE.md](../CLAUDE.md)); kept as a record only.
 
 ## Current Status

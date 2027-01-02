@@ -27,9 +27,11 @@ of writing and stays green.
   (nightly sleep averages), VO2 max (the running and the cycling estimate)
   and skin temperature (the night's deviation from your baseline — no
   absolute value is invented). Nothing is read or written until you turn a
-  metric on, and turning one on asks for exactly its own Health Connect
-  write permission. The first pass backfills the last 30 days; every record
-  carries an id built from the metric and the date, so a repeated pass, an
+  metric on: the master switch only reveals the metric switches and asks for
+  no permission, and turning a metric on asks for exactly its own Health
+  Connect write permission. The first pass backfills the last 30 days; every
+  record carries an id built from the metric and the date (for VO2 max the
+  sport too — running or cycling), so a repeated pass, an
   overlap re-read or a backfill never creates a second record. Each metric
   keeps its own anchor, so a failure of one never holds back another;
   range reads come in 28-day chunks, the sleep-derived metrics share one
@@ -94,12 +96,13 @@ at the time of writing) is green and `./gradlew lintDebug` reports 0
 errors; a build with `-Pehg.selfUpdate=false` was verified for the debug
 variant — it compiles, its APK declares neither install permission and it
 shows no updater (the release variant is verified by the release-candidate
-step). Not verified by unit tests: the updater's Android glue — the install
-session, the status receiver, the notification and the permission dialog —
-has no unit tests and is exercised on the emulator by the release-candidate
-step. Not yet run: the live check of the reverse export against a real
-Garmin account, and the end-to-end self-update run. Both results are
-recorded below before publication.
+step). Not verified by unit tests: the updater's Android glue. The status
+receiver's mapping and its distribution-switch guard are unit-tested; what
+has no unit tests is the install session, the receiver's `onReceive`, the
+notification and the permission dialog — these are exercised on the emulator
+by the release-candidate step. Not yet run: the live check of the reverse
+export against a real Garmin account, and the end-to-end self-update run.
+Both results are recorded below before publication.
 
 RELEASE-GATE: LIVE-CHECK — Owner's phone (Android 17, Garmin signed in, Health Connect installed), all five metrics turned on: this line is replaced with the observed outcome before publication — whether records of each metric the watch provides appear under this app in Health Connect, whether Diagnostics shows their status, whether a second pass adds nothing, and whether the app stays crash-free.
 RELEASE-GATE: EMULATOR-E2E — Emulator (API 35), end-to-end self-update: this line is replaced with the observed outcome before publication — whether a release-signed build with a lower version offers the published release, installs it after the one-time permission and reports the new version, and whether the pre-permission path shows the notice and the permission screen.

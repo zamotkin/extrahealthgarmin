@@ -30,10 +30,17 @@ while the export is off) and, once on, one switch per `ReverseMetric`, each
 row with its hint — ok ("Up to date · time ago"), needs permission, denied
 ("turn it on again to allow"), unsupported on this device, or failed (see
 Diagnostics) — and **Backfill from Garmin**, the weigh-in picker's 1/7/30-day
-windows under their own title. Turning a metric on requests exactly its own
+windows under their own title. The master switch requests nothing while no
+metric is selected: `prepareReverseMasterToggle()` only turns the export on
+(the facade probes nothing while the export is off, so there is nothing to
+filter by), revealing the rows with every metric off; with a selection it asks
+only for the selected metrics' missing permissions. Turning a metric on
+requests exactly its own
 `WRITE_*` permission through the HC permission launcher — never another
 metric's — and a denied, revoked or unsupported metric is shown as off with
-its reason and never re-requested automatically. The state comes from
+its reason and never re-requested automatically; an unselected metric without
+its permission shows "needs permission" too, so a fresh user sees on every row
+what its tap will ask for. The state comes from
 `HealthSyncFacade.reverseOverview()` (`ReverseOverview.state` + `access`,
 the same two gates a pass applies), rendered through the pure mappers of
 `ui/common/ReverseSettingsUi.kt` (`reverseBlockUi` → `ReverseBlockUi` /
@@ -60,5 +67,6 @@ the journal sizes and the last weigh-in sync, the updater's two rows ("never"
 Factory; `AppUpdates?` for the About group; never throws to the UI.
 
 **Tests.** `SettingsViewModelTest`, `SettingsViewModelReverseTest` (the block's
-state, the per-metric permission requests, the backfill), and
+state, the master switch asking for nothing while nothing is selected, the
+per-metric permission requests, the backfill), and
 `ReverseSettingsUiTest` / `DateTimeFormatTest` for the pure mappers.

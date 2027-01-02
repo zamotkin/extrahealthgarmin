@@ -312,7 +312,8 @@ screen — the demo video (§4) shows the full flow.
 steps, pulse, sleep, weight and workouts with Health Connect; these five permissions let the app
 write the nightly recovery metrics a Garmin watch records into Health Connect, so the apps that
 read Health Connect can show them. The export is **off until the user turns a metric on**, and
-each permission is requested **at that moment and only for the metric being turned on**. Every
+each permission is requested **at that moment and only for the metric being turned on** — the
+export's master switch, which merely reveals the metric switches, requests none. Every
 record is attributed to the user's Garmin watch and written on the device; nothing is transmitted
 anywhere for these permissions — the data arrives from the user's own Garmin account, which the
 user signed into inside the app. The console shows one justification box per write permission;
@@ -508,7 +509,7 @@ Storyboard (each beat 6–12 s):
 | 5 | Upload outcome | Home status line turns OK; last-weigh-in hero shows the value | "Weigh-ins become standard weight-scale entries in Garmin Connect." |
 | 6 | Proof in Garmin Connect | Garmin Connect (web or app) → weight/glance or blood-pressure view | Show the just-uploaded entries visible in the account. |
 | 7 | Omron "Read now" | Measurements tab → source card → "Read now" → reading lands in the list | Quick clip; an automatic read also runs on every app open when the monitor is awake (automatic upload on) — no tap needed; if no monitor at hand, show the add-source scan flow instead and say hardware is optional. |
-| 8 | Recovery metrics (optional export) | Settings → Health Connect → turn one metric on → the Android permission screen shows exactly that one write permission → Health Connect's data view lists the record under Extra Health Garmin | "Off until you turn a metric on — and then only that metric's write permission is asked for." Needs a test Garmin account whose watch records the metric; if none, show the switch staying off and say the feature is opt-in. |
+| 8 | Recovery metrics (optional export) | Settings → Health Connect → turn the block's master switch on (no permission screen — the five metric switches appear, all off) → turn one metric on → the Android permission screen shows exactly that one write permission → Health Connect's data view lists the record under Extra Health Garmin | "Off until you turn a metric on — the master switch asks for nothing, and then only that metric's write permission is asked for." Needs a test Garmin account whose watch records the metric; if none, show the switch staying off and say the feature is opt-in. |
 | 9 | Disclaimer | Settings → About → the not-a-medical-device row visible | End on it: "A data-synchronization tool — not a medical device." |
 
 Recording tips:

@@ -70,8 +70,8 @@ package installs to be user-initiated.
   (`UpdateEnvironment`), otherwise it is announced and waits. The tap path
   (`userTappedUpdate`) asks for the install permission once — a one-sentence
   dialog opens Android's "allow from this source" screen, and the launcher's
-  return continues straight into the install — and "Check now" ignores the
-  throttle but never installs without a tap. A committed session owns the
+  return continues straight into the install — and "Check for updates" ignores
+  the throttle but never installs without a tap. A committed session owns the
   state until the system reports on it; a status arriving during `commit()`
   is parked and drained after it; a status of a given-up session is ignored;
   a pending release not newer than the running version is dropped at start

@@ -80,9 +80,12 @@ Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
   state); `ui/screens/settings` —
   exactly four groups: Connections (source rows inline + "Add source"), Garmin Connect,
   Health Connect (permission launchers, backfill picker, the reverse-export block
-  "From Garmin to Health Connect" — a master switch (the only row while the export is off), one
+  "From Garmin to Health Connect" — a master switch (the only row while the export is off; turning
+  it on reveals the metric rows and asks for nothing while no metric is selected), one
   switch per metric with its hint (`ui/common/ReverseSettingsUi`: `reverseBlockUi` →
-  `ReverseBlockUi`/`ReverseMetricRowUi`, ok / needs permission / denied / unsupported / failed),
+  `ReverseBlockUi`/`ReverseMetricRowUi`, ok / needs permission / denied / unsupported / failed;
+  an unselected metric without its permission shows "needs permission" too, so a fresh user sees
+  on every row what its tap will ask for),
   **Backfill from Garmin** reusing the weigh-in picker's 1/7/30-day
   windows under its own title; turning a metric on requests exactly its own write permission —
   and bp/hydration notes as collapsible
@@ -151,16 +154,17 @@ Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
   is cached so BMI survives). `SyncEngine` runs one pass: fetch → cache height → aggregate → dedup
   (against `SyncState.processedRecordIds`) → upload, mapping onto `SyncResult`
   (Idle/Uploaded/PartialUploaded/Retryable/LoginRequired). `SyncWorker` is the WorkManager ~3-hourly
-  periodic pass over the same engine plus the BP/hydration phases, the BLE autosync phase and —
-  since 3.5.0 — two more best-effort phases, each in its own try/catch so neither can fail the
-  worker: the reverse-export pass (`syncReverseExport`, logged as `ReverseSyncResult.summary()`
-  — status names and counts only) and the automatic app-update check (`checkForUpdate`, a no-op
-  in an off build; it goes to `UpdateWiring.controller` directly, not through `AppUpdates` — the
-  automatic check is the background pass's trigger, never the interface's). The BLE phase runs
-  before the reverse export on purpose: a monitor self-advertises for a short window right after a
-  measurement and must not wait behind a first backfill.
+  periodic pass over the same engine plus the BP/hydration phases, the BLE autosync phase
   (`BleBpBackgroundSync`, network-constrained, exponential backoff; only Retryable asks
-  WorkManager to retry), and runs one extra one-time pass per app open (`enqueueAppOpenSync`).
+  WorkManager to retry) and — since 3.5.0 — two more best-effort phases, each in its own try/catch
+  so neither can fail the worker: the reverse-export pass (`syncReverseExport`, logged as
+  `ReverseSyncResult.summary()` — status names and counts only) and the automatic app-update check
+  (`checkForUpdate`, a no-op in an off build; it goes to `UpdateWiring.controller` directly, not
+  through `AppUpdates` — the automatic check is the background pass's trigger, never the
+  interface's); the same worker also runs one extra one-time pass per app open
+  (`enqueueAppOpenSync`). The BLE phase runs before the reverse export on purpose: a monitor
+  self-advertises for a short window right after a measurement and must not wait behind a first
+  backfill.
   `BleBpSyncScheduler`/`BleBpSyncWorker` (epic tefal2garmin-w48) are the presence-triggered
   counterpart of that BLE phase: the scheduler enqueues one expedited one-time pass under the
   unique name `bp-presence-read` with KEEP and no constraints (never below API 31, where expedited
@@ -322,7 +326,11 @@ State is deliberately one JSON file in `filesDir` (`hc-sync-state.json`, see `Sy
 changes token, last-sync instant, processed-record-id dedup set, cached height. Atomic writes
 (temp file + rename). The reverse export keeps `reverse-sync-state.json` the same way
 (`HealthSyncWiring.REVERSE_SYNC_STATE_FILE_NAME`: master switch, selected metrics, per-metric
-anchors/journal/stats, last pass — dates and counts, no values); the updater keeps its small
+anchors/journal/stats, last pass — dates and counts, no values); `blood-pressure-sync.json` and
+`hydration-sync.json` carry waiting readings and hydration entries, so together with the
+blood-pressure database and its upload journal they are excluded from cloud backup and device
+transfer (`res/xml/backup_rules.xml`, `res/xml/data_extraction_rules.xml`; `BackupRulesTest` pins
+every section); the updater keeps its small
 bookkeeping in the `app-update` SharedPreferences file and downloads in `cacheDir/app-update`. No
 DataStore — the only Room in the app is the Omron blood-pressure database in `omron/data/`.
 
@@ -361,8 +369,11 @@ DataStore — the only Room in the app is the Omron blood-pressure database in `
    `BleBpSyncScheduler`/`BleBpSyncWorker`); the
    monitor self-advertises right after a measurement, `Timeout`/`Disconnected` are silent, and a
    background `KeyRejected` is terminal (sticky device state until power-cycle).
-5. Reverse export (ADR-12): off until the user turns a metric on (Settings → Health Connect; the
-   request carries exactly that metric's `WRITE_*` permission). The pass runs from "Sync now", the
+5. Reverse export (ADR-12): off until the user turns a metric on (Settings → Health Connect). The
+   master switch only reveals the metric rows and asks for nothing while no metric is selected —
+   with a selection it asks for the selected metrics' missing permissions only; turning a metric
+   on hands exactly that metric's `WRITE_*` permission to the screen. The pass runs from
+   "Sync now", the
    resume-throttled foreground pass, the periodic `SyncWorker` and the app-open pass — in the
    worker after the BLE phase — and only a metric that passes both gates is requested. Garmin is
    read through the stored session via `HealthSyncWiring.reverseSync` → `GarminWellnessRemote` →
@@ -370,7 +381,7 @@ DataStore — the only Room in the app is the Omron blood-pressure database in `
    its rotated tokens), Health Connect is written through the shared `reverseRecordSink`. Home's
    line and the Settings block read `reverseOverview()`; Diagnostics reads the stats.
 6. Self-update (ADR-13): `SyncWorker.checkForUpdate` runs the throttled automatic check (both the
-   periodic and the app-open pass); the UI's "Check now"/tap/permission return go through
+   periodic and the app-open pass); the UI's "Check for updates"/tap/permission return go through
    `AppUpdates` into the same controller. A found update installs by itself only with the install
    permission and only from the background; otherwise it is announced and waits for the user's
    tap, which asks for the permission once and continues into the install. Every outcome is
@@ -396,7 +407,7 @@ DataStore — the only Room in the app is the Omron blood-pressure database in `
   never logged — its class name is. The updater logs version tags, HTTP codes and byte counts
   only. `NoSensitiveDataInLogsTest` scans the sources and fails the build on a violation.
 - No DI framework — wiring stays manual and explicit.
-- The toolchain is Gradle 9.9.4 / JDK 25 or newer (`JAVA_HOME` locally; CI builds on Temurin 26) with a single AGP version (9.5.3) declared only in the
+- The toolchain is Gradle 9.9.4 on the JDK at `JAVA_HOME` (nothing in the build files fixes a minimum; the project is built and tested on JDK 25 locally and on Temurin 26 in CI) with a single AGP version (9.5.3) declared only in the
   root `build.gradle` `plugins {}` block — no `buildscript {}` classpath. AGP 9 compiles Kotlin via
   its built-in Kotlin support, so `org.jetbrains.kotlin.android` is not applied anywhere and
   Kotlin's `jvmTarget` defaults to `compileOptions.targetCompatibility` (Java 11, required by

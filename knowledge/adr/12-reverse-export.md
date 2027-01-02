@@ -26,9 +26,12 @@ HRV range body is `{"hrvSummaries":[{calendarDate, lastNightAvg, …}]}` (no
 `sleepStartTimestampGMT`/`sleepEndTimestampGMT` (epoch ms),
 `averageSpO2Value`, `averageRespirationValue`, and at the top level
 `skinTempDataExists`/`avgSkinTempDeviationC` — no data is `dailySleepDTO.id ==
-null`. VO2 max `/metrics-service/metrics/maxmet/daily/{start}/{end}` is a
-top-level array whose elements carry `generic` (running) and `cycling`
-objects with `vo2MaxPreciseValue`/`vo2MaxValue`. `{start}/{end}` ranges are
+null`. VO2 max `/metrics-service/metrics/maxmet/daily/{start}/{end}` is inferred
+to be a top-level array whose elements carry `generic` (running) and `cycling`
+objects with `vo2MaxPreciseValue`/`vo2MaxValue` — no cassette records that
+endpoint, so the parser accepts three roots (that array, an object holding a
+`metrics` array, a single element object), and the live check on the owner's
+phone settles which one Garmin serves. `{start}/{end}` ranges are
 inclusive; 28 days per request is a convention of three independent clients;
 `*Local` fields are local wall-clock encoded as UTC and never instants. On
 the Health Connect side, connect-client 1.1.0 carries all five record
@@ -46,7 +49,10 @@ winning, batches are transactional and at most 1000 records, and reads'
   baseline is invented). A metric is fetched and written only while the master
   switch is on, its own switch is on, its `WRITE_*` permission is granted and
   Health Connect supports the record on the device — the gates run in that
-  order and a gated-out metric costs no request. Turning a metric on requests
+  order and a gated-out metric costs no request. The master switch only
+  reveals the metric switches and asks for no permission while no metric is
+  selected (the facade probes nothing while the export is off, so there is
+  nothing to filter by); turning a metric on requests
   exactly its own write permission (`ReverseMetricTest` pins the set against
   the manifest and the connect-client strings, and that no forward permission
   set contains one).
@@ -71,8 +77,9 @@ winning, batches are transactional and at most 1000 records, and reads'
   through a 2-day overlap and never journaled; `backfill(window)` resets the
   selected metrics' anchors (≤ 365 days).
 - **Idempotent writes.** `ReverseRecordMapper` builds every record with a
-  `clientRecordId` derived from the metric and the source date alone
-  (`garmin-hrv-<yyyyMMdd>`, `garmin-vo2max-<running|cycling>-<yyyyMMdd>`, …),
+  `clientRecordId` derived from the metric and the source date alone (for
+  VO2 max the sport too — running or cycling:
+  `garmin-hrv-<yyyyMMdd>`, `garmin-vo2max-<running|cycling>-<yyyyMMdd>`, …),
   `clientRecordVersion` = the epoch day, the zone offset in force at the
   instant (date-only values stamped at 12:00 of the calendar date), and
   `Metadata.autoRecorded(Device.TYPE_WATCH, "Garmin", …)` — Health Connect's
