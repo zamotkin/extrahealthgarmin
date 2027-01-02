@@ -59,6 +59,15 @@ val ReverseBlockUi.anyCanSync: Boolean
     }
 
 /**
+ * Whether the block's backfill button is enabled: at least one selected
+ * metric can sync ([anyCanSync]) and no pass runs. The export's backfill
+ * reads nothing from Health Connect's weigh-ins, so it waits for no
+ * weigh-in read permission (bug tefal2garmin-9i9l). Pure — the
+ * composable's gate, unit-testable like the mapping above.
+ */
+fun ReverseBlockUi.backfillEnabled(): Boolean = anyCanSync && !syncing
+
+/**
  * One metric's line in About -> Diagnostics: the label, a status made of
  * the records written and the last success time and the last error (an
  * engine code, shown verbatim like the updater's error row), and the

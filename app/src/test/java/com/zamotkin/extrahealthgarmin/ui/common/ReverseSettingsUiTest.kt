@@ -175,6 +175,40 @@ class ReverseSettingsUiTest {
         assertEquals(0L, ui.recordsWritten)
     }
 
+    /**
+     * Pins [ReverseBlockUi.backfillEnabled] (bug tefal2garmin-9i9l): the
+     * export's own backfill does not read weigh-ins, so the button must not
+     * wait for the weigh-in read permissions — a metric that can sync and
+     * no pass running is enough.
+     */
+    @Test
+    fun `backfill_button_works_without_the_weigh_in_read_permissions`() {
+        // A selected, permitted, supported metric: the block's own truth of
+        // "there is something to backfill".
+        val canSync = block(
+            overview(
+                stateOf(ReverseMetric.HRV),
+                mapOf(ReverseMetric.HRV to granted()),
+            )
+        )
+        // Nothing selected that can sync: nothing to backfill.
+        val nothingToSync = block(
+            overview(
+                ReverseSyncState(enabled = true),
+                mapOf(ReverseMetric.SPO2 to ReverseMetricAccess(permissionGranted = false, recordAvailable = true)),
+            )
+        )
+        // A pass in flight: never enabled.
+        val syncing = reverseBlockUi(
+            overview(stateOf(ReverseMetric.HRV), mapOf(ReverseMetric.HRV to granted())),
+            emptySet(), syncing = true, timeAgo = timeAgo,
+        )
+
+        assertTrue("a metric that can sync and no pass running is enough", canSync.backfillEnabled())
+        assertFalse("nothing to backfill", nothingToSync.backfillEnabled())
+        assertFalse("a pass in flight keeps the button off", syncing.backfillEnabled())
+    }
+
     /** Catches the records line counting one metric, or the newest pass only. */
     @Test
     fun `records_written_are_summed`() {

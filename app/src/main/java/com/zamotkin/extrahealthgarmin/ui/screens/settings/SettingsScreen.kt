@@ -46,7 +46,7 @@ import com.zamotkin.extrahealthgarmin.health.ReverseMetric
 import com.zamotkin.extrahealthgarmin.ui.MainViewModel
 import com.zamotkin.extrahealthgarmin.ui.common.ReverseBlockUi
 import com.zamotkin.extrahealthgarmin.ui.common.ReverseMetricRowUi
-import com.zamotkin.extrahealthgarmin.ui.common.anyCanSync
+import com.zamotkin.extrahealthgarmin.ui.common.backfillEnabled
 import com.zamotkin.extrahealthgarmin.ui.common.formatDateTime
 import com.zamotkin.extrahealthgarmin.ui.common.formatDateTimeSec
 import com.zamotkin.extrahealthgarmin.ui.common.garminStatusLineUi
@@ -457,7 +457,6 @@ private fun HealthConnectGroup(
         if (hc.available) {
             ReverseExportBlock(
                 ui = reverse,
-                foregroundGranted = hc.granted,
                 onMaster = onReverseMaster,
                 onMetric = onReverseMetric,
                 onBackfill = onReverseBackfill,
@@ -472,15 +471,15 @@ private fun HealthConnectGroup(
  * [SyncToggleRow] with a one-sentence summary under it; while the export
  * is on, one switch row per metric with its one-line reason (the switch
  * disabled when the record type is unsupported here), the tonal backfill
- * button - enabled while a selected metric can sync, the foreground reads
- * are granted (the shared pass needs them) and no pass runs - and the
- * last-export lines. Every tap asks the view model first; it either
- * applied the change or returned the permissions to request.
+ * button - enabled while a selected metric can sync and no pass runs (bug
+ * tefal2garmin-9i9l: the export's backfill needs no weigh-in read
+ * permissions) - and the last-export lines. Every tap asks the view model
+ * first; it either applied the change or returned the permissions to
+ * request.
  */
 @Composable
 private fun ReverseExportBlock(
     ui: ReverseBlockUi,
-    foregroundGranted: Boolean,
     onMaster: () -> Unit,
     onMetric: (ReverseMetric) -> Unit,
     onBackfill: () -> Unit,
@@ -506,7 +505,7 @@ private fun ReverseExportBlock(
     EhgButton(
         text = stringResource(R.string.reverse_backfill),
         onClick = onBackfill,
-        enabled = ui.anyCanSync && foregroundGranted && !ui.syncing,
+        enabled = ui.backfillEnabled(),
         tonal = true,
         modifier = Modifier.fillMaxWidth(),
     )

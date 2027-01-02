@@ -15,7 +15,7 @@ dropped whole — before its update check too. 3.5.1 lifts that: the export
 and the other phases now run without the weigh-in read permissions, the
 "Sync now" button is enabled while the export is on, and a background pass
 refused for the missing read keeps going instead of stopping. The unit
-suite grew to 1362 tests and stays green.
+suite grew to 1363 tests and stays green.
 
 ### What changed
 
