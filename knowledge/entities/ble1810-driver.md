@@ -25,11 +25,19 @@ monitor; HISTORY-only, NONE attribution (ADR-05). Package:
   read DEFERS its journal commit to `commitDelivered()`, run by
   `SourceReadUseCase` only after Room confirmed the rows (ADR-03).
 - `Ble1810FingerprintJournal` — per-source dedup for timestamp-less records:
-  `filesDir/ble1810-<address-with-dashes>-fingerprints.json`, count-wise
+  one JSON file per monitor, `filesDir/ble1810-fingerprints/ble1810-<address-with-dashes>-fingerprints.json`
+  (the fingerprints are measurement values, so that folder is excluded from
+  cloud backup and device transfer as a whole — `BackupRulesTest`; the rules
+  take no wildcards, hence one folder for every monitor; a journal an earlier
+  version wrote directly under `filesDir` is moved into it by `inFilesDir`,
+  and used in place when the move fails — never dropped, since a lost journal
+  re-imports clock-less readings), count-wise
   merge-on-save; `filterUnseen` passes only occurrences past the journaled
   count (two real identical readings in one burst are both delivered; a full
   re-push delivers nothing); timestamped records bypass it (Room index +
-  upload journal dedup those).
+  upload journal dedup those). A corrupted file is logged by exception class
+  only — on Android a `JSONException` message quotes the file's text
+  (`NoSensitiveDataInLogsTest`, Rule 4).
 
 **Tests.** `Ble1810SourceTest`, `Ble1810SessionTest`,
 `Ble1810MeasurementParserTest`, `Ble1810ScannerTest`,

@@ -47,7 +47,13 @@ package installs to be user-initiated.
   installs (Android 8–11, or before the permission — `STATUS_PENDING_USER_ACTION`
   carries the confirmation intent, which the receiver starts) and failures
   (every `STATUS_FAILURE*` keeps its constant name as the reason; the session
-  is abandoned and the file deleted). Every failure of the installer itself is
+  is abandoned and the file deleted; the release's tag is remembered as the
+  store's `failedTag` and `pending` is cleared, so the automatic check —
+  which would otherwise re-download and re-attempt the same APK every 12
+  hours on every device holding the install permission — skips that tag
+  silently until a newer release appears, while "Check for updates" and the
+  tap on a stale notice still offer it and a successful install clears the
+  memory; security review of 3.5.0). Every failure of the installer itself is
   `InstallRequest.Failed` with the exception's class name only.
 - **Integrity before anything is installed.** `GitHubReleaseFeed` distils the
   `latest` release into an `AppRelease` only when its tag parses as a strict
@@ -171,4 +177,6 @@ package installs to be user-initiated.
   session-installed sideload (restricted-settings rules) is observed on the
   emulator and the owner's phone, not assumed.
 - A downloaded APK is deleted after a failed install (the epic's default);
-  nothing is kept for diagnostics.
+  nothing is kept for diagnostics — only the release's tag is remembered, so
+  the automatic check does not download it again until a newer release appears
+  (the manual paths still offer it).

@@ -38,10 +38,19 @@ method next to the upload/POST calls.
 
 **`signOut` gate semantics.** `signOut()` clears ONLY the tokens (journals and
 sync state are not this repository's to touch) and drops any half-finished
-MFA state. `persistRotatedTokens` is suppressed while signed out: a pass that
-loaded its tokens before the sign-out must not write them back, or the
-session resurrects itself (the xlg.7 review race) — the reverse export's
-reads inherit the same gate.
+MFA state. `persistRotatedTokens` (internal since the 3.5.0 security review)
+is suppressed while signed out: a pass that loaded its tokens before the
+sign-out must not write them back, or the session resurrects itself (the
+xlg.7 review race) — the reverse export's reads inherit the same gate, and so
+do the blood-pressure and hydration gateways: `GarminBloodPressureRepository`
+and `GarminHydrationRepository` take a `persistTokens: (GarminTokens) -> Unit`
+parameter (default: their own token store, which keeps the fakes untouched),
+and `RealHealthSyncFacade` hands them the shared repository's gate through
+`rotatedTokenPersister(uploaderProvider())` — a null answer (a test fake)
+leaves the gateway its own store. Before that they saved rotated tokens
+through their own store, outside the gate, and a pass running during a
+sign-out restored the session (`HealthSyncFacadeTokenGateTest`). Every token
+save of a pass that runs on the stored session belongs behind this gate.
 
 **`uploadNewRecords`** is the weigh-in path (dedup + profile-BMI enrichment +
 FIT weight_scale upload). **Tests.** `GarminRepositoryTest`,

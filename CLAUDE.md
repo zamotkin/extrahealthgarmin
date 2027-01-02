@@ -327,10 +327,15 @@ changes token, last-sync instant, processed-record-id dedup set, cached height. 
 (temp file + rename). The reverse export keeps `reverse-sync-state.json` the same way
 (`HealthSyncWiring.REVERSE_SYNC_STATE_FILE_NAME`: master switch, selected metrics, per-metric
 anchors/journal/stats, last pass — dates and counts, no values); `blood-pressure-sync.json` and
-`hydration-sync.json` carry waiting readings and hydration entries, so together with the
-blood-pressure database and its upload journal they are excluded from cloud backup and device
+`hydration-sync.json` carry waiting readings and hydration entries, the standard-BLE fingerprint
+journals live in `filesDir/ble1810-fingerprints/` (`Ble1810FingerprintJournal`; a journal an
+earlier version wrote directly under `filesDir` is moved into that folder and, when the move
+fails, used in place — never dropped), `upload_journal.json` carries every uploaded weigh-in as
+time and weight and `hc-sync-state.json` the cached height, so together with the
+blood-pressure database and its upload journal they are all excluded from cloud backup and device
 transfer (`res/xml/backup_rules.xml`, `res/xml/data_extraction_rules.xml`; `BackupRulesTest` pins
-every section); the updater keeps its small
+every section — backup rules take no wildcards, which is why the fingerprint journals share one
+excluded folder); the updater keeps its small
 bookkeeping in the `app-update` SharedPreferences file and downloads in `cacheDir/app-update`. No
 DataStore — the only Room in the app is the Omron blood-pressure database in `omron/data/`.
 

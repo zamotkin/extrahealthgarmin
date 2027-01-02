@@ -61,8 +61,9 @@ of writing and stays green.
   explanation, continuing straight into the install on return. Once that
   permission exists, a found update is downloaded and installed without
   further input — from the background only, never while the app is in the
-  foreground; on Android 8–11 the system's confirmation always appears,
-  which is expected. Settings → About gains an "App updates" block
+  foreground; on Android 8–11 the system always asks you to confirm there —
+  if its dialog cannot be shown while the app is in the background, open the
+  app and tap the update line. Settings → About gains an "App updates" block
   (automatic-updates switch on by default, "Check for updates", a status line), and
   Diagnostics shows the last automatic check and the last error. A failed
   check, download or install never crashes the app and never fails a sync
@@ -86,6 +87,19 @@ of writing and stays green.
   `DocumentationConsistencyTest`, pins the facts that go stale — both
   directions, the GitHub endpoints, the five write permissions, the
   toolchain versions — so the documents cannot drift back
+- **Hardening of older code found by the release's security review**: every
+  file that holds a measurement value is excluded from Android's cloud
+  backup and device transfer — the weigh-in upload journal (the time and
+  the weight of every uploaded weigh-in), the weigh-in sync state (its
+  cached height) and the fingerprint journals of standard-Bluetooth monitors
+  (moved into a folder of their own, since backup rules take no wildcards)
+  now join the blood-pressure database and its state files, and the privacy
+  policy says so in both languages. The blood-pressure and hydration passes
+  now respect Sign out (a session could be restored by a pass that was
+  running during the sign-out). An update that the system refuses to install
+  is not downloaded again by itself until a newer release appears
+  ("Check for updates" still offers it). A corrupted state file is logged by
+  exception class only
 - **Toolchain**: Gradle wrapper 9.9.4, AGP 9.5.3, KSP 2.3.16, Compose plugin
   2.5.0, kotlinx-coroutines 1.11.0, mockito-core 5.25.0 (seven Dependabot
   updates merged); the three updates that need compileSdk 37 are not part of

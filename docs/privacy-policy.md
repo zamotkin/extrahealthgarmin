@@ -103,33 +103,43 @@ All data is stored **on your device only**:
 
 - `hc-sync-state.json` — the weigh-in bookkeeping: the record identifiers of the uploaded
   weigh-ins, the changes token, the time of the last sync and the most recent height value (kept
-  to compute BMI); the two upload journals (`upload_journal.json`, `bp_upload_journal.json`) keep
-  only the timestamps — and the user slot — of what was sent. Small JSON files in the app's
-  private storage.
+  to compute BMI); `upload_journal.json` — the time and the weight of every weigh-in already sent
+  to Garmin, so it is never sent twice; `bp_upload_journal.json` — only the timestamp and the
+  user slot of each blood-pressure reading already sent. Small JSON files in the app's
+  private storage; the first two are excluded from backup and device transfer (below).
 - `blood_pressure.db` — the blood-pressure readings from your monitors, a local database inside
   the app's private storage; `blood-pressure-sync.json` — the readings waiting for the heart
   rate Garmin requires before they can be uploaded; `hydration-sync.json` — the hydration entries
   awaiting upload and the ones already added (so a later deletion or edit can be taken back).
   The two state files carry readings and are excluded from backup and device transfer (below).
+- `ble1810-fingerprints/` — one small file per standard-Bluetooth blood-pressure monitor: the
+  dedup fingerprints of the readings it delivered without a timestamp (systolic, diastolic,
+  mean arterial pressure, pulse, measurement status and user slot — no time), so a re-read of
+  the monitor never imports the same reading twice. The folder is excluded from backup and
+  device transfer (below).
 - `reverse-sync-state.json` — recovery-metrics export bookkeeping (per metric: which dates were
   handled, when the last pass succeeded, how many records were written); a local JSON file; no
   values.
 - `bp-sources.json` — connected-source settings (device name/address, user slot, sync mode,
   automatic-upload flag); a local JSON file; no readings.
 - The updater's bookkeeping (GitHub Releases build: when it last checked, which release is
-  waiting, the automatic-updates switch) — a small local preferences file; a downloaded update
+  waiting, the automatic-updates switch, and the release the system refused to install) — a small
+  local preferences file; a downloaded update
   APK lives in the app's private cache until it is installed or deleted after a failed attempt.
 - Garmin OAuth tokens and the Bluetooth pairing key — encrypted at rest with AES keys that live
   in the Android Keystore and never leave the device in usable form.
 
-The blood-pressure database, its upload journal and the two state files that carry readings
-(`blood-pressure-sync.json`, `hydration-sync.json`) are additionally **excluded from Android's
-cloud backup and device-to-device transfer** (`res/xml/backup_rules.xml`,
-`res/xml/data_extraction_rules.xml`) — losing the two state files in a restore costs only a fresh
-changes token. The other local files contain no credentials and no readings — record identifiers,
-sync timestamps, the most recent height value (used to compute BMI) and the export's dates and
-counts — and may be included in Android's standard device backup as ciphertext or non-sensitive
-bookkeeping.
+The blood-pressure database, its upload journal, the two state files that carry readings
+(`blood-pressure-sync.json`, `hydration-sync.json`), the weigh-in upload journal
+(`upload_journal.json`), the weigh-in sync state (`hc-sync-state.json`, excluded for the height
+value it caches) and the standard-Bluetooth fingerprint journals (`ble1810-fingerprints/`) are
+additionally **excluded from Android's cloud backup and device-to-device transfer**
+(`res/xml/backup_rules.xml`, `res/xml/data_extraction_rules.xml`) — losing the two state files in
+a restore costs only a fresh changes token, and losing the weigh-in journal or the weigh-in sync
+state costs a fresh first-run read of the last 30 days, deduplicated against what Garmin Connect
+already holds. The other local files — connected-source settings (a device name and address, no
+readings) and the export's dates and counts — contain no credentials and no readings and may be
+included in Android's standard device backup as ciphertext or non-sensitive bookkeeping.
 
 The blood-pressure category shown next to each reading in the app (AHA/ACC 2017 thresholds) is
 computed on your device from that reading, for display only — it is neither stored nor
@@ -334,34 +344,45 @@ Bluetooth. Поиск по Bluetooth никогда не используетс�
 
 - `hc-sync-state.json` — бухгалтерия взвешиваний: идентификаторы загруженных взвешиваний, токен
   изменений, время последней синхронизации и последнее значение роста (оно нужно для расчёта
-  ИМТ); два журнала загрузок (`upload_journal.json`, `bp_upload_journal.json`) хранят только
-  время — и слот пользователя — того, что уже отправлено. Небольшие JSON-файлы в приватном
-  хранилище приложения.
+  ИМТ); `upload_journal.json` — время и вес каждого взвешивания, уже отправленного в Garmin,
+  чтобы оно не отправилось дважды; `bp_upload_journal.json` — только время и слот пользователя
+  каждого показания давления, уже отправленного. Небольшие JSON-файлы в приватном хранилище
+  приложения; первые два исключены из резервного копирования и переноса (см. ниже).
 - `blood_pressure.db` — показания давления с ваших тонометров, локальная база данных в приватном
   хранилище приложения; `blood-pressure-sync.json` — показания, которые ждут пульса, без которого
   Garmin их не принимает; `hydration-sync.json` — записи о жидкости, ожидающие загрузки, и уже
   добавленные (чтобы позднейшее удаление или правку можно было откатить). Эти два файла
   состояния содержат показания и исключены из резервного копирования и переноса (см. ниже).
+- `ble1810-fingerprints/` — по одному небольшому файлу на каждый тонометр со стандартным
+  Bluetooth-сервисом: отпечатки показаний, которые прибор отдал без отметки времени
+  (систолическое и диастолическое давление, среднее артериальное давление, пульс, статус
+  измерения и слот пользователя — без времени), чтобы повторное чтение тонометра никогда не
+  импортировало одно и то же показание дважды. Папка исключена из резервного копирования и
+  переноса (см. ниже).
 - Бухгалтерия экспорта метрик восстановления (`reverse-sync-state.json`, по каждой метрике: какие
   даты обработаны, когда последний проход прошёл успешно, сколько записей сделано) — локальный
   JSON-файл; без значений.
 - Настройки подключённых источников (`bp-sources.json`: имя/адрес прибора, слот пользователя,
   режим синхронизации, признак автоматической загрузки) — локальный JSON-файл; без показаний.
 - Бухгалтерия обновления (сборка с GitHub Releases: когда была последняя проверка, какой релиз
-  ждёт, переключатель автоматических обновлений) — небольшой локальный файл настроек; скачанный
-  APK обновления лежит в приватном кэше приложения, пока не установится или не будет удалён после
-  неудачной попытки.
+  ждёт, переключатель автоматических обновлений и релиз, который система отказалась
+  устанавливать) — небольшой локальный файл настроек; скачанный APK обновления лежит в приватном
+  кэше приложения, пока не установится или не будет удалён после неудачной попытки.
 - OAuth-токены Garmin и ключ сопряжения Bluetooth — зашифрованы AES-ключами, которые живут в
   Android Keystore и никогда не покидают устройство в пригодном для использования виде.
 
-База данных давления, её журнал загрузок и два файла состояния с показаниями
-(`blood-pressure-sync.json`, `hydration-sync.json`) дополнительно **исключены из облачного
-резервного копирования Android и переноса между устройствами** (`res/xml/backup_rules.xml`,
-`res/xml/data_extraction_rules.xml`) — потеря двух файлов состояния при восстановлении стоит лишь
-нового токена изменений. Остальные локальные файлы не содержат ни учётных данных, ни показаний —
-только идентификаторы записей, метки синхронизации, последнее значение роста (для расчёта ИМТ) и
-даты с количеством записей экспорта — и могут попадать в стандартный бэкап Android как шифротекст
-или незначащая бухгалтерия.
+База данных давления, её журнал загрузок, два файла состояния с показаниями
+(`blood-pressure-sync.json`, `hydration-sync.json`), журнал загрузок взвешиваний
+(`upload_journal.json`), состояние синхронизации взвешиваний (`hc-sync-state.json` — исключено
+из-за кэшируемого значения роста) и отпечатки показаний стандартных BLE-тонометров
+(`ble1810-fingerprints/`) дополнительно **исключены из облачного резервного копирования Android и
+переноса между устройствами** (`res/xml/backup_rules.xml`, `res/xml/data_extraction_rules.xml`) —
+потеря двух файлов состояния при восстановлении стоит лишь нового токена изменений, а потеря
+журнала или состояния взвешиваний — нового первого чтения за последние 30 дней со сверкой с тем,
+что уже есть в Garmin Connect. Остальные локальные файлы — настройки подключённых источников
+(имя и адрес прибора, без показаний) и даты с количеством записей экспорта — не содержат ни
+учётных данных, ни показаний и могут попадать в стандартный бэкап Android как шифротекст или
+незначащая бухгалтерия.
 
 Категория давления, показываемая в приложении у каждого измерения (пороги AHA/ACC 2017),
 вычисляется на устройстве из самого измерения и только для отображения — она не сохраняется и
