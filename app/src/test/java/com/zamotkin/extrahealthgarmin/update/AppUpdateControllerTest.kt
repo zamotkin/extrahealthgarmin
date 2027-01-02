@@ -34,6 +34,9 @@ class AppUpdateControllerTest {
     private companion object {
         const val RATE_LIMIT_RESET_SECONDS = "1800003600"
         val RATE_LIMIT_RETRY_AT_MS: Long = 1_800_003_600_000L
+        /** A reset two days after [UpdateTestSupport.NOW_MS]: past the next interval, so the hold-back is visible. */
+        const val RATE_LIMIT_RESET_IN_TWO_DAYS_SECONDS = "1800172800"
+        val RATE_LIMIT_RETRY_IN_TWO_DAYS_AT_MS: Long = 1_800_172_800_000L
     }
 
     private lateinit var dir: File
@@ -1075,6 +1078,160 @@ class AppUpdateControllerTest {
 
         assertEquals("null clears: the release installs by itself again", 1, installer.installed.size)
         assertEquals(UpdateState.Installing, controller.state.value)
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Test audit of 3.5.0: a committed session owns the pending slot, a   //
+    //  request the installer refuses at once is remembered too, and the    //
+    //  rate limit holds the automatic check until its reset time           //
+    // ------------------------------------------------------------------ //
+
+    /**
+     * Catches an automatic check during a committed session overwriting the
+     * pending release with a newer one the feed carries meanwhile: the
+     * session's release is what a terminal failure is remembered by and
+     * what the notice shows once the user declines, and its APK must stay
+     * for Android 8-11, which may still install it. The check keeps its
+     * bookkeeping only.
+     */
+    @Test
+    fun `an_automatic_check_during_a_committed_session_leaves_the_pending_release_alone`() = runTest {
+        environment.canInstall = true
+        environment.foreground = false
+        http.replies += feedReply("v3.5.0")
+        val controller = controller(io())
+        controller.checkAutomatically()
+        assertEquals(UpdateState.Installing, controller.state.value)
+        controller.onInstallResult(InstallOutcome.AwaitingUserConfirmation, sessionId = 1)
+        assertEquals(listOf("v3.5.0.apk"), filesOnDisk())
+
+        // Twelve hours later the feed has moved on; the user has not answered the system yet.
+        now += UpdateThrottle.INTERVAL_MS
+        http.replies += feedReply("v3.6.0")
+        controller.checkAutomatically()
+
+        assertEquals("the session's release stays pending", "v3.5.0", store.pending?.tag)
+        assertEquals("its apk stays: Android 8-11 may still install it", listOf("v3.5.0.apk"), filesOnDisk())
+        assertEquals("no second session", 1, installer.installed.size)
+        assertEquals("the live session is not given up", 0, installer.abandons)
+        assertEquals(UpdateState.Installing, controller.state.value)
+        assertTrue("nothing is announced over a committed session", announced.isEmpty())
+        assertNull("the memory of a refused install is not touched either", store.failedTag)
+        assertEquals("the check keeps its bookkeeping", now, store.lastCheckEpochMs)
+        assertEquals("and asks no feed: a committed session can do nothing with an answer", 1, http.gets)
+    }
+
+    /**
+     * Catches a terminal install failure remembered by whatever release is
+     * pending when the system reports, instead of by the release the
+     * session was installing: with the two different, the automatic path
+     * would skip the newer release and keep offering the refused one.
+     */
+    @Test
+    fun `a_failed_install_remembers_the_release_it_tried_to_install`() = runTest {
+        store.pending = UpdateTestSupport.release("v3.5.0")
+        environment.canInstall = true
+        val controller = controller(io())
+        controller.userTappedUpdate()
+        controller.onInstallResult(InstallOutcome.AwaitingUserConfirmation, sessionId = 1)
+        assertEquals(UpdateState.Installing, controller.state.value)
+        // Meanwhile the pending slot names another release - as an older
+        // build's automatic check, or another process, would leave it.
+        store.pending = UpdateTestSupport.release("v3.6.0")
+
+        controller.onInstallResult(InstallOutcome.Failed("STATUS_FAILURE_CONFLICT"), sessionId = 1)
+
+        assertEquals("remembered by the release the session installed", "v3.5.0", store.failedTag)
+        assertEquals("v3.5.0", controller.failedTag)
+        assertEquals("STATUS_FAILURE_CONFLICT", store.lastError)
+        assertNull(store.pending)
+        assertEquals(UpdateState.Failed("STATUS_FAILURE_CONFLICT"), controller.state.value)
+
+        // So the automatic path installs the newer release instead of skipping it.
+        environment.foreground = false
+        http.replies += feedReply("v3.6.0")
+        controller.checkAutomatically()
+
+        assertEquals(UpdateState.Installing, controller.state.value)
+        assertEquals(listOf(File(dir, "v3.5.0.apk"), File(dir, "v3.6.0.apk")), installer.installed)
+        assertNull("the newer release clears the memory", store.failedTag)
+    }
+
+    /**
+     * Catches a request the installer refuses at once (no session could be
+     * created: a managed device, storage full) being forgotten: the file is
+     * deleted, but the release stays pending - and every twelve-hour pass
+     * downloads and fails again. The refusal is remembered like a terminal
+     * status; the manual paths still offer the release.
+     */
+    @Test
+    fun `a_refused_install_request_is_not_retried_by_the_automatic_path`() = runTest {
+        environment.canInstall = true
+        environment.foreground = false
+        installer.reply = InstallRequest.Failed("IllegalStateException")
+        http.replies += feedReply("v3.5.0")
+        val controller = controller(io())
+
+        controller.checkAutomatically()
+        assertEquals(UpdateState.Failed("IllegalStateException"), controller.state.value)
+        assertEquals(emptyList<String>(), filesOnDisk())
+
+        // The feed still answers the same tag, check after check.
+        now += UpdateThrottle.INTERVAL_MS
+        http.replies += feedReply("v3.5.0")
+        controller.checkAutomatically()
+        now += UpdateThrottle.INTERVAL_MS
+        http.replies += feedReply("v3.5.0")
+        controller.checkAutomatically()
+
+        assertEquals("the installer was called exactly once", 1, installer.installed.size)
+        assertEquals("the APK was downloaded exactly once", 1, http.downloads.size)
+        assertTrue("no notification was posted", announced.isEmpty())
+        assertEquals("nothing shows: the skip is silent", UpdateState.Idle, controller.state.value)
+        assertEquals("the refusal is remembered by tag", "v3.5.0", store.failedTag)
+        assertNull("the refused release is not kept pending", store.pending)
+        assertEquals("its reason stays in Diagnostics", "IllegalStateException", store.lastError)
+        assertEquals(emptyList<String>(), filesOnDisk())
+
+        http.replies += feedReply("v3.5.0")
+        controller.checkNow()
+        assertAvailable("v3.5.0", controller.state.value)
+        assertEquals("the memory stays while the user has not retried", "v3.5.0", store.failedTag)
+    }
+
+    /**
+     * Catches the rate-limit retry time being written but not honoured: a
+     * 403 with a reset two days ahead holds the automatic check - even once
+     * the twelve-hour interval has passed - until that time, then the check
+     * runs and installs as usual.
+     */
+    @Test
+    fun `the_rate_limit_holds_the_automatic_check_until_the_reset_time`() = runTest {
+        environment.canInstall = true
+        environment.foreground = false
+        http.replies += BufferedReply(403, mapOf("x-ratelimit-reset" to RATE_LIMIT_RESET_IN_TWO_DAYS_SECONDS), "{}")
+        val controller = controller(io())
+
+        controller.checkAutomatically()
+        assertEquals(UpdateState.Idle, controller.state.value)
+        assertEquals(RATE_LIMIT_RETRY_IN_TWO_DAYS_AT_MS, store.notBeforeEpochMs)
+
+        // One interval later the feed would answer a release, but the reset time has not come.
+        now += UpdateThrottle.INTERVAL_MS
+        http.replies += feedReply("v3.5.0")
+        controller.checkAutomatically()
+        assertEquals("no request before the reset time", 1, http.gets)
+        assertEquals(UpdateState.Idle, controller.state.value)
+        assertTrue(installer.installed.isEmpty())
+        assertEquals("a held check is not a check", UpdateTestSupport.NOW_MS, store.lastCheckEpochMs)
+
+        // At the reset time the check runs, and installs.
+        now = RATE_LIMIT_RETRY_IN_TWO_DAYS_AT_MS
+        controller.checkAutomatically()
+        assertEquals(2, http.gets)
+        assertEquals(UpdateState.Installing, controller.state.value)
+        assertEquals(listOf(File(dir, "v3.5.0.apk")), installer.installed)
+        assertEquals(now, store.lastCheckEpochMs)
     }
 
     // ------------------------------------------------------------------ //

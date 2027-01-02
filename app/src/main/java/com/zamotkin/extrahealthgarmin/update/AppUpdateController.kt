@@ -33,12 +33,18 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * ([AppUpdateStore.failedTag]): the automatic check neither announces nor
  * downloads that release again until a newer one appears - "Check for
  * updates" and the tap on a stale notice still offer it, so a user may
- * retry on purpose, and a successful install clears the memory.
+ * retry on purpose, and a successful install clears the memory. A request
+ * the installer refuses at once (no session could be created) is remembered
+ * the same way, and the memory names the release the session was installing
+ * - never whatever release is pending when the system reports.
  *
  * A committed session owns the state until the system reports on it: while
  * one is open nothing but `Installing` is published and no second session
  * is started, and a status is matched to the session it belongs to before
- * it is applied.
+ * it is applied. It owns the pending release too: an automatic check during
+ * it keeps its bookkeeping only, so a terminal failure is remembered by the
+ * right tag and the notice after a declined confirmation shows the release
+ * the session was installing.
  *
  * Never throws to the caller; a [CancellationException] propagates (R7),
  * with the state put back to rest first. Logs carry version tags, HTTP
@@ -93,6 +99,18 @@ class AppUpdateController(
     @Volatile
     private var sessionCommitted = false
 
+    /**
+     * The tag of the release the live session is installing, set when its
+     * download is handed to the installer and cleared with the session: a
+     * terminal failure is remembered by it, not by whatever is pending
+     * when the system reports. Null once this process gave up its session
+     * or committed none - a status of a session another process committed
+     * then falls back to the pending release, which is that session's own.
+     * Volatile for the same reason as [sessionCommitted].
+     */
+    @Volatile
+    private var installingTag: String? = null
+
     /** True while `installer.install` runs on the IO dispatcher; the system may already be reporting then. */
     @Volatile
     private var committing = false
@@ -104,11 +122,23 @@ class AppUpdateController(
     //  Triggers                                                           //
     // ------------------------------------------------------------------ //
 
-    /** App open and background pass: throttled, and silent unless it installs by itself. */
+    /**
+     * App open and background pass: throttled, and silent unless it installs
+     * by itself. While a session is committed it only stamps the check time:
+     * the feed is not asked and the pending release is not touched.
+     */
     suspend fun checkAutomatically() = underLock {
         if (!store.autoUpdates) return@underLock
         val now = clock()
         if (!UpdateThrottle.isDue(store.lastCheckEpochMs, now, store.notBeforeEpochMs)) return@underLock
+        // A committed session owns the pending slot: its release is what a
+        // terminal failure is remembered by, and what the notice shows once
+        // the user declines. A newer release the feed carries meanwhile
+        // waits for the next check after the session settles.
+        if (sessionCommitted) {
+            store.lastCheckEpochMs = now
+            return@underLock
+        }
 
         publish(UpdateState.Checking)
         val result = checker.check()
@@ -291,7 +321,12 @@ class AppUpdateController(
         val target = targetFileFor(release)
         val download = withContext(ioDispatcher) { downloader.download(release, target) }
         when (download) {
-            is ApkDownloader.DownloadResult.Verified -> install(download)
+            // The tag goes on record before the hand-over: a status the
+            // system reports during the commit is remembered by it.
+            is ApkDownloader.DownloadResult.Verified -> {
+                installingTag = release.tag
+                install(download)
+            }
             is ApkDownloader.DownloadResult.Failed -> {
                 withContext(ioDispatcher) { target.delete() }
                 Log.w(TAG, "APK download failed: ${download.reason}")
@@ -330,9 +365,18 @@ class AppUpdateController(
             }
             is InstallRequest.Failed -> {
                 committing = false
+                val refused = installingTag // read first: the drain below may settle an earlier session
                 drainParkedStatuses() // a late report of an earlier session goes first
                 withContext(ioDispatcher) { download.file.delete() }
                 Log.w(TAG, "Install session failed: ${request.reason}")
+                // Refused for good, like a terminal status: remembered by the
+                // release this request was for, so no permitted device
+                // downloads the same APK every twelve hours; the manual
+                // paths still offer it.
+                store.failedTag = refused
+                store.pending = null
+                store.lastError = request.reason
+                installingTag = null
                 publish(UpdateState.Failed(request.reason))
             }
         }
@@ -372,6 +416,7 @@ class AppUpdateController(
                 store.lastError = null
                 store.failedTag = null
                 sessionCommitted = false
+                installingTag = null
                 installer.abandon()
                 publish(UpdateState.Idle)
             }
@@ -386,12 +431,15 @@ class AppUpdateController(
             is InstallOutcome.Failed -> {
                 Log.w(TAG, "Update install failed: ${outcome.reason}")
                 deleteDownloadsBlocking(keep = null)
-                // Remembered by tag: the automatic path skips this release from
-                // now on, the manual paths still offer it.
-                store.failedTag = store.pending?.tag
+                // Remembered by tag - the release the session was installing,
+                // the pending one only when this process committed none - so
+                // the automatic path skips it from now on while the manual
+                // paths still offer it.
+                store.failedTag = installingTag ?: store.pending?.tag
                 store.pending = null
                 store.lastError = outcome.reason
                 sessionCommitted = false
+                installingTag = null
                 installer.abandon()
                 publish(UpdateState.Failed(outcome.reason))
             }
