@@ -105,19 +105,59 @@ class ReverseSettingsUiTest {
     }
 
     /**
-     * Catches an unselected, unprobed metric being drawn as unsupported or
-     * hinted at: the facade probes selected metrics only, so a missing
-     * access entry is "not probed" - the switch stays enabled and quiet.
+     * Catches an unselected, permitted metric being hinted at: once the
+     * facade probed it and its permission is there, an unselected row is
+     * quiet - the switch stays enabled and says nothing until it is on.
      */
     @Test
-    fun `unselected_metric_has_no_hint`() {
-        val ui = block(overview(stateOf(ReverseMetric.HRV), mapOf(ReverseMetric.HRV to granted())))
+    fun `unselected_permitted_metric_has_no_hint`() {
+        val ui = block(overview(stateOf(ReverseMetric.HRV), mapOf(ReverseMetric.HRV to granted(), ReverseMetric.SPO2 to granted())))
 
         val row = row(ui, ReverseMetric.SPO2)
         assertFalse(row.selected)
-        assertTrue("an unprobed metric is offered until the facade says otherwise", row.supported)
+        assertTrue("a probed, available metric is offered", row.supported)
         assertNull(row.hintRes)
         assertNull(row.hintArg)
+    }
+
+    /**
+     * Catches a fresh user tapping a metric without knowing what the tap
+     * will do: the master switch reveals the rows with every metric off, and
+     * an unselected metric whose permission is missing says so - exactly
+     * what its own switch will ask for.
+     */
+    @Test
+    fun `unselected_metric_without_permission_shows_the_needs_permission_hint`() {
+        val access = mapOf(ReverseMetric.SPO2 to ReverseMetricAccess(permissionGranted = false, recordAvailable = true))
+        // The state right after the master tap on a fresh install: on, nothing selected.
+        val ui = block(overview(ReverseSyncState(enabled = true), access))
+
+        val row = row(ui, ReverseMetric.SPO2)
+        assertFalse(row.selected)
+        assertTrue(row.supported)
+        assertEquals(R.string.reverse_hint_needs_permission, row.hintRes)
+        assertNull(row.hintArg)
+        assertFalse("nothing selected can sync", ui.anyCanSync)
+    }
+
+    /**
+     * Catches a metric the user denied this session reading as a plain
+     * "needs permission" once it is unselected: the denied reason stays
+     * until a later tap is granted, and "not supported" still outranks both.
+     */
+    @Test
+    fun `denied_unselected_metric_still_shows_the_denied_hint`() {
+        val access = mapOf(ReverseMetric.SPO2 to ReverseMetricAccess(permissionGranted = false, recordAvailable = true))
+        val denied = block(overview(ReverseSyncState(enabled = true), access), denied = setOf(ReverseMetric.SPO2))
+
+        assertFalse(row(denied, ReverseMetric.SPO2).selected)
+        assertEquals(R.string.reverse_hint_denied, row(denied, ReverseMetric.SPO2).hintRes)
+
+        val unsupported = mapOf(ReverseMetric.SKIN_TEMPERATURE to ReverseMetricAccess(permissionGranted = false, recordAvailable = false))
+        assertEquals(
+            R.string.reverse_hint_unsupported,
+            row(block(overview(ReverseSyncState(enabled = true), unsupported), denied = setOf(ReverseMetric.SKIN_TEMPERATURE)), ReverseMetric.SKIN_TEMPERATURE).hintRes,
+        )
     }
 
     // ------------------------------------------------------------------ //

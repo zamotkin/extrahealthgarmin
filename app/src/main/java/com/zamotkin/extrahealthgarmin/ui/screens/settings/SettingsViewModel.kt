@@ -138,9 +138,10 @@ private class PendingReverseRequest(val metrics: Set<ReverseMetric>, val kind: R
  * [setReverseEnabled], [setReverseMetric] - plus the string resolvers the
  * block's and the diagnostics' composed text needs ([reverseTexts]); every
  * one has an inert default so the existing tests compile unchanged. Its
- * only state is what the permission screen was opened for: a request is
- * never wider than the metrics being switched on, and a metric whose
- * permission was not granted is never switched on.
+ * only state is what the permission screen was opened for: the master
+ * switch asks for nothing while no metric is selected (it only turns the
+ * export on), a request is never wider than the metrics being switched on,
+ * and a metric whose permission was not granted is never switched on.
  */
 open class SettingsViewModel(
     private val mainViewModel: MainViewModel,
@@ -299,24 +300,33 @@ open class SettingsViewModel(
 
     /**
      * A tap on the master switch while it is off. Targets: the selected
-     * metrics, or every supported metric when none is selected. Returns
-     * the write permissions still missing - an empty set means the screen
+     * metrics, and only those. With none selected it asks for nothing - it
+     * returns an empty set and turns the export on itself, so the five
+     * metric rows appear, all off, and each metric's own switch then asks
+     * for exactly its own write permission
+     * ([prepareReverseMetricToggle]; Health Connect cannot be asked more
+     * narrowly than by the set handed to its screen, so one permission per
+     * request is the only exact request). With a selection it returns the
+     * write permissions of the selected metrics that are still missing,
+     * filtered by known support - an empty set then means the screen
      * launches nothing and this call applied the change itself (every
-     * target is permitted, so the switch goes on at once) or that nothing
+     * target is permitted, so the switch goes on at once), or that nothing
      * is known about the export yet.
      *
-     * Support is only what the overview probed: while the export is
+     * Support is only what the overview probed, and while the export is
      * entirely off (a fresh install, or after the last metric was dropped)
-     * the facade probes nothing, so the first tap has nothing better than
-     * all five to ask for - the metrics the device cannot store are
-     * switched back off once the answer lets the overview probe them. A
-     * tap while a request is pending opens nothing: one request.
+     * the facade probes nothing - there is nothing to draw, and the
+     * overview is read on every status refresh - so no metric is filtered
+     * out then. That is exactly why an empty selection asks for nothing:
+     * with every metric unprobed there is no telling which the device can
+     * store, and a request for all of them would ask for permissions the
+     * user never chose. A tap while a request is pending opens nothing:
+     * one request.
      */
     fun prepareReverseMasterToggle(): Set<String> {
         if (pendingReverse != null) return emptySet()
         val overview = lastOverview ?: return emptySet()
-        val targets = overview.state.metrics.ifEmpty { ReverseMetric.entries.toSet() }
-            .filter { overview.access[it]?.recordAvailable != false }
+        val targets = overview.state.metrics.filter { overview.access[it]?.recordAvailable != false }
         return prepareReverse(overview, targets, ReverseRequestKind.MASTER) { setReverseEnabled(true) }
     }
 

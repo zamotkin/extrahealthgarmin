@@ -8,7 +8,7 @@ import com.zamotkin.extrahealthgarmin.health.ReverseOverview
  * One metric's switch row of the reverse export's Settings block (task
  * tefal2garmin-reverse-export-l9k.5). [selected] is membership in the
  * state's metrics; [supported] says whether the switch is enabled - the
- * facade probes the record type only for selected metrics, so an unprobed
+ * facade probes nothing while the export is entirely off, so an unprobed
  * metric counts as supported until the facade says otherwise ([supported]
  * below). [hintRes] is the one-line reason under the label, with its
  * pre-resolved [hintArg] when the format carries one.
@@ -90,10 +90,12 @@ data class ReverseTexts(
  * (HealthSyncFacade.reverseOverviewOf), so a missing entry means "not
  * probed", never "unsupported" - otherwise no metric could be turned on.
  *
- * The hint is the first rule that applies: unsupported; a selected metric
- * without its permission (denied this session, or needing it); a selected
- * metric whose last pass failed; a selected metric that is up to date
- * (with its last success time, or "not yet"); denied this session; none.
+ * The hint is the first rule that applies: unsupported; a metric without
+ * its permission, selected or not (denied this session, or needing it) -
+ * the master switch reveals the rows with every metric off, so an
+ * unselected row says what its own switch will ask for; a selected metric
+ * whose last pass failed; a selected metric that is up to date (with its
+ * last success time, or "not yet"); none.
  *
  * [timeAgo] is resolved by the caller (the ViewModel's [ReverseTexts]);
  * [syncing] rides through for the backfill button. Pure.
@@ -132,7 +134,10 @@ private fun reverseHint(
 ): Pair<Int?, String?> {
     if (!supported) return R.string.reverse_hint_unsupported to null
     val stats = overview.state.stats[metric]
-    if (selected && overview.access[metric]?.permissionGranted != true) {
+    if (overview.access[metric]?.permissionGranted != true) {
+        // Selected or not: the master switch reveals the rows with every
+        // metric off, and each unselected row says what its own switch will
+        // ask for. A denial this session outranks "needs permission".
         return (if (metric in denied) R.string.reverse_hint_denied else R.string.reverse_hint_needs_permission) to null
     }
     if (selected && stats?.lastError != null) return R.string.reverse_hint_failed to null
@@ -143,7 +148,6 @@ private fun reverseHint(
         val ago = stats?.lastSuccessEpochMs?.let(timeAgo) ?: return R.string.reverse_not_yet to null
         return R.string.reverse_hint_ok to ago
     }
-    if (metric in denied) return R.string.reverse_hint_denied to null
     return null to null
 }
 
