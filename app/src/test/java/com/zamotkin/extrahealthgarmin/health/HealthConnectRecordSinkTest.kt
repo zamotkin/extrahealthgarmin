@@ -191,13 +191,14 @@ class HealthConnectRecordSinkTest {
     //  Harness                                                            //
     // ------------------------------------------------------------------ //
 
-    /** [count] distinct HRV records, one per day from 2025-01-01. */
+    /** [count] distinct HRV records, one per day from 2025-01-01, under a clock after every one of them. */
     private fun hrvRecords(count: Int): List<Record> =
         (0 until count).map { day ->
             ReverseRecordMapper.hrv(
                 GarminHrvNight(LocalDate.of(2025, 1, 1).plusDays(day.toLong()), 50.0),
                 ZoneOffset.UTC,
-                1L
+                1L,
+                Instant.parse("2100-01-01T00:00:00Z")
             )!!
         }
 

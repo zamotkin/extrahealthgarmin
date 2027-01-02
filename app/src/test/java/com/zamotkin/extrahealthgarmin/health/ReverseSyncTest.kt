@@ -33,11 +33,14 @@ import java.time.format.DateTimeFormatter
  * [ReverseSync] — the reverse export pass (task tefal2garmin-reverse-export-l9k.3),
  * bug-named per the TDD list: the anchor and journal rules (a failed date or
  * chunk never advances them), the shared sleep request, the pass-ending
- * replies, the pause, the budget, the stats and the serialization.
+ * replies, the pause, the budget, the stats and the serialization; a record
+ * the clock is still ahead of waits for a later pass, and an exception for
+ * one metric ends that metric alone.
  *
  * A scripted fake [WellnessRemote], a recording fake [HealthRecordSink], an
- * in-memory store and a fixed clock; `pause = {}` except in the pause test.
- * Every value below is synthetic.
+ * in-memory store and a fixed clock (09:00 of [today] unless a test sets
+ * its own); `pause = {}` except in the pause test. Every value below is
+ * synthetic.
  */
 class ReverseSyncTest {
 
@@ -164,20 +167,24 @@ class ReverseSyncTest {
     private fun vo2Body(vararg elements: JSONObject): String =
         JSONArray(elements.toList()).toString()
 
-    private fun nightBody(date: LocalDate, spo2: Double? = 95.0, respiration: Double? = 14.5, skin: Double? = -0.3): String {
+    /** One recorded night; without [window] it carries no `*TimestampGMT` pair (an unusable sleep window). */
+    private fun nightBody(
+        date: LocalDate,
+        spo2: Double? = 95.0,
+        respiration: Double? = 14.5,
+        skin: Double? = -0.3,
+        window: Boolean = true
+    ): String {
         val start = date.minusDays(1).atTime(23, 30).atZone(utc).toInstant().toEpochMilli()
         val end = date.atTime(6, 15).atZone(utc).toInstant().toEpochMilli()
+        val dto = JSONObject()
+            .put("id", start)
+            .put("calendarDate", date.toString())
+            .put("averageSpO2Value", spo2 ?: JSONObject.NULL)
+            .put("averageRespirationValue", respiration ?: JSONObject.NULL)
+        if (window) dto.put("sleepStartTimestampGMT", start).put("sleepEndTimestampGMT", end)
         return JSONObject()
-            .put(
-                "dailySleepDTO",
-                JSONObject()
-                    .put("id", start)
-                    .put("calendarDate", date.toString())
-                    .put("sleepStartTimestampGMT", start)
-                    .put("sleepEndTimestampGMT", end)
-                    .put("averageSpO2Value", spo2 ?: JSONObject.NULL)
-                    .put("averageRespirationValue", respiration ?: JSONObject.NULL)
-            )
+            .put("dailySleepDTO", dto)
             .put("skinTempDataExists", skin != null)
             .put("avgSkinTempDeviationC", skin ?: JSONObject.NULL)
             .toString()
@@ -1117,7 +1124,8 @@ class ReverseSyncTest {
 
         sync.backfill(Duration.ofDays(5))
 
-        // Five local days across the switch of March 29th, 2026.
+        // Five local days across the switch of March 29th, 2026. A record is stamped at the
+        // start of its day, and the clocks go forward at 02:00: the 29th still opens on +01:00.
         assertEquals(
             dates(day.minusDays(4), day).map { GarminWellnessPaths.sleepNight(it) },
             rig.remote.paths
@@ -1126,7 +1134,7 @@ class ReverseSyncTest {
             it.metadata.clientRecordId!! to (it as OxygenSaturationRecord).zoneOffset
         }
         assertEquals(ZoneOffset.ofHours(1), offsets[id(ReverseMetric.SPO2, day.minusDays(2))])
-        assertEquals(ZoneOffset.ofHours(2), offsets[id(ReverseMetric.SPO2, day.minusDays(1))])
+        assertEquals(ZoneOffset.ofHours(1), offsets[id(ReverseMetric.SPO2, day.minusDays(1))])
         assertEquals(ZoneOffset.ofHours(2), offsets[id(ReverseMetric.SPO2, day)])
         assertEquals(5, offsets.size)
         assertEquals(day, rig.store.state.anchors[ReverseMetric.SPO2])
@@ -1309,15 +1317,107 @@ class ReverseSyncTest {
         assertNull(rig.store.state.stats.getValue(ReverseMetric.HRV).lastError)
     }
 
-    /** Catches a sink that throws (instead of answering false) crashing the pass, or moving the anchor past the night. */
+    /**
+     * Catches a record Health Connect refuses (the live check: a record time
+     * in the future throws `IllegalArgumentException` while it is built)
+     * failing every selected metric: the exception ends its own metric as
+     * retryable, its anchor and journal untouched, and the others run whole.
+     */
     @Test
-    fun `a_throwing_sink_is_a_write_failure_and_keeps_the_anchor`() = runTest {
+    fun `a_record_refused_by_health_connect_ends_only_its_metric`() = runTest {
+        val rig = Rig()
+        rig.remote.script = { path ->
+            if (path.startsWith("/hrv-service")) rangeOf(path).let { (from, to) ->
+                WellnessReply.Ok(hrvBody(*dates(from, to).map { it to 40.0 }.toTypedArray()))
+            } else rangeOf(path).let { (from, to) ->
+                WellnessReply.Ok(vo2Body(*dates(from, to).map { vo2Element(it, 40.0, 38.0) }.toTypedArray()))
+            }
+        }
+        rig.sink.insertException = IllegalArgumentException("record time must not be in the future")
+        rig.sink.throwOnPrefix = ReverseMetric.HRV.idPrefix
+        // HRV was synced yesterday: its anchor and journal are what the pass must leave alone.
+        rig.store.state = ReverseSyncState(
+            enabled = true,
+            metrics = setOf(ReverseMetric.HRV, ReverseMetric.VO2_MAX),
+            anchors = mapOf(ReverseMetric.HRV to today.minusDays(1)),
+            journal = mapOf(ReverseMetric.HRV to dates(today.minusDays(29), today.minusDays(3)).toSet())
+        )
+
+        val result = engine(rig).sync()
+
+        // HRV: its three due nights mapped, the insert threw - retryable by the exception's name, nothing moved.
+        assertEquals(
+            ReverseMetricOutcome(ReverseMetricStatus.RETRYABLE, detail = "IllegalArgumentException"),
+            result.outcomes.getValue(ReverseMetric.HRV)
+        )
+        assertEquals(today.minusDays(1), rig.store.state.anchors[ReverseMetric.HRV])
+        assertEquals(dates(today.minusDays(29), today.minusDays(3)).toSet(), rig.store.state.journal[ReverseMetric.HRV])
+        assertEquals(1, rig.remote.paths.count { it.startsWith("/hrv-service") })
+        // The exception's message never reaches the stats - only its class name does.
+        assertEquals("RETRYABLE: IllegalArgumentException", rig.store.state.stats.getValue(ReverseMetric.HRV).lastError)
+        // VO2 max ran whole after it.
+        assertEquals(ReverseMetricOutcome(ReverseMetricStatus.OK, written = 60), result.outcomes.getValue(ReverseMetric.VO2_MAX))
+        assertEquals(60, rig.ids(ReverseMetric.VO2_MAX).size)
+        assertEquals(today, rig.store.state.anchors[ReverseMetric.VO2_MAX])
+        assertEquals(3, rig.remote.paths.size)
+        assertTrue(result.isActive)
+    }
+
+    /**
+     * Catches a night still ahead of the clock being written (Health Connect
+     * refuses it) or being asked for again within the same pass: today's
+     * night without a sleep window spans the calendar day, which ends
+     * tomorrow at midnight. The trailing days are re-read by every pass and
+     * never journaled, so the next day's pass writes it.
+     */
+    @Test
+    fun `todays_night_waits_for_a_later_pass`() = runTest {
+        val rig = Rig().apply { remote.script = { path -> WellnessReply.Ok(nightBody(dateOf(path), window = false)) } }
+        // Skin temperature is up to date: only the two trailing days are due.
+        rig.store.state = ReverseSyncState(
+            enabled = true,
+            metrics = setOf(ReverseMetric.SKIN_TEMPERATURE),
+            anchors = mapOf(ReverseMetric.SKIN_TEMPERATURE to today),
+            journal = mapOf(ReverseMetric.SKIN_TEMPERATURE to dates(today.minusDays(29), today.minusDays(2)).toSet())
+        )
+        val sync = engine(rig)
+        val waited = today
+        val waitedId = id(ReverseMetric.SKIN_TEMPERATURE, waited)
+
+        // 09:00 today: yesterday's record spans a closed day and is written; today's would end tomorrow at midnight.
+        val morning = sync.sync()
+        assertEquals(listOf(GarminWellnessPaths.sleepNight(today.minusDays(1)), GarminWellnessPaths.sleepNight(today)), rig.remote.paths)
+        assertEquals(listOf(id(ReverseMetric.SKIN_TEMPERATURE, today.minusDays(1))), rig.ids(ReverseMetric.SKIN_TEMPERATURE))
+        assertEquals(ReverseMetricOutcome(ReverseMetricStatus.OK, written = 1), morning.outcomes.getValue(ReverseMetric.SKIN_TEMPERATURE))
+        assertEquals(today, rig.store.state.anchors[ReverseMetric.SKIN_TEMPERATURE])
+        assertEquals(1L, rig.store.state.stats.getValue(ReverseMetric.SKIN_TEMPERATURE).writtenTotal)
+
+        // The next day: the trailing re-read (three days, none journaled yet) writes the night that waited.
+        today = waited.plusDays(1)
+        rig.remote.paths.clear()
+        val nextDay = sync.sync()
+        assertEquals(dates(waited.minusDays(1), today).map { GarminWellnessPaths.sleepNight(it) }, rig.remote.paths)
+        assertEquals(1, rig.ids(ReverseMetric.SKIN_TEMPERATURE).count { it == waitedId })
+        assertEquals(waitedId, rig.ids(ReverseMetric.SKIN_TEMPERATURE).last())
+        assertEquals(ReverseMetricOutcome(ReverseMetricStatus.OK, written = 2), nextDay.outcomes.getValue(ReverseMetric.SKIN_TEMPERATURE))
+        assertEquals(3L, rig.store.state.stats.getValue(ReverseMetric.SKIN_TEMPERATURE).writtenTotal)
+        // The new today is in the same position today's night was in yesterday.
+        assertFalse(id(ReverseMetric.SKIN_TEMPERATURE, today) in rig.ids(ReverseMetric.SKIN_TEMPERATURE))
+    }
+
+    /**
+     * Catches a sink that throws (instead of answering false) crashing the
+     * pass, moving the anchor past the night, or being reported as a refusal
+     * the user must act on: an exception is retryable, named by its class.
+     */
+    @Test
+    fun `a_throwing_sink_is_retryable_and_keeps_the_anchor`() = runTest {
         val rig = Rig().apply { answersNights() }
         val thrownOn = today.minusDays(10)
         rig.sink.throwOnIds = setOf(id(ReverseMetric.SPO2, thrownOn))
         val result = engine(rig, setOf(ReverseMetric.SPO2)).sync()
 
-        assertEquals(ReverseMetricOutcome(ReverseMetricStatus.WRITE_FAILED, written = 19), result.outcomes.getValue(ReverseMetric.SPO2))
+        assertEquals(ReverseMetricOutcome(ReverseMetricStatus.RETRYABLE, written = 19, detail = "SecurityException"), result.outcomes.getValue(ReverseMetric.SPO2))
         assertEquals(today.minusDays(11), rig.store.state.anchors[ReverseMetric.SPO2])
         assertEquals(dates(today.minusDays(29), today.minusDays(11)).toSet(), rig.store.state.journal[ReverseMetric.SPO2])
         assertFalse(thrownOn in rig.store.state.journal.getValue(ReverseMetric.SPO2))
@@ -1325,7 +1425,7 @@ class ReverseSyncTest {
         // Nineteen nights written, then the record the sink threw on.
         assertEquals(19, rig.ids(ReverseMetric.SPO2).dropLast(1).size)
         assertEquals(id(ReverseMetric.SPO2, thrownOn), rig.ids(ReverseMetric.SPO2).last())
-        assertEquals("WRITE_FAILED", rig.store.state.stats.getValue(ReverseMetric.SPO2).lastError)
+        assertEquals("RETRYABLE: SecurityException", rig.store.state.stats.getValue(ReverseMetric.SPO2).lastError)
     }
 
     /** Catches a cancellation from the sink being folded into a write failure: the caller must see it. */

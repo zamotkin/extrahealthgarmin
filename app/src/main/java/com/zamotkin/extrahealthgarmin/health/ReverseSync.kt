@@ -79,7 +79,10 @@ data class ReverseSyncResult(val outcomes: Map<ReverseMetric, ReverseMetricOutco
  * holds back another; only a rejected session or a rate limit ends the whole
  * pass. A rate limit reports the metrics of the refused request alone: every
  * metric no request went out for is [ReverseMetricStatus.SKIPPED] and keeps
- * its anchor, journal and statistics. Never throws;
+ * its anchor, journal and statistics. An exception thrown while a request's
+ * result is handled for a metric - parsing, mapping, inserting - ends that
+ * metric alone as [ReverseMetricStatus.RETRYABLE], named by the exception's
+ * class; the outer guard is the last resort. Never throws;
  * [CancellationException] is rethrown.
  *
  * [sync] and [backfill] of one instance are serialized by a mutex held for
@@ -238,8 +241,10 @@ class ReverseSync(
             // Nothing passed its gates: no request ran, so the pass time stays as it was.
             if (active.isEmpty()) return gatedOut()
             // Range metrics first, HRV before VO2 max; then the shared sleep walk.
-            if (ReverseMetric.HRV in active) range(ReverseMetric.HRV, GarminHrvDaily::parse, ::hrvRecord)
-            if (passEnd == null && ReverseMetric.VO2_MAX in active) range(ReverseMetric.VO2_MAX, GarminVo2MaxDaily::parse, ::vo2MaxRecord)
+            if (ReverseMetric.HRV in active) isolated(ReverseMetric.HRV) { range(ReverseMetric.HRV, GarminHrvDaily::parse, ::hrvRecord) }
+            if (passEnd == null && ReverseMetric.VO2_MAX in active) isolated(ReverseMetric.VO2_MAX) {
+                range(ReverseMetric.VO2_MAX, GarminVo2MaxDaily::parse, ::vo2MaxRecord)
+            }
             if (passEnd == null) sleepNights()
             return finish()
         }
@@ -346,7 +351,8 @@ class ReverseSync(
             when (val reading = read(reply, GarminSleepNight::parse)) {
                 is Reading.Items -> {
                     val night = reading.items.firstOrNull() as? GarminSleepNight
-                    if (night == null) handledNothing(due, date) else for (metric in due) nightRecord(metric, night, date)
+                    // Each due metric handles the parsed night under its own guard.
+                    if (night == null) handledNothing(due, date) else due.forEach { metric -> isolated(metric) { nightRecord(metric, night, date) } }
                     persist()
                 }
                 Reading.Nothing -> {
@@ -515,29 +521,43 @@ class ReverseSync(
         /** The HRV record of one parsed night, or null when its date is not due or the mapper cannot write the value. */
         private fun hrvRecord(item: Any?): Record? {
             val night = item as? GarminHrvNight ?: return null
-            return if (isDue(ReverseMetric.HRV, night.calendarDate)) ReverseRecordMapper.hrv(night, zone, version) else null
+            return if (isDue(ReverseMetric.HRV, night.calendarDate)) ReverseRecordMapper.hrv(night, zone, version, now) else null
         }
 
         /** The VO2 max record of one parsed estimate (one per day and sport), under the same rule. */
         private fun vo2MaxRecord(item: Any?): Record? {
             val value = item as? GarminVo2MaxValue ?: return null
-            return if (isDue(ReverseMetric.VO2_MAX, value.calendarDate)) ReverseRecordMapper.vo2Max(value, zone, version) else null
+            return if (isDue(ReverseMetric.VO2_MAX, value.calendarDate)) ReverseRecordMapper.vo2Max(value, zone, version, now) else null
         }
 
         private fun sleepRecord(metric: ReverseMetric, night: GarminSleepNight): Record? = when (metric) {
-            ReverseMetric.SPO2 -> ReverseRecordMapper.spo2(night, zone, version)
-            ReverseMetric.RESPIRATION -> ReverseRecordMapper.respiration(night, zone, version)
-            else -> ReverseRecordMapper.skinTemperature(night, zone, version)
+            ReverseMetric.SPO2 -> ReverseRecordMapper.spo2(night, zone, version, now)
+            ReverseMetric.RESPIRATION -> ReverseRecordMapper.respiration(night, zone, version, now)
+            else -> ReverseRecordMapper.skinTemperature(night, zone, version, now)
         }
 
-        /** Through the sink; a sink that throws (other than by cancellation) reads as a refusal. */
-        private suspend fun insert(records: List<Record>): Boolean = try {
+        /** Through the sink; a sink that throws is caught by the metric's guard ([isolated]), never here. */
+        private suspend fun insert(records: List<Record>): Boolean =
             records.isEmpty() || sink.insert(records)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "Health Connect write of the reverse export failed: ${e.javaClass.simpleName}")
-            false
+
+        /**
+         * Runs [handling] for [metric] - a range metric's whole walk, or one
+         * sleep metric's share of a night. An unexpected exception (other
+         * than cancellation) while a request's result is handled ends that
+         * metric alone: `RETRYABLE` with the exception's simple class name
+         * as detail, its anchor and journal exactly as the last completed
+         * request left them (they move only after the insert returned), and
+         * every other metric goes on. The outer guard stays as the last resort.
+         */
+        private suspend fun isolated(metric: ReverseMetric, handling: suspend () -> Unit) {
+            try {
+                handling()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Handling a reverse export reply for ${metric.name} failed: ${e.javaClass.simpleName}")
+                outcomes[metric] = retryableOutcome(e.javaClass.simpleName, writtenOf(metric))
+            }
         }
 
         private fun clientIds(records: List<Record>): List<String> = records.mapNotNull { it.metadata.clientRecordId }

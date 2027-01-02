@@ -25,21 +25,30 @@ import java.time.format.DateTimeFormatter
  * Pure mappers from the parsed Garmin wellness values (`garmin/wellness`)
  * to the Health Connect records of the reverse export. A function returns
  * `null` for every value it cannot write - absent, not a finite number,
- * outside the record type's range, zero where zero means "not measured" -
- * because the connect-client constructors throw on such a value: the range
- * is checked here, before any record is built, never by catching.
+ * outside the record type's range, zero where zero means "not measured",
+ * or a record time still ahead of the clock - because the connect-client
+ * constructors throw on such a value: the range is checked here, before
+ * any record is built, never by catching.
  *
  * Every record is attributed to the Garmin watch as automatically recorded
  * and carries a `clientRecordId` derived from the metric and the source
  * date alone, so a later export of the same day lands on the same Health
  * Connect record with a higher `clientRecordVersion` instead of a
- * duplicate. Date-only values are stamped at [midday] in the wearer's zone
- * and carry the offset in force at that instant.
+ * duplicate. Date-only values are stamped at the start of their calendar
+ * date in the wearer's zone ([dayStart]) and carry the offset in force at
+ * that instant.
+ *
+ * Health Connect takes no record whose time lies in the future: on API 34+
+ * the platform throws from the record constructor (the live check of
+ * 2027-01-02), and a unit test never sees it (`Build.VERSION.SDK_INT` is
+ * 0 on the JVM). So every mapper takes the pass's `now` and returns null
+ * for a record it would have to stamp after it - the instant of a
+ * single-value record, the start and the end of an interval alike. Such a
+ * value is counted as not written; the engine re-reads yesterday and today
+ * on every pass and never journals them, so a later pass writes it with no
+ * change to the anchor or journal rules.
  */
 object ReverseRecordMapper {
-
-    /** The hour a date-only value is stamped with: noon, safely inside the local day whatever the zone. */
-    const val MIDDAY_HOUR = 12
 
     /** Health Connect's limit on the records of one insert call. */
     const val MAX_INSERT_BATCH = 1000
@@ -56,9 +65,13 @@ object ReverseRecordMapper {
 
     private val ID_DATE: DateTimeFormatter = DateTimeFormatter.BASIC_ISO_DATE
 
-    /** The instant a date-only value is stamped with: 12:00 of [date] in [zone]. */
-    fun midday(date: LocalDate, zone: ZoneId): Instant =
-        date.atTime(MIDDAY_HOUR, 0).atZone(zone).toInstant()
+    /**
+     * The instant a date-only value is stamped with: the start of [date]
+     * in [zone] - the zone's first valid instant of that day, so a date
+     * whose midnight a DST gap skips is stamped inside the day.
+     */
+    fun dayStart(date: LocalDate, zone: ZoneId): Instant =
+        date.atStartOfDay(zone).toInstant()
 
     /** The offset [zone] has in force at [instant] - not a fixed one, so a DST zone writes both of its offsets. */
     fun offsetAt(instant: Instant, zone: ZoneId): ZoneOffset =
@@ -75,10 +88,11 @@ object ReverseRecordMapper {
     fun vo2ClientId(sport: GarminVo2Sport, date: LocalDate): String =
         "${ReverseMetric.VO2_MAX.idPrefix}-${sport.id}-${date.format(ID_DATE)}"
 
-    /** The night's average RMSSD at [midday]; null outside [HRV_RANGE_MILLIS]. */
-    fun hrv(night: GarminHrvNight, zone: ZoneId, version: Long): HeartRateVariabilityRmssdRecord? {
+    /** The night's average RMSSD at the start of its day; null outside [HRV_RANGE_MILLIS] or when that start is after [now]. */
+    fun hrv(night: GarminHrvNight, zone: ZoneId, version: Long, now: Instant): HeartRateVariabilityRmssdRecord? {
         val millis = night.lastNightAvgMillis.within(HRV_RANGE_MILLIS) ?: return null
-        val time = midday(night.calendarDate, zone)
+        val time = dayStart(night.calendarDate, zone)
+        if (time.isAfter(now)) return null
         return HeartRateVariabilityRmssdRecord(
             time = time,
             zoneOffset = offsetAt(time, zone),
@@ -87,10 +101,11 @@ object ReverseRecordMapper {
         )
     }
 
-    /** The night's average SpO2 at [midday]; null outside [SPO2_RANGE_PERCENT], zero included. */
-    fun spo2(night: GarminSleepNight, zone: ZoneId, version: Long): OxygenSaturationRecord? {
+    /** The night's average SpO2 at the start of its day; null outside [SPO2_RANGE_PERCENT] (zero included) or when that start is after [now]. */
+    fun spo2(night: GarminSleepNight, zone: ZoneId, version: Long, now: Instant): OxygenSaturationRecord? {
         val percent = night.averageSpo2Percent?.within(SPO2_RANGE_PERCENT) ?: return null
-        val time = midday(night.calendarDate, zone)
+        val time = dayStart(night.calendarDate, zone)
+        if (time.isAfter(now)) return null
         return OxygenSaturationRecord(
             time = time,
             zoneOffset = offsetAt(time, zone),
@@ -99,10 +114,11 @@ object ReverseRecordMapper {
         )
     }
 
-    /** The night's average respiration rate at [midday]; null outside [RESPIRATION_RANGE_PER_MINUTE], zero included. */
-    fun respiration(night: GarminSleepNight, zone: ZoneId, version: Long): RespiratoryRateRecord? {
+    /** The night's average respiration rate at the start of its day; null outside [RESPIRATION_RANGE_PER_MINUTE] (zero included) or when that start is after [now]. */
+    fun respiration(night: GarminSleepNight, zone: ZoneId, version: Long, now: Instant): RespiratoryRateRecord? {
         val rate = night.averageRespirationRate?.within(RESPIRATION_RANGE_PER_MINUTE) ?: return null
-        val time = midday(night.calendarDate, zone)
+        val time = dayStart(night.calendarDate, zone)
+        if (time.isAfter(now)) return null
         return RespiratoryRateRecord(
             time = time,
             zoneOffset = offsetAt(time, zone),
@@ -112,13 +128,15 @@ object ReverseRecordMapper {
     }
 
     /**
-     * One day's estimate for one sport at [midday], measured by "other" -
-     * Garmin's run estimate is none of the library's named test methods.
-     * Null outside [VO2_MAX_RANGE], zero included.
+     * One day's estimate for one sport at the start of its day, measured by
+     * "other" - Garmin's run estimate is none of the library's named test
+     * methods. Null outside [VO2_MAX_RANGE] (zero included) or when that
+     * start is after [now].
      */
-    fun vo2Max(value: GarminVo2MaxValue, zone: ZoneId, version: Long): Vo2MaxRecord? {
+    fun vo2Max(value: GarminVo2MaxValue, zone: ZoneId, version: Long, now: Instant): Vo2MaxRecord? {
         val vo2 = value.vo2Max.within(VO2_MAX_RANGE) ?: return null
-        val time = midday(value.calendarDate, zone)
+        val time = dayStart(value.calendarDate, zone)
+        if (time.isAfter(now)) return null
         return Vo2MaxRecord(
             time = time,
             zoneOffset = offsetAt(time, zone),
@@ -134,9 +152,12 @@ object ReverseRecordMapper {
      * temperature is written. The record spans the sleep window when the
      * night has a usable one, else the calendar day, with one delta at the
      * window's midpoint. Null outside [SKIN_DELTA_RANGE_CELSIUS]; a
-     * negative or zero deviation is a value and is kept.
+     * negative or zero deviation is a value and is kept. Null too when the
+     * start or the end is after [now] (the calendar day of today ends
+     * tomorrow at midnight): Health Connect refuses a future end time like
+     * a future instant.
      */
-    fun skinTemperature(night: GarminSleepNight, zone: ZoneId, version: Long): SkinTemperatureRecord? {
+    fun skinTemperature(night: GarminSleepNight, zone: ZoneId, version: Long, now: Instant): SkinTemperatureRecord? {
         val deviation = night.skinTempDeviationC?.within(SKIN_DELTA_RANGE_CELSIUS) ?: return null
 
         val sleepStart = night.sleepStartEpochMs
@@ -149,12 +170,13 @@ object ReverseRecordMapper {
             start = Instant.ofEpochMilli(sleepStart)
             end = Instant.ofEpochMilli(sleepEnd)
         } else {
-            start = night.calendarDate.atStartOfDay(zone).toInstant()
-            end = night.calendarDate.plusDays(1).atStartOfDay(zone).toInstant()
+            start = dayStart(night.calendarDate, zone)
+            end = dayStart(night.calendarDate.plusDays(1), zone)
         }
         // Health Connect rejects a window whose start is not before its end
         // (a zone can skip a whole calendar day); never a throw.
         if (!start.isBefore(end)) return null
+        if (start.isAfter(now) || end.isAfter(now)) return null
 
         val midpoint = start.plus(Duration.between(start, end).dividedBy(2))
         return SkinTemperatureRecord(
