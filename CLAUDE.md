@@ -162,7 +162,11 @@ Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
   (`checkForUpdate`, a no-op in an off build; it goes to `UpdateWiring.controller` directly, not
   through `AppUpdates` — the automatic check is the background pass's trigger, never the
   interface's); the same worker also runs one extra one-time pass per app open
-  (`enqueueAppOpenSync`). The BLE phase runs before the reverse export on purpose: a monitor
+  (`enqueueAppOpenSync`). The weigh-in pass sits in its own guard (`runWeighInPhase`, bug
+  tefal2garmin-9i9l): a `SecurityException` from its read — permissions never granted, revoked
+  mid-run, or background reads unsupported — is logged, reported by the `ACCESS_LOST` rule
+  (`!facade.status().permissionsGranted`) and answered with `null`, so the later phases still run
+  and the pass still ends with success; any other exception keeps the retry + FAILED-alert ladder. The BLE phase runs before the reverse export on purpose: a monitor
   self-advertises for a short window right after a measurement and must not wait behind a first
   backfill.
   `BleBpSyncScheduler`/`BleBpSyncWorker` (epic tefal2garmin-w48) are the presence-triggered
@@ -322,7 +326,13 @@ Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
   Settings render. Since 3.5.0 its foreground pass (`startSync`) runs the weigh-in pass, then
   `syncBloodPressure()`, `syncHydration()` and — best effort, outcome to the log only —
   `syncReverse()`; a `LOGIN_REQUIRED` from the export surfaces the Connect Garmin entry point and
-  opens the login dialog for a manual pass only (an automatic pass never does). `MainUiState.reverseHome`
+  opens the login dialog for a manual pass only (an automatic pass never does). Since 3.5.1
+  (bug tefal2garmin-9i9l) the weigh-in read permissions gate ONLY the weigh-in pass: when Health
+  Connect is available but they are not granted, `startSync` skips the weigh-in pass (and the
+  weigh-in backfill; not the export's own backfill) and still runs the blood-pressure, hydration
+  and reverse phases under their own gates, leaving Home in no uploading state — the status
+  line's "Health Connect needs permissions" explains the skipped pass; Health Connect unavailable
+  still gates everything. `MainUiState.reverseHome`
   (`ReverseHomeUi?`) is recomputed from `HealthSyncFacade.reverseOverview()` after every status
   refresh and every pass; `onScreenResume` throttles the resume-triggered pass to one per 5 min.
 

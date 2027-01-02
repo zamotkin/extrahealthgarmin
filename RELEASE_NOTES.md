@@ -1,5 +1,50 @@
 # Extra Health Garmin — Release Notes
 
+## Version 3.5.1 — The Reverse Export No Longer Waits for the Weigh-In Permissions
+
+### Overview
+
+One fix. Since 3.5.0 every phase of the app's sync passes — the weigh-in
+upload, the blood-pressure and hydration syncs, the recovery-metrics export
+from Garmin Connect and the check for app updates — sat behind the app's
+seven weigh-in read permissions, so a user who installed the app for the
+export alone and granted only the export's write permissions never got an
+export: not by "Sync now", not by the export's own backfill, and not in the
+background, where a pass refused by Health Connect for the missing read was
+dropped whole — before its update check too. 3.5.1 lifts that: the export
+and the other phases now run without the weigh-in read permissions, and a
+background pass refused for the missing read keeps going instead of
+stopping. The unit suite grew to 1361 tests and stays green.
+
+### What changed
+
+- **The export and the other sync phases no longer need the weigh-in read
+  permissions.** "Sync now", the resume pass and the export's own backfill
+  now skip only the weigh-in pass itself when the weigh-in read permissions
+  are not granted — the blood-pressure, hydration and export passes run
+  under their own gates, and the export's backfill works too. With the
+  weigh-in permissions granted nothing changes, and while Health Connect
+  itself is unavailable nothing runs, as before. Home's status line "Health
+  Connect needs permissions" stays as the explanation for the skipped
+  weigh-in pass
+- **A refused background pass no longer stops before the update check.**
+  When Health Connect refuses the weigh-in read of a background pass —
+  permissions revoked mid-run or background reads unsupported — the pass is
+  no longer dropped whole: the refusal is logged and reported exactly as
+  before, and the blood-pressure, hydration, BLE, export and update-check
+  phases still run afterwards; the pass still ends without asking
+  WorkManager to retry. Any other failure of the weigh-in pass keeps the
+  old behaviour: retry and a failed-pass alert
+- 3.5.0's release notes describe both defects as known limitations found
+  after publication; this version fixes them
+
+### Upgrade notes
+
+Installs directly over 3.4.0 and 3.5.0 (same application id, same signing
+key); no data migrations, no new permissions — the app asks for exactly
+what it asked for in 3.5.0. Users who granted only the export's write
+permissions get the export with this update without changing anything.
+
 ## Version 3.5.0 — Recovery Metrics Back Into Health Connect, In-App Updates
 
 ### Overview
@@ -188,10 +233,10 @@ weigh-in read permissions: until they are granted, "Sync now", the export's
 own backfill and every background pass leave the export untouched. Grant
 the app's Health Connect read permissions first (Settings → Health
 Connect), then turn the metrics on; users of an earlier version have them
-already, and the live check above ran with them granted. Separately, a
-background sync pass that Health Connect refuses for missing read access is
-dropped before its update check, so only "Check for updates" reaches GitHub
-then.
+already, and the live check above ran with them granted. Fixed in 3.5.1.
+Separately, a background sync pass that Health Connect refuses for missing
+read access is dropped before its update check, so only "Check for updates"
+reaches GitHub then. Fixed in 3.5.1.
 
 ### Upgrade notes
 

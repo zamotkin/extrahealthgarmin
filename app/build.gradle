@@ -87,8 +87,8 @@ android {
         // `## Version` heading of RELEASE_NOTES.md announces — the updater
         // compares a release tag with it (DocumentationConsistencyTest pins
         // the pair, so a tagged build cannot ship under a stale name).
-        versionCode 12
-        versionName "3.5.0"
+        versionCode 13
+        versionName "3.5.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // The self-update's distribution switch (epic "Self-update from
         // GitHub Releases", R8): this field is the code gate - every entry
