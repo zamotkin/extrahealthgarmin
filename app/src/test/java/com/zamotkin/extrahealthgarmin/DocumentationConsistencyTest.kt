@@ -1,8 +1,10 @@
 package com.zamotkin.extrahealthgarmin
 
 import com.zamotkin.extrahealthgarmin.health.ReverseMetric
+import com.zamotkin.extrahealthgarmin.update.AppVersion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -166,7 +168,29 @@ class DocumentationConsistencyTest {
         }
     }
 
+    /**
+     * Catches a release built under the wrong name. The updater offers a
+     * release by comparing the tag with the running `BuildConfig.VERSION_NAME`
+     * while Android installs by versionCode: a v3.5.0 APK that still names
+     * itself 3.4.0 is newer than itself on every install and would be
+     * re-downloaded and reinstalled every 12 hours on every device, and a
+     * name that does not parse keeps the updater silent forever. The first
+     * `## Version` heading of the release notes is the version being shipped.
+     */
+    @Test
+    fun `the build carries the version the release notes announce`() {
+        val running = BuildConfig.VERSION_NAME
+        val announced = VERSION_HEADING.find(doc("RELEASE_NOTES.md"))?.groupValues?.get(1)
+
+        assertNotNull("VERSION_NAME must parse as a release version: '$running'", AppVersion.parse(running))
+        assertNotNull("RELEASE_NOTES.md must open with a '## Version x.y.z' heading", announced?.let { AppVersion.parse(it) })
+        assertEquals("bump versionName together with the release notes", AppVersion.parse(announced!!), AppVersion.parse(running))
+    }
+
     private companion object {
+        /** The newest release's heading: `## Version 3.5.0 — …`. */
+        val VERSION_HEADING = Regex("^## Version (\\S+)", RegexOption.MULTILINE)
+
         /** The toolchain of release 3.5.0: Gradle wrapper, AGP, KSP, Compose plugin, coroutines, mockito-core. */
         val CURRENT_TOOLCHAIN = listOf("9.9.4", "9.5.3", "2.3.16", "2.5.0", "1.11.0", "5.25.0")
 
