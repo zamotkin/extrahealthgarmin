@@ -33,26 +33,29 @@ internal interface BloodPressureRemote {
  * Garmin already holds it, otherwise take the watch's heart rate at that
  * minute as the pulse and upload all ready readings as one FIT file. A
  * reading with no heart-rate sample yet stays waiting. Never throws.
+ *
+ * The pass's rotated tokens go through [persistTokens] - in production the
+ * sign-out gate of the shared [GarminRepository] (security review of 3.5.0:
+ * a pass that loaded its tokens before a sign-out must not write them back),
+ * through the repository's own token store otherwise.
  */
 class GarminBloodPressureRepository internal constructor(
     private val remote: BloodPressureRemote,
-    private val tokenStore: GarminTokenStore
+    private val tokenStore: GarminTokenStore,
+    /** Where the pass's rotated tokens are saved; the shared repository's sign-out gate in production, handed in by `RealHealthSyncFacade`. */
+    private val persistTokens: (GarminTokens) -> Unit = { tokenStore.save(it) }
 ) : BloodPressureGateway {
 
     constructor(context: Context) : this(
-        remote = GarminAuthClient().let { auth ->
-            val upload = GarminUploadClient(auth)
-            object : BloodPressureRemote {
-                override suspend fun apiGet(tokens: GarminTokens, path: String) =
-                    auth.apiGet(tokens, path)
+        remote = productionRemote(),
+        tokenStore = productionTokenStore(context)
+    )
 
-                override suspend fun uploadBloodPressure(
-                    readings: List<GarminBloodPressureReading>,
-                    tokens: GarminTokens
-                ) = upload.uploadHcBloodPressure(readings, tokens)
-            }
-        },
-        tokenStore = GarminTokenStore(SharedPreferencesTokenPersistence(context), KeystoreAesCrypto())
+    /** Production construction behind [persistTokens] - the shared repository's sign-out gate. */
+    constructor(context: Context, persistTokens: (GarminTokens) -> Unit) : this(
+        remote = productionRemote(),
+        tokenStore = productionTokenStore(context),
+        persistTokens = persistTokens
     )
 
     override suspend fun upload(readings: List<HcBloodPressure>): BloodPressureUploadOutcome {
@@ -83,7 +86,7 @@ class GarminBloodPressureRepository internal constructor(
             if (ready.isNotEmpty()) {
                 tokens = remote.uploadBloodPressure(ready.map { it.second }, tokens)
             }
-            tokenStore.save(tokens)
+            persistTokens(tokens)
             Log.d(TAG, "Blood pressure: ${ready.size} uploaded, ${alreadyThere.size} already in Garmin, " +
                 "${readings.size - ready.size - alreadyThere.size} waiting for heart rate")
             BloodPressureUploadOutcome.Done(
@@ -115,5 +118,23 @@ class GarminBloodPressureRepository internal constructor(
 
         /** Garmin all-day heart rate is sampled every 2 minutes. */
         const val PULSE_WINDOW_MS = 5 * 60_000L
+
+        /** One auth client shared by the range read, the heart-rate read and the upload. */
+        private fun productionRemote(): BloodPressureRemote = GarminAuthClient().let { auth ->
+            val upload = GarminUploadClient(auth)
+            object : BloodPressureRemote {
+                override suspend fun apiGet(tokens: GarminTokens, path: String) =
+                    auth.apiGet(tokens, path)
+
+                override suspend fun uploadBloodPressure(
+                    readings: List<GarminBloodPressureReading>,
+                    tokens: GarminTokens
+                ) = upload.uploadHcBloodPressure(readings, tokens)
+            }
+        }
+
+        /** The stored session of this device, read by every pass and written only through [persistTokens]. */
+        private fun productionTokenStore(context: Context): GarminTokenStore =
+            GarminTokenStore(SharedPreferencesTokenPersistence(context), KeystoreAesCrypto())
     }
 }

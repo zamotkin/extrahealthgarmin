@@ -16,6 +16,7 @@ import com.zamotkin.extrahealthgarmin.devices.healthconnect.HealthConnectBpSourc
 import com.zamotkin.extrahealthgarmin.devices.omron.OmronBleSourceType
 import com.zamotkin.extrahealthgarmin.devices.store.ConnectedSourceStore
 import com.zamotkin.extrahealthgarmin.devices.store.FileConnectedSourceStore
+import com.zamotkin.extrahealthgarmin.garmin.GarminTokens
 import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.time.Duration
@@ -169,6 +170,19 @@ internal suspend fun reverseOverviewOf(state: ReverseSyncState, sink: HealthReco
 private const val TAG = "ReverseOverview"
 
 /**
+ * Where the blood-pressure and hydration gateways save their rotated tokens
+ * (security review of 3.5.0): behind the sign-out gate of the shared
+ * [GarminRepository] when [uploader] is one - production, where
+ * [HealthSyncWiring.garminRepository] is the process-wide memo - so a pass
+ * that loaded its tokens before a sign-out cannot write them back and
+ * resurrect the session, exactly like the weigh-in upload. Null for a test
+ * fake, which has no gate: the gateway then saves through its own token
+ * store, as before. Pinned by `HealthSyncFacadeTokenGateTest`.
+ */
+internal fun rotatedTokenPersister(uploader: GarminUploadOrchestrator): ((GarminTokens) -> Unit)? =
+    (uploader as? GarminRepository)?.let { repository -> { repository.persistRotatedTokens(it) } }
+
+/**
  * The write sink of a device without Health Connect: no permission, no
  * record support, nothing written — so every selected metric is gated out
  * and a pass costs no Garmin request. The answer of [ResolvingRecordSink]
@@ -266,22 +280,32 @@ class RealHealthSyncFacade(
 
     override suspend fun syncBloodPressure(): BloodPressureResult {
         val source = HealthConnectSource.create(context) ?: return BloodPressureResult.NOT_ENABLED
+        val persistTokens = rotatedTokenPersister(uploaderProvider())
         return BloodPressureSync(
             source = source,
             store = FileBloodPressureStateStore(
                 File(context.filesDir, HealthSyncWiring.BLOOD_PRESSURE_STATE_FILE_NAME)
             ),
-            gateway = GarminBloodPressureRepository(context),
+            gateway = if (persistTokens == null) {
+                GarminBloodPressureRepository(context)
+            } else {
+                GarminBloodPressureRepository(context, persistTokens)
+            },
             clock = Instant::now
         ).sync()
     }
 
     override suspend fun syncHydration(): HydrationResult {
         val source = HealthConnectSource.create(context) ?: return HydrationResult.NOT_ENABLED
+        val persistTokens = rotatedTokenPersister(uploaderProvider())
         return HydrationSync(
             source = source,
             store = FileHydrationStateStore(File(context.filesDir, HealthSyncWiring.HYDRATION_STATE_FILE_NAME)),
-            gateway = GarminHydrationRepository(context),
+            gateway = if (persistTokens == null) {
+                GarminHydrationRepository(context)
+            } else {
+                GarminHydrationRepository(context, persistTokens)
+            },
             clock = Instant::now
         ).sync()
     }

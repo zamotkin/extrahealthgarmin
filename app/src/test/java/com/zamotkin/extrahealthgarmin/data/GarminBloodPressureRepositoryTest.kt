@@ -103,4 +103,16 @@ class GarminBloodPressureRepositoryTest {
         remote.failUpload = IllegalStateException("boom")
         assertEquals(BloodPressureUploadOutcome.Retryable, repository.upload(listOf(reading)))
     }
+
+    /** Security review of 3.5.0: the rotated pair goes where the caller says - in production the shared repository's sign-out gate - never to the repository's own store when a saver is injected. */
+    @Test
+    fun `rotated tokens are saved through the injected saver`() = runTest {
+        val saved = mutableListOf<GarminTokens>()
+        val repository = GarminBloodPressureRepository(remote, tokenStore, persistTokens = { saved += it })
+
+        assertEquals(BloodPressureUploadOutcome.Done(setOf("a"), 1), repository.upload(listOf(reading)))
+
+        assertEquals("the rotated pair, once, to the injected saver", listOf(refreshed), saved)
+        assertEquals("the repository's own store is not written", tokens, tokenStore.load())
+    }
 }

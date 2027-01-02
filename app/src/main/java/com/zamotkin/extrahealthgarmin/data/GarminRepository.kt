@@ -343,8 +343,17 @@ class GarminRepository internal constructor(
      * session the sign-out cleared resurrects itself (the xlg.7 review
      * race). The pass's own outcome (upload, journaling) is untouched —
      * only the persistence of tokens is gated.
+     *
+     * `internal` since the security review of 3.5.0: the blood-pressure and
+     * hydration gateways (`GarminBloodPressureRepository`,
+     * `GarminHydrationRepository` through their `persistTokens` parameter,
+     * handed in by `RealHealthSyncFacade`) save their rotated tokens through
+     * this same gate of the shared repository - they used to write through
+     * their own token store, which let a pass running during a sign-out
+     * restore the session. Every token save of a pass that runs on the
+     * stored session belongs here.
      */
-    private fun persistRotatedTokens(tokens: GarminTokens) {
+    internal fun persistRotatedTokens(tokens: GarminTokens) {
         if (signedOut) {
             Log.d(TAG, "Upload: dropping the token save - the user signed out during the pass")
             return

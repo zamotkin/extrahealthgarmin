@@ -86,4 +86,20 @@ class GarminHydrationRepositoryTest {
         assertEquals(0, repo.send(listOf(add)))
         assertEquals(0, bodies.size)
     }
+
+    /** Security review of 3.5.0: saved once after its calls, through the injected saver - in production the shared repository's sign-out gate - never to the repository's own store. */
+    @Test
+    fun `rotated tokens are saved through the injected saver`() = runTest {
+        val saved = mutableListOf<GarminTokens>()
+        val repository = GarminHydrationRepository(
+            remote = { _, _, _ -> ApiGetResult("{}", refreshed) },
+            tokenStore = tokenStore,
+            persistTokens = { saved += it }
+        )
+
+        assertEquals(2, repository.send(listOf(add, add)))
+
+        assertEquals("the last rotated pair, once, to the injected saver", listOf(refreshed), saved)
+        assertEquals("the repository's own store is not written", tokens, tokenStore.load())
+    }
 }

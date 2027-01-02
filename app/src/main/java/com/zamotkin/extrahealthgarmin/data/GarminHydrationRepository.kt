@@ -22,15 +22,30 @@ internal fun interface HydrationRemote {
  * Garmin side of hydration sync: one PUT to the daily hydration log per
  * entry (python-garminconnect's add_hydration_data endpoint), in order, stopping
  * at the first failure. Never throws.
+ *
+ * The pass's rotated tokens are saved once after its calls, through
+ * [persistTokens] - in production the sign-out gate of the shared
+ * [GarminRepository] (security review of 3.5.0: a pass that loaded its tokens
+ * before a sign-out must not write them back), through the repository's own
+ * token store otherwise.
  */
 class GarminHydrationRepository internal constructor(
     private val remote: HydrationRemote,
-    private val tokenStore: GarminTokenStore
+    private val tokenStore: GarminTokenStore,
+    /** Where the pass's rotated tokens are saved; the shared repository's sign-out gate in production, handed in by `RealHealthSyncFacade`. */
+    private val persistTokens: (GarminTokens) -> Unit = { tokenStore.save(it) }
 ) : HydrationGateway {
 
     constructor(context: Context) : this(
-        remote = GarminAuthClient().let { auth -> HydrationRemote(auth::apiPutJson) },
-        tokenStore = GarminTokenStore(SharedPreferencesTokenPersistence(context), KeystoreAesCrypto())
+        remote = productionRemote(),
+        tokenStore = productionTokenStore(context)
+    )
+
+    /** Production construction behind [persistTokens] - the shared repository's sign-out gate. */
+    constructor(context: Context, persistTokens: (GarminTokens) -> Unit) : this(
+        remote = productionRemote(),
+        tokenStore = productionTokenStore(context),
+        persistTokens = persistTokens
     )
 
     override suspend fun send(logs: List<HydrationLog>): Int {
@@ -51,7 +66,7 @@ class GarminHydrationRepository internal constructor(
             // Auth problems included: the weigh-in pass owns token clearing and the sign-in alert.
             Log.w(TAG, "Hydration: log call failed after $sent of ${logs.size}; the rest wait", e)
         }
-        tokenStore.save(tokens)
+        persistTokens(tokens)
         Log.d(TAG, "Hydration: $sent of ${logs.size} log call(s) sent")
         return sent
     }
@@ -59,5 +74,12 @@ class GarminHydrationRepository internal constructor(
     private companion object {
         const val TAG = "GarminHydration"
         const val LOG_PATH = "/usersummary-service/usersummary/hydration/log"
+
+        /** The auth client the log calls run on. */
+        private fun productionRemote(): HydrationRemote = GarminAuthClient().let { auth -> HydrationRemote(auth::apiPutJson) }
+
+        /** The stored session of this device, read by every pass and written only through [persistTokens]. */
+        private fun productionTokenStore(context: Context): GarminTokenStore =
+            GarminTokenStore(SharedPreferencesTokenPersistence(context), KeystoreAesCrypto())
     }
 }
