@@ -27,6 +27,14 @@ interface AppUpdateStore {
 
     /** Why the last automatic pass failed; null clears. */
     var lastError: String?
+
+    /**
+     * The tag of the release whose install the system refused for good
+     * (security review of 3.5.0): the automatic path skips that release -
+     * no announcement, no download - until a newer one appears or the user's
+     * own retry installs it; a manual check still offers it. Null clears.
+     */
+    var failedTag: String?
 }
 
 /**
@@ -59,6 +67,10 @@ class SharedPreferencesUpdateStore(context: Context) : AppUpdateStore {
         get() = if (preferences.contains(KEY_LAST_ERROR)) preferences.getString(KEY_LAST_ERROR, null) else null
         set(value) = write { if (value == null) remove(KEY_LAST_ERROR) else putString(KEY_LAST_ERROR, value) }
 
+    override var failedTag: String?
+        get() = if (preferences.contains(KEY_FAILED_TAG)) preferences.getString(KEY_FAILED_TAG, null) else null
+        set(value) = write { if (value == null) remove(KEY_FAILED_TAG) else putString(KEY_FAILED_TAG, value) }
+
     /** One `apply()` per change: the file is small and a lost write only costs a re-check. */
     private fun write(change: SharedPreferences.Editor.() -> Unit) {
         preferences.edit(action = change)
@@ -71,5 +83,6 @@ class SharedPreferencesUpdateStore(context: Context) : AppUpdateStore {
         private const val KEY_NOT_BEFORE = "not-before-epoch-ms"
         private const val KEY_PENDING = "pending-release"
         private const val KEY_LAST_ERROR = "last-error"
+        private const val KEY_FAILED_TAG = "failed-tag"
     }
 }

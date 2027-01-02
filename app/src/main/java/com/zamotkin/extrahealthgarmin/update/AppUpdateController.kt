@@ -29,6 +29,12 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * then straight on to the install. A manual check never installs without
  * a tap.
  *
+ * An install the system refuses for good is remembered by its tag
+ * ([AppUpdateStore.failedTag]): the automatic check neither announces nor
+ * downloads that release again until a newer one appears - "Check for
+ * updates" and the tap on a stale notice still offer it, so a user may
+ * retry on purpose, and a successful install clears the memory.
+ *
  * A committed session owns the state until the system reports on it: while
  * one is open nothing but `Installing` is published and no second session
  * is started, and a status is matched to the session it belongs to before
@@ -74,6 +80,9 @@ class AppUpdateController(
 
     /** Why the last pass failed - a constant name or an HTTP code (R7); null when none. */
     override val lastError: String? get() = store.lastError
+
+    /** The tag of the release whose install the system refused for good; the automatic path skips it (see [AppUpdateStore.failedTag]). Null when none. */
+    val failedTag: String? get() = store.failedTag
 
     /**
      * True from the moment a session is committed until a terminal outcome
@@ -124,6 +133,17 @@ class AppUpdateController(
                 publish(restingState())
             }
             is CheckResult.Available -> {
+                if (result.release.tag == store.failedTag) {
+                    // The system refused this install for good: by itself the
+                    // app neither announces nor downloads it again - only a
+                    // newer release, or the user's own retry, moves on.
+                    Log.i(TAG, "Update ${result.release.tag} not retried: its install failed before")
+                    store.pending = null
+                    deleteDownloads(keep = null)
+                    publish(UpdateState.Idle)
+                    return@underLock
+                }
+                store.failedTag = null
                 store.pending = result.release
                 store.lastError = null
                 deleteDownloads(keep = result.release)
@@ -205,7 +225,10 @@ class AppUpdateController(
     /**
      * The manual check rows. Besides [AppUpdateStore.pending] only
      * [AppUpdateStore.lastError] is written: the button ignores the
-     * throttle, so it leaves its bookkeeping alone too.
+     * throttle, so it leaves its bookkeeping alone too - except that a
+     * release other than the one the system refused to install clears that
+     * memory ([AppUpdateStore.failedTag]); the refused one is offered again,
+     * a user may retry on purpose.
      */
     private suspend fun checkNowLocked() {
         publish(UpdateState.Checking)
@@ -218,6 +241,7 @@ class AppUpdateController(
             is CheckResult.RateLimited -> manualFailure(RATE_LIMITED)
             is CheckResult.Failed -> manualFailure(shownReason(result.reason))
             is CheckResult.Available -> {
+                if (result.release.tag != store.failedTag) store.failedTag = null
                 store.pending = result.release
                 deleteDownloads(keep = result.release)
                 publish(UpdateState.Available(result.release))
@@ -346,6 +370,7 @@ class AppUpdateController(
                 deleteDownloadsBlocking(keep = null)
                 store.pending = null
                 store.lastError = null
+                store.failedTag = null
                 sessionCommitted = false
                 installer.abandon()
                 publish(UpdateState.Idle)
@@ -361,6 +386,10 @@ class AppUpdateController(
             is InstallOutcome.Failed -> {
                 Log.w(TAG, "Update install failed: ${outcome.reason}")
                 deleteDownloadsBlocking(keep = null)
+                // Remembered by tag: the automatic path skips this release from
+                // now on, the manual paths still offer it.
+                store.failedTag = store.pending?.tag
+                store.pending = null
                 store.lastError = outcome.reason
                 sessionCommitted = false
                 installer.abandon()

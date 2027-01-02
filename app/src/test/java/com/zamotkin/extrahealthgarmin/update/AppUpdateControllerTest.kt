@@ -498,7 +498,8 @@ class AppUpdateControllerTest {
 
         assertEquals(UpdateState.Failed("STATUS_FAILURE_CONFLICT"), controller.state.value)
         assertEquals("STATUS_FAILURE_CONFLICT", store.lastError)
-        assertEquals("v3.5.0", store.pending?.tag)
+        assertNull("the release is not kept pending: it is remembered by tag instead", store.pending)
+        assertEquals("v3.5.0", store.failedTag)
         assertEquals(emptyList<String>(), filesOnDisk())
         assertEquals(1, installer.abandons)
     }
@@ -670,9 +671,12 @@ class AppUpdateControllerTest {
         assertEquals("the synchronous failure is not overwritten by Installing", UpdateState.Failed("STATUS_FAILURE_INVALID"), controller.state.value)
         assertEquals(emptyList<String>(), filesOnDisk())
         assertEquals(1, installer.abandons)
-        assertEquals("v3.5.0", store.pending?.tag)
+        assertNull(store.pending)
+        assertEquals("v3.5.0", store.failedTag)
 
+        // No release is pending any more: the tap checks the feed and goes straight on.
         installer.whileCommitting = null
+        http.replies += feedReply("v3.5.0")
         controller.userTappedUpdate()
         assertEquals("the committed flag was released: a tap retries", UpdateState.Installing, controller.state.value)
         assertEquals(2, installer.installed.size)
@@ -741,6 +745,8 @@ class AppUpdateControllerTest {
         controller.onInstallResult(InstallOutcome.Failed("STATUS_FAILURE_CONFLICT"), sessionId = 1)
         assertEquals(1, installer.abandons)
 
+        // The refused release is no longer pending: the tap checks the feed first.
+        http.replies += feedReply("v3.5.0")
         controller.userTappedUpdate()
         assertEquals(UpdateState.Installing, controller.state.value)
         assertEquals(2, installer.installed.size)
@@ -792,7 +798,8 @@ class AppUpdateControllerTest {
         assertEquals(UpdateState.Failed("STATUS_FAILURE_STORAGE"), controller.state.value)
         assertEquals(emptyList<String>(), filesOnDisk())
         assertEquals(1, installer.abandons)
-        assertEquals("v3.5.0", store.pending?.tag)
+        assertNull(store.pending)
+        assertEquals("v3.5.0", store.failedTag)
     }
 
     @Test
@@ -816,6 +823,7 @@ class AppUpdateControllerTest {
 
         controller.onInstallResult(InstallOutcome.Failed("STATUS_FAILURE_ABORTED"), sessionId = 7)
         assertEquals("the user's answer settles it", UpdateState.Failed("STATUS_FAILURE_ABORTED"), controller.state.value)
+        http.replies += feedReply("v3.5.0") // no release is pending any more: the tap checks the feed first
         controller.userTappedUpdate()
         assertEquals(UpdateState.Installing, controller.state.value)
         assertEquals(1, installer.installed.size)
@@ -840,7 +848,8 @@ class AppUpdateControllerTest {
         assertEquals(UpdateState.Failed("STATUS_FAILURE_INVALID"), controller.state.value)
         assertEquals(emptyList<String>(), filesOnDisk())
         assertEquals(1, installer.abandons)
-        assertEquals(pending, store.pending)
+        assertNull("a failed install leaves no pending release behind the notice", store.pending)
+        assertEquals("v3.5.0", store.failedTag)
     }
 
     @Test
@@ -944,14 +953,128 @@ class AppUpdateControllerTest {
 
         controller.userTappedUpdate()
         controller.onInstallResult(InstallOutcome.Failed("STATUS_FAILURE_CONFLICT"), sessionId = 1)
-        assertEquals("v3.5.0", store.pending?.tag)
+        assertNull(store.pending)
+        assertEquals("v3.5.0", store.failedTag)
         controller.permissionDeclined()
         assertEquals("a failed install is not turned back into the notice", UpdateState.Failed("STATUS_FAILURE_CONFLICT"), controller.state.value)
 
+        http.replies += feedReply("v3.5.0") // no release is pending any more: the tap checks the feed first
         controller.userTappedUpdate()
         controller.onInstallResult(InstallOutcome.AwaitingUserConfirmation, sessionId = 2)
         controller.permissionDeclined()
         assertEquals("nor is a committed session", UpdateState.Installing, controller.state.value)
+    }
+
+    // ------------------------------------------------------------------ //
+    //  An uninstallable release is not retried by the automatic path      //
+    //  (security review of 3.5.0): the system's terminal failure is        //
+    //  remembered by tag, so no device with the install permission         //
+    //  re-downloads the same APK every 12 hours; only a newer release, or  //
+    //  the user's own retry, moves on.                                     //
+    // ------------------------------------------------------------------ //
+
+    /** A permitted, background automatic install of `v3.5.0` that the system refuses for good. */
+    private suspend fun TestScope.refuseFirstInstall(controller: AppUpdateController, reason: String = "STATUS_FAILURE_CONFLICT") {
+        environment.canInstall = true
+        environment.foreground = false
+        http.replies += feedReply("v3.5.0")
+        controller.checkAutomatically()
+        assertEquals(UpdateState.Installing, controller.state.value)
+
+        controller.onInstallResult(InstallOutcome.Failed(reason), sessionId = 1)
+
+        assertEquals(UpdateState.Failed(reason), controller.state.value)
+    }
+
+    @Test
+    fun `an_uninstallable_release_is_not_retried_by_the_automatic_path`() = runTest {
+        val controller = controller(io())
+        refuseFirstInstall(controller)
+
+        // The feed still answers the same tag, check after check.
+        now += UpdateThrottle.INTERVAL_MS
+        http.replies += feedReply("v3.5.0")
+        controller.checkAutomatically()
+        now += UpdateThrottle.INTERVAL_MS
+        http.replies += feedReply("v3.5.0")
+        controller.checkAutomatically()
+
+        assertEquals("the installer was called exactly once", 1, installer.installed.size)
+        assertEquals("the APK was downloaded exactly once", 1, http.downloads.size)
+        assertTrue("no notification was posted", announced.isEmpty())
+        assertEquals("and nothing shows: the skip is silent", UpdateState.Idle, controller.state.value)
+        assertEquals("the refused release is remembered by tag", "v3.5.0", store.failedTag)
+        assertEquals("v3.5.0", controller.failedTag)
+        assertEquals("its reason stays in Diagnostics", "STATUS_FAILURE_CONFLICT", controller.lastError)
+    }
+
+    @Test
+    fun `a_manual_check_still_offers_the_failed_release`() = runTest {
+        val controller = controller(io())
+        refuseFirstInstall(controller)
+
+        http.replies += feedReply("v3.5.0")
+        controller.checkNow()
+
+        assertAvailable("v3.5.0", controller.state.value)
+        assertEquals("v3.5.0", store.pending?.tag)
+        assertEquals(1, http.downloads.size) // only the refused one: a manual check never downloads
+        assertEquals("the memory stays while the user has not retried", "v3.5.0", store.failedTag)
+    }
+
+    @Test
+    fun `a_newer_release_is_installed_by_the_automatic_path`() = runTest {
+        val controller = controller(io())
+        refuseFirstInstall(controller)
+
+        now += UpdateThrottle.INTERVAL_MS
+        http.replies += feedReply("v3.6.0")
+        controller.checkAutomatically()
+
+        assertEquals(UpdateState.Installing, controller.state.value)
+        assertEquals(2, installer.installed.size)
+        assertEquals("the newer release is the pending one", "v3.6.0", store.pending?.tag)
+        assertNull("a newer tag clears the memory", store.failedTag)
+    }
+
+    @Test
+    fun `a_successful_manual_retry_clears_the_memory`() = runTest {
+        val controller = controller(io())
+        refuseFirstInstall(controller)
+
+        // The user retries on purpose: a tap on the stale notice checks the feed and goes straight on.
+        http.replies += feedReply("v3.5.0")
+        controller.userTappedUpdate()
+        assertEquals(UpdateState.Installing, controller.state.value)
+        assertEquals("the failed tag stays until the retry succeeds", "v3.5.0", store.failedTag)
+
+        controller.onInstallResult(InstallOutcome.Installed, sessionId = 2)
+
+        assertEquals(UpdateState.Idle, controller.state.value)
+        assertNull(store.pending)
+        assertNull("a successful install clears the memory", store.failedTag)
+        assertNull(store.lastError)
+    }
+
+    @Test
+    fun `the_failed_tag_is_cleared_by_setting_it_to_null`() = runTest {
+        environment.canInstall = true
+        environment.foreground = false
+        store.failedTag = "v3.5.0"
+        http.replies += feedReply("v3.5.0")
+        val controller = controller(io())
+
+        controller.checkAutomatically()
+        assertEquals("a remembered tag is skipped", 0, installer.installed.size)
+        assertTrue(announced.isEmpty())
+
+        store.failedTag = null
+        now += UpdateThrottle.INTERVAL_MS
+        http.replies += feedReply("v3.5.0")
+        controller.checkAutomatically()
+
+        assertEquals("null clears: the release installs by itself again", 1, installer.installed.size)
+        assertEquals(UpdateState.Installing, controller.state.value)
     }
 
     // ------------------------------------------------------------------ //
@@ -1036,5 +1159,6 @@ class AppUpdateControllerTest {
         override var notBeforeEpochMs = 0L
         override var pending: AppRelease? = null
         override var lastError: String? = null
+        override var failedTag: String? = null
     }
 }
