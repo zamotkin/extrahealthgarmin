@@ -95,7 +95,21 @@ class SettingsViewModelReverseTest {
     private val fakeFacade = object : HealthSyncFacade {
         override suspend fun status() = HcStatusSnapshot(HcSdkStatus.Available, true)
 
-        override suspend fun sync(): SyncResult = SyncResult.Idle
+        /** When positive, a weigh-in pass hands this many HRV records to the export's state - a pass that writes behind the screen. */
+        var writtenByPass = 0
+
+        override suspend fun sync(): SyncResult {
+            if (writtenByPass > 0) {
+                // What the engine stamps at the end of a successful pass: the count, the pass time, the metric's success.
+                val written = state.withWritten(ReverseMetric.HRV, writtenByPass)
+                val stampedAt = 1_700_000_000_000L + writtenByPass
+                state = written.copy(
+                    lastPassEpochMs = stampedAt,
+                    stats = written.stats + (ReverseMetric.HRV to written.stats.getValue(ReverseMetric.HRV).copy(lastSuccessEpochMs = stampedAt))
+                )
+            }
+            return SyncResult.Idle
+        }
 
         override suspend fun backfill(window: Duration): SyncResult = SyncResult.Idle
 
@@ -741,6 +755,38 @@ class SettingsViewModelReverseTest {
         assertTrue("a running pass reaches the block at once", reverse(vm).syncing)
         pump()
         assertFalse("the end of the pass does too", reverse(vm).syncing)
+    }
+
+    /**
+     * Catches the export block keeping the numbers it loaded at screen entry
+     * while a pass finishes behind it. Found on the owner's phone: Settings
+     * was opened seconds after the first export started, and every row kept
+     * saying "not exported yet" although the pass wrote records - the block
+     * re-emitted the overview it already held and never re-read it. When the
+     * shared sync state leaves its running flag, the block must read the
+     * overview again: the written count, the last-export line, the rows'
+     * hints and the diagnostics follow.
+     */
+    @Test
+    fun `the_block_reloads_its_numbers_when_a_pass_ends`() {
+        mainViewModel.refreshHcStatus()
+        pumpUntil { it.hcAvailable == true && it.hcPermissionsGranted }
+        state = ReverseSyncState(enabled = true, metrics = setOf(ReverseMetric.HRV))
+        val vm = newViewModel(ReverseTexts(timeAgo = { "just now" }))
+        pump()
+        assertEquals("nothing written at screen entry", 0L, reverse(vm).recordsWritten)
+        assertEquals(R.string.reverse_not_yet, row(vm, ReverseMetric.HRV).hintRes)
+
+        fakeFacade.writtenByPass = 5
+        mainViewModel.syncNow()
+        pumpUntil { !it.hcSyncRunning }
+        pump()
+
+        assertEquals("the count written by the pass", 5L, reverse(vm).recordsWritten)
+        assertEquals(1_700_000_000_005L, reverse(vm).lastPassEpochMs)
+        assertEquals("the row now reports its last success", R.string.reverse_hint_ok, row(vm, ReverseMetric.HRV).hintRes)
+        assertEquals("just now", row(vm, ReverseMetric.HRV).hintArg)
+        assertEquals("the diagnostics follow the pass", "5", vm.about.value!!.reverseDiagnostics.single().statusText)
     }
 
     private fun row(vm: SettingsViewModel, metric: ReverseMetric) = reverse(vm).rows.single { it.metric == metric }

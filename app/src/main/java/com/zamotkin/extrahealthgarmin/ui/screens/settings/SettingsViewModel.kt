@@ -201,18 +201,28 @@ open class SettingsViewModel(
     /** Counts overview reads: a read delivers only while it is the newest, so a slow one cannot land over a fresher result. */
     private var overviewGeneration = 0L
 
+    /** The shared running flag as the last emission saw it; a true → false edge means a pass just finished behind this screen. */
+    private var reverseSyncWasRunning = false
+
     /**
      * Re-derives the Garmin and Health Connect groups on every shared-state
      * emission (a sync finishing, a status refresh) — observeForever so the
      * groups stay live without an on-screen observer, detached in
      * [onCleared] (the shared MainViewModel outlives this screen's entry).
-     * The reverse block re-emits too, from the overview it already holds:
-     * its running flag follows the shared sync state.
+     * The reverse block follows the shared sync state both ways: while a
+     * pass runs its running flag changes, and when the pass ends the block
+     * reads the overview again — otherwise it keeps the counts and the
+     * "not exported yet" hints it loaded at screen entry although the pass
+     * wrote records (seen on a real phone: Settings opened seconds after
+     * the first export started and never refreshed).
      */
-    private val sharedStateObserver = Observer<MainUiState> {
+    private val sharedStateObserver = Observer<MainUiState> { state ->
         emitGarmin()
         emitHealthConnect()
-        emitReverse()
+        val running = state?.hcSyncRunning == true
+        val passEnded = reverseSyncWasRunning && !running
+        reverseSyncWasRunning = running
+        if (passEnded) refreshReverse() else emitReverse()
     }
 
     init {
