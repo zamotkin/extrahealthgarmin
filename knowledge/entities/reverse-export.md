@@ -25,7 +25,7 @@ HealthConnectRecordSink}.kt`, `garmin/wellness/*.kt`,
   `DEFAULT_BACKFILL_DAYS = 30`, `OVERLAP_DAYS = 2`, `PAUSE_BETWEEN_DAY_REQUESTS_MS = 1000`,
   `MAX_DAY_REQUESTS_PER_PASS = 60`, `BACKFILL_MAX_DAYS = 365`.
 - `ReverseMetricStatus` — OK, NO_DATA, NOT_ENABLED, PERMISSION_MISSING,
-  UNAVAILABLE, LOGIN_REQUIRED, RATE_LIMITED, RETRYABLE, SCHEMA_MISMATCH,
+  UNAVAILABLE, LOGIN_REQUIRED, RATE_LIMITED, SKIPPED, RETRYABLE, SCHEMA_MISMATCH,
   WRITE_FAILED; `ReverseMetricOutcome(status, written, detail)`;
   `ReverseMetricStats(writtenTotal, lastSuccessEpochMs, lastError, lastDigest)`.
 - `ReverseSyncState(enabled, metrics, anchors, journal, stats, lastPassEpochMs)`
@@ -85,7 +85,9 @@ only once its request completed; yesterday and today are never journaled (the
 2-day overlap re-reads them); one metric's failure ends only that metric;
 `LOGIN_REQUIRED` and `RATE_LIMITED` end the whole pass where they happen — every
 date or chunk whose request completed before that keeps its anchor and journal
-(`persist()` after each), and the next pass resumes from there.
+(`persist()` after each), and the next pass resumes from there. A 429 is
+reported for the metrics of the refused request alone; the metrics not requested
+yet end `SKIPPED` and keep their anchor, journal and statistics.
 
 **Tests.** `ReverseSyncTest`, `ReverseSyncStateTest`, `ReverseMetricTest`,
 `ReverseRecordMapperTest`, `HcOriginPolicyTest`, `HealthConnectRecordSinkTest`,

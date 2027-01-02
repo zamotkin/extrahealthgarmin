@@ -70,12 +70,14 @@ winning, batches are transactional and at most 1000 records, and reads'
   `update` so the settings and the pass never clobber each other's fields). A
   date or chunk is journaled and the anchor moves only once its request
   completed; a failure of one metric never fails or delays another or moves
-  its anchor; only a rejected session or HTTP 429 ends the whole pass. Range
-  reads come in inclusive 28-day chunks; the three sleep-derived metrics share
-  one request per date with a 1 s pause between requests (≤ 60 night requests
-  per pass). First pass backfills 30 days; yesterday and today are re-read
-  through a 2-day overlap and never journaled; `backfill(window)` resets the
-  selected metrics' anchors (≤ 365 days).
+  its anchor; only a rejected session or HTTP 429 ends the whole pass, and a
+  429 is reported for the metrics of the refused request alone — the metrics
+  not requested yet are `SKIPPED` and keep their anchor, journal and figures.
+  Range reads come in inclusive 28-day chunks; the three sleep-derived metrics
+  share one request per date with a 1 s pause between requests (≤ 60 night
+  requests per pass). First pass backfills 30 days; yesterday and today are
+  re-read through a 2-day overlap and never journaled; `backfill(window)`
+  resets the selected metrics' anchors (≤ 365 days).
 - **Idempotent writes.** `ReverseRecordMapper` builds every record with a
   `clientRecordId` derived from the metric and the source date alone (for
   VO2 max the sport too — running or cycling:
