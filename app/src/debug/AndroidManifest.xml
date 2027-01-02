@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Debug-only Health Connect write permissions of the demo seed
+         (DemoDataReceiver): its weigh-in step writes three synthetic
+         weigh-ins. Absent from release builds by construction - the main
+         manifest declares no write permission for a weigh-in record type. -->
+    <uses-permission android:name="android.permission.health.WRITE_WEIGHT" />
+    <uses-permission android:name="android.permission.health.WRITE_BODY_FAT" />
+
     <application>
         <!-- Debug-only E2 vehicle for bug tefal2garmin-20e (spec 3.2 key
              registration). Absent from release builds by construction.
@@ -10,6 +17,16 @@
              key export, the key import or the bond action. -->
         <receiver
             android:name="com.zamotkin.extrahealthgarmin.debug.OmronDevReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+
+        <!-- Debug-only seed of the landing page's demo data (release 3.5.0
+             screenshots): synthetic rows, readings, export state and
+             weigh-ins - never a real value. Same guard as above: exported
+             for `adb shell am broadcast`, protected by the DUMP permission,
+             so a co-installed app cannot plant the demo data. -->
+        <receiver
+            android:name="com.zamotkin.extrahealthgarmin.debug.DemoDataReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP" />
     </application>
