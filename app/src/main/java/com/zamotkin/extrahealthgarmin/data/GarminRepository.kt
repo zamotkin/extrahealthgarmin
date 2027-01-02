@@ -574,8 +574,9 @@ class GarminRepository internal constructor(
      * request then answers 404 or 429 and the read throws (RS-4 review) —
      * and the sign-out gate holds for each save, so a read in flight during
      * a sign-out cannot resurrect the session. A successful read answers
-     * [WellnessReply.Ok] (its final pair is saved only if it was not
-     * already reported - one save per pair); HTTP 404 is
+     * [WellnessReply.Ok] (its final pair is saved only when it differs
+     * from the pair the read loaded and was not already reported - one
+     * save per pair, none for an unrotated read); HTTP 404 is
      * [WellnessReply.NoData] (nothing recorded is not an error); a rejected
      * token clears the stored tokens and answers [WellnessReply.LoginRequired],
      * exactly like the weigh-in upload path; HTTP 429 is
@@ -594,7 +595,7 @@ class GarminRepository internal constructor(
                     reported = rotated
                     persistRotatedTokens(rotated)
                 }
-                if (result.tokens != reported) persistRotatedTokens(result.tokens)
+                if (result.tokens != tokens && result.tokens != reported) persistRotatedTokens(result.tokens)
                 WellnessReply.Ok(result.body)
             } catch (e: GarminNotFoundError) {
                 WellnessReply.NoData

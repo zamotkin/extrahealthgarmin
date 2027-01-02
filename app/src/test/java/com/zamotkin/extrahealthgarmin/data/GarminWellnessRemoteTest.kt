@@ -173,6 +173,28 @@ class GarminWellnessRemoteTest {
     }
 
     /**
+     * Catches a read that did not rotate the tokens saving the stored pair
+     * once more: one Keystore encryption and a preferences write per read,
+     * for nothing - the export makes up to sixty per pass. The final pair
+     * of a read is saved only when it differs from the pair the read loaded
+     * and was not already reported (one save per pair).
+     */
+    @Test
+    fun `an_unrotated_read_saves_nothing`() = runTest {
+        tokenStore.save(TOKENS)
+        val writesBefore = tokenPersistence.writeCount
+        remote.result = ApiGetResult(body = "[]", tokens = TOKENS)
+
+        val reply = repository.wellnessGet(PATH)
+
+        assertTrue("expected Ok, was $reply", reply is WellnessReply.Ok)
+        assertEquals("[]", (reply as WellnessReply.Ok).body)
+        assertEquals("the stored pair stays as it was", TOKENS, tokenStore.load())
+        assertEquals("an unrotated read saves nothing", writesBefore, tokenPersistence.writeCount)
+        assertEquals(1, remote.calls)
+    }
+
+    /**
      * Catches the session coming back after a sign-out (the xlg.7 review
      * race): a read that loaded its tokens before [GarminRepository.signOut]
      * finishes with rotated tokens, and saving them would resurrect the
