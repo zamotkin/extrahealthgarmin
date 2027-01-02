@@ -294,6 +294,15 @@ small, .small { font-size: .875rem; line-height: 1.5; }
 
 /* ---------- Print: nothing the scroll reveal hides stays hidden on paper; the header stops sticking ---------- */
 @media print {
+  /* Paper is white whatever the screen prefers: the light palette, forced. */
+  :root {
+    color-scheme: light;
+    --bg: #F5FBF8; --surface: #FFFFFF; --surface-2: #EFF5F2; --border: #DAE5E1;
+    --text: #171D1B; --text-muted: #3F4946; --accent: #006A60; --on-accent: #FFFFFF;
+    --link: #00594F; --blue: #2457C5; --ok: #1E8E3E; --elevated: #A16207; --high: #E65100;
+  }
+  body, .site-header { background: #fff !important; color: #171D1B !important; }
+  a { color: #00594F !important; }
   .site-header { position: static; }
   .reveal { animation: none !important; opacity: 1 !important; transform: none !important; }
 }
