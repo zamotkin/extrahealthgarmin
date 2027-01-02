@@ -37,8 +37,12 @@ HealthConnectRecordSink}.kt`, `garmin/wellness/*.kt`,
   a lock; a missing, corrupted or older-layout file loads the default state
   (the client ids keep a fresh backfill from duplicating anything).
 - `ReverseRecordMapper` — `hrv`, `spo2`, `respiration`, `vo2Max`,
-  `skinTemperature` (each returns null for a value it cannot write),
-  `clientId`/`vo2ClientId`, `recordVersion` (the epoch day), `midday`, `offsetAt`,
+  `skinTemperature` (each takes the pass's `now` and returns null for a value
+  it cannot write, or for a record its time would lie after `now` — Health
+  Connect refuses a record time in the future; the start and the end of the
+  skin-temperature interval alike), `clientId`/`vo2ClientId`, `recordVersion`
+  (the epoch day), `dayStart` (date-only values are stamped at the start of
+  their calendar date, the zone's first valid instant of that day), `offsetAt`,
   `forInsert` (`MAX_INSERT_BATCH = 1000`), the range constants
   (`HRV_RANGE_MILLIS 1..200`, `SPO2_RANGE_PERCENT 0..100`,
   `RESPIRATION_RANGE_PER_MINUTE 0..1000`, `VO2_MAX_RANGE 0..100`,
@@ -82,8 +86,12 @@ in 28-day chunks → the shared sleep-night walk (SpO2, respiration, skin
 temperature; one request per due date, ≤ 60 per pass) → `finish()` stamps the
 stats and the pass time. A date or chunk is journaled and its anchor moves
 only once its request completed; yesterday and today are never journaled (the
-2-day overlap re-reads them); one metric's failure ends only that metric;
-`LOGIN_REQUIRED` and `RATE_LIMITED` end the whole pass where they happen — every
+2-day overlap re-reads them — which is what writes a value the clock was still
+ahead of); one metric's failure ends only that metric — an exception thrown
+while a reply is handled for it (parsing, mapping, inserting) too, as
+`RETRYABLE` with the exception's class as detail and its anchor and journal
+untouched (`isolated`); `LOGIN_REQUIRED` and `RATE_LIMITED` end the whole pass
+where they happen — every
 date or chunk whose request completed before that keeps its anchor and journal
 (`persist()` after each), and the next pass resumes from there. A 429 is
 reported for the metrics of the refused request alone; the metrics not requested

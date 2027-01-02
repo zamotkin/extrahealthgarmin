@@ -32,7 +32,9 @@ stays green.
   Connect write permission. The first pass backfills the last 30 days; every
   record carries an id built from the metric and the date (for VO2 max the
   sport too — running or cycling), so a repeated pass, an
-  overlap re-read or a backfill never creates a second record. Each metric
+  overlap re-read or a backfill never creates a second record. A value
+  whose time is still ahead of the clock is written by a later pass,
+  because Health Connect refuses records dated in the future. Each metric
   keeps its own anchor, so a failure of one never holds back another;
   range reads come in 28-day chunks, the sleep-derived metrics share one
   request per night with a one-second pause, and a rate-limit answer ends

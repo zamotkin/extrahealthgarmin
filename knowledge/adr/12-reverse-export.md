@@ -73,6 +73,11 @@ winning, batches are transactional and at most 1000 records, and reads'
   its anchor; only a rejected session or HTTP 429 ends the whole pass, and a
   429 is reported for the metrics of the refused request alone — the metrics
   not requested yet are `SKIPPED` and keep their anchor, journal and figures.
+  An exception thrown while a request's result is handled for a metric
+  (parsing, mapping, inserting) ends that metric alone as `RETRYABLE` with
+  the exception's class as detail, its anchor and journal where the last
+  completed request left them (the live check of 2027-01-02: a record the
+  platform refused failed every selected metric before this rule).
   Range reads come in inclusive 28-day chunks; the three sleep-derived metrics
   share one request per date with a 1 s pause between requests (≤ 60 night
   requests per pass). First pass backfills 30 days; yesterday and today are
@@ -83,14 +88,22 @@ winning, batches are transactional and at most 1000 records, and reads'
   VO2 max the sport too — running or cycling:
   `garmin-hrv-<yyyyMMdd>`, `garmin-vo2max-<running|cycling>-<yyyyMMdd>`, …),
   `clientRecordVersion` = the epoch day, the zone offset in force at the
-  instant (date-only values stamped at 12:00 of the calendar date), and
+  instant (date-only values stamped at the start of their calendar date, the
+  zone's first valid instant of that day), and
   `Metadata.autoRecorded(Device.TYPE_WATCH, "Garmin", …)` — Health Connect's
   own rule that a later write with the same id and a higher version replaces
   the earlier record makes re-reads and backfills free of duplicates. Values
   outside the record type's range are skipped, never thrown (the constructors
-  throw). Skin temperature is one interval record per night — the `*GMT`
-  sleep window, else the calendar day — with one delta at the midpoint,
-  `baseline` null, wrist.
+  throw), and so is a record whose time would lie in the future: Health
+  Connect refuses one (API 34+ throws from the record constructor), so every
+  mapper takes the pass's `now` and returns null for a record it would stamp
+  after it — the start or the end of an interval alike. The start-of-day
+  stamp keeps the day's own values behind the clock; what is still ahead
+  (today's skin temperature without a sleep window spans a day that ends
+  tomorrow at midnight) is written by a later pass, since the two trailing
+  days are re-read every pass and never journaled. Skin temperature is one
+  interval record per night — the `*GMT` sleep window, else the calendar
+  day — with one delta at the midpoint, `baseline` null, wrist.
 - **A write seam, not a second client wrapper.** `HealthRecordSink`
   (`grantedWritePermissions`, `isMetricAvailable`, `insert` in ≤ 1000-record
   chunks) is faked in engine tests; `HealthConnectRecordSink` is the adapter
@@ -164,9 +177,11 @@ winning, batches are transactional and at most 1000 records, and reads'
 - The unit suite: `GarminHrvDailyTest`, `GarminSleepNightTest`,
   `GarminVo2MaxDailyTest`, `GarminWellnessPathsTest`, `WellnessJsonTest`
   (normal data, each empty form, unknown keys, chunking); `ReverseRecordMapperTest`
-  (stable ids, versions, offsets, the DST zone, out-of-range values skipped);
+  (stable ids, versions, offsets, the DST zone and its midnight gap, the
+  start-of-day stamp, no record after the clock, out-of-range values skipped);
   `ReverseSyncTest` (per-metric isolation, an anchor unchanged after a failed
-  metric, the 30-day first backfill, an overlap re-read writing no duplicate,
+  metric or a refused record, a night ahead of the clock written by the next
+  pass, the 30-day first backfill, an overlap re-read writing no duplicate,
   the pause between day requests, 429 ending the pass); `ReverseSyncStateTest`,
   `ReverseMetricTest`, `HcOriginPolicyTest`, `HealthConnectRecordSinkTest`,
   `HealthSyncFacadeReverseTest`, `GarminWellnessRemoteTest`, `MainViewModelReverseTest`,

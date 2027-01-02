@@ -192,16 +192,20 @@ Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
   per pass) with a 1 s pause between requests; a date or chunk is journaled and its anchor moves
   only once its request completed (the two trailing days are never journaled — the 2-day overlap
   re-reads them), `DEFAULT_BACKFILL_DAYS` = 30 on a metric's first pass, `backfill(window)` resets
-  the selected metrics' anchors (≤ 365 days). One metric's failure never fails or delays another;
-  only a rejected session (HTTP 401 → tokens cleared, `LOGIN_REQUIRED`) or HTTP 429
+  the selected metrics' anchors (≤ 365 days). One metric's failure never fails or delays another —
+  an exception thrown while a reply is handled for it included, which ends that metric alone as
+  `RETRYABLE` (the exception's class as detail, anchor and journal untouched); only a rejected
+  session (HTTP 401 → tokens cleared, `LOGIN_REQUIRED`) or HTTP 429
   (`RATE_LIMITED`) ends the whole pass. Empty answers — 204, an empty or `null` body, 404,
   `dailySleepDTO.id == null` — are `NO_DATA`, never an error. `ReverseRecordMapper` builds the
-  records: date-only values stamped at 12:00 of the calendar date in the device zone with the
+  records: date-only values stamped at the start of their calendar date in the device zone with the
   offset in force, ids `garmin-<metric>-<yyyyMMdd>` (`garmin-vo2max-<running|cycling>-…`),
   `clientRecordVersion` = the epoch day, `Metadata.autoRecorded(Device.TYPE_WATCH, "Garmin", …)`,
   skin temperature as one interval record (the `*TimestampGMT` sleep window, else the calendar
   day; one delta at the midpoint, `baseline` null, wrist) and values outside the record type's
-  range skipped, never thrown; `*Local` timestamp fields are never read (local wall-clock encoded
+  range skipped, never thrown; no record is stamped after the pass's `now` (Health Connect refuses
+  a record time in the future — the interval's end alike; a value still ahead is written by a
+  later pass's re-read of the trailing days); `*Local` timestamp fields are never read (local wall-clock encoded
   as UTC). `ReverseSyncState`/`FileReverseSyncStateStore` keep `reverse-sync-state.json`
   (master switch, selected metrics, per-metric anchors/journal/stats, last pass) with atomic
   temp+rename writes under a lock; `update` is a read-modify-write so the settings (which do not
