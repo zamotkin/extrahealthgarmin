@@ -1,6 +1,7 @@
 package com.zamotkin.extrahealthgarmin.devices.ble1810
 
 import android.util.Log
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -30,11 +31,22 @@ internal fun Ble1810Measurement.valueFingerprint(): String =
  * (Room's unique `(timestamp, userSlot, sourceId)` index plus the Garmin
  * upload journal) — exactly how the Omron HISTORY re-read stays idempotent.
  *
- * Persistence rides one JSON file per source (`ble1810-<address>-fingerprints.json`,
+ * Persistence rides one JSON file per source inside the folder
+ * `filesDir/ble1810-fingerprints/` (`ble1810-<address>-fingerprints.json`,
  * atomic temp+rename like
  * [com.zamotkin.extrahealthgarmin.devices.store.FileConnectedSourceStore]).
+ * The fingerprints are measurement values, so that folder is excluded from
+ * Android's backup and device transfer as a whole — the rules take no
+ * wildcards, hence one folder for every monitor. A journal an earlier
+ * version wrote directly under `filesDir` is moved into the folder by
+ * [inFilesDir]; when the move fails the journal keeps using that file in
+ * place — it must never lose its fingerprints (a lost journal re-imports
+ * clock-less readings). The folder is created on demand.
+ *
  * A missing, unreadable or corrupted file loads as an empty journal with a
  * log — the worst case is one duplicated row on a re-read, never a crash.
+ * The log carries the exception's class name only: on Android a
+ * [JSONException] message ends with the file's text, which is the readings.
  * Saves MERGE with the persisted state (count-wise max, the
  * [com.zamotkin.extrahealthgarmin.garmin.BpUploadJournal] multi-instance
  * lesson): a second journal instance can never shrink away counts another
@@ -96,14 +108,15 @@ class Ble1810FingerprintJournal private constructor(private val file: File) {
             if (!file.isFile) return
             file.readText()
         } catch (e: IOException) {
-            Log.w(TAG, "Failed to read ${file.name}; starting from empty", e)
+            Log.w(TAG, "Failed to read a fingerprint journal; starting from empty")
             return
         }
         try {
             val counts = JSONObject(text).getJSONObject(KEY_COUNTS)
             for (key in counts.keys()) storedCounts[key] = counts.getInt(key)
-        } catch (e: Exception) {
-            Log.w(TAG, "Corrupted ${file.name}; starting from empty", e)
+        } catch (e: JSONException) {
+            // The message would end with the file's text - the readings.
+            Log.w(TAG, "Corrupted fingerprint journal; starting from empty: ${e.javaClass.simpleName}")
             storedCounts.clear()
         }
     }
@@ -120,16 +133,19 @@ class Ble1810FingerprintJournal private constructor(private val file: File) {
         }
         val temp = File(file.parentFile, file.name + ".tmp")
         try {
+            // The excluded folder exists from the first save on (a journal that
+            // only ever read has no file to write next to).
+            file.parentFile?.mkdirs()
             temp.writeText(toJson(union).toString())
             if (!temp.renameTo(file)) {
                 // Cross-filesystem rename failed; fall back to copy-then-delete
                 // so the final file is still written whole, never appended to.
                 temp.copyTo(file, overwrite = true)
-                if (!temp.delete()) throw IOException("Could not clean up ${temp.path}")
+                if (!temp.delete()) throw IOException("Could not clean up the temporary file")
             }
             storedCounts.putAll(union)
         } catch (e: IOException) {
-            Log.w(TAG, "Failed to persist fingerprints to ${file.name}", e)
+            Log.w(TAG, "Failed to persist fingerprints; the counts stay in memory until the next read")
             temp.delete()
         }
     }
@@ -154,9 +170,52 @@ class Ble1810FingerprintJournal private constructor(private val file: File) {
         private const val TAG = "Ble1810FingerprintJournal"
         private const val KEY_COUNTS = "counts"
 
-        /** One journal per connected source, keyed by the BLE address. */
+        /** The one folder under `filesDir` that holds every fingerprint journal; excluded from backup as a whole. */
+        private const val FOLDER_NAME = "ble1810-fingerprints"
+
+        /**
+         * One journal per connected source, keyed by the BLE address: the file
+         * is `filesDir/ble1810-fingerprints/ble1810-<address>-fingerprints.json`
+         * (the folder is created on demand). A journal an earlier version wrote
+         * directly under `filesDir` is moved into the folder; when the move
+         * fails the journal keeps using that file in place — it must never lose
+         * its fingerprints (a lost journal re-imports clock-less readings).
+         */
         fun inFilesDir(filesDir: File, address: String): Ble1810FingerprintJournal =
-            Ble1810FingerprintJournal(File(filesDir, fileNameFor(address)))
+            Ble1810FingerprintJournal(journalFile(filesDir, fileNameFor(address)))
+
+        /**
+         * The file of one journal: inside the folder, or the legacy file in place
+         * when it could not be moved there. A legacy file next to a folder file
+         * is the leftover of an earlier move whose last step did not take - the
+         * folder file is the journal's, the leftover goes.
+         */
+        private fun journalFile(filesDir: File, fileName: String): File {
+            val legacy = File(filesDir, fileName)
+            if (!legacy.isFile) return File(File(filesDir, FOLDER_NAME), fileName)
+            val current = File(File(filesDir, FOLDER_NAME), fileName)
+            if (current.isFile) {
+                legacy.delete()
+                return current
+            }
+            return if (move(legacy, current)) current else legacy
+        }
+
+        /** Moves [legacy] to [current]: by rename, else copy-and-delete. False when the content did not reach [current]. */
+        private fun move(legacy: File, current: File): Boolean = try {
+            current.parentFile?.mkdirs()
+            if (legacy.renameTo(current)) {
+                true
+            } else {
+                legacy.copyTo(current)
+                legacy.delete()
+                true
+            }
+        } catch (e: IOException) {
+            // No file name here - it carries the monitor's address.
+            Log.w(TAG, "Could not move a fingerprint journal written before the $FOLDER_NAME folder existed; it is used in place")
+            false
+        }
 
         /** MAC colons survive on the filesystem but read badly — dashes do both. */
         internal fun fileNameFor(address: String): String =

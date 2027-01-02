@@ -1,6 +1,9 @@
 package com.zamotkin.extrahealthgarmin.devices.ble1810
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -10,12 +13,22 @@ import java.io.File
  * [Ble1810FingerprintJournal] tests (task tefal2garmin-app-redesign-v3-xlg.9):
  * the occurrence-counting dedup for timestamp-less records, the pass-through
  * of timestamp-carrying records, and the file persistence (roundtrip,
- * corrupted file, merge-on-save). File-based like
+ * corrupted file, merge-on-save, the excluded folder and the move of a
+ * journal written before it existed). File-based like
  * [com.zamotkin.extrahealthgarmin.devices.store.ConnectedSourceStoreTest]:
  * plain JVM with a temp folder; android.util.Log runs against stubbed
- * framework methods and org.json comes from the JVM test dependency.
+ * framework methods and org.json comes from the JVM test dependency. Every
+ * address and value below is synthetic.
  */
 class Ble1810FingerprintJournalTest {
+
+    private companion object {
+        /** A synthetic BLE address — no real monitor's. */
+        const val ADDRESS = "AA:BB:CC:DD:EE:FF"
+
+        /** The journal folder under `filesDir`, the literal the backup rules exclude. */
+        const val FOLDER = "ble1810-fingerprints"
+    }
 
     @get:Rule
     val tmp = TemporaryFolder()
@@ -41,7 +54,7 @@ class Ble1810FingerprintJournalTest {
     )
 
     private fun journal(): Ble1810FingerprintJournal =
-        Ble1810FingerprintJournal.inFilesDir(tmp.root, "AA:BB:CC:DD:EE:FF")
+        Ble1810FingerprintJournal.inFilesDir(tmp.root, ADDRESS)
 
     // ------------------------------------------------------------------ //
     //  Occurrence counting (timestamp-less records)                       //
@@ -137,13 +150,87 @@ class Ble1810FingerprintJournalTest {
 
     @Test
     fun `a corrupted journal file loads empty, never throws`() {
-        val file = File(tmp.root, Ble1810FingerprintJournal.fileNameFor("AA:BB:CC:DD:EE:FF"))
+        val file = File(folder(), Ble1810FingerprintJournal.fileNameFor(ADDRESS)).apply { parentFile.mkdirs() }
         file.writeText("not json at all")
 
-        val journal = Ble1810FingerprintJournal.inFilesDir(tmp.root, "AA:BB:CC:DD:EE:FF")
+        val journal = journal()
 
         assertEquals(0, journal.fingerprintCount())
         assertEquals(1, journal.filterUnseen(listOf(measurement(120))).size)
+    }
+
+    // ------------------------------------------------------------------ //
+    //  The excluded folder (security review of 3.5.0)                      //
+    //  Android's backup rules take no wildcards, so the journals - one    //
+    //  file per monitor, named with the monitor's address - live in a     //
+    //  folder that backup_rules.xml / data_extraction_rules.xml exclude   //
+    //  as a whole; a journal from before the folder existed is moved in.  //
+    // ------------------------------------------------------------------ //
+
+    /** The journal file of [ADDRESS] as an earlier version of the app wrote it: directly under `filesDir`. */
+    private fun legacyFile(): File = File(tmp.root, Ble1810FingerprintJournal.fileNameFor(ADDRESS))
+
+    /** The journal file of [ADDRESS] inside the excluded folder. */
+    private fun folderFile(): File = File(folder(), Ble1810FingerprintJournal.fileNameFor(ADDRESS))
+
+    private fun folder(): File = File(tmp.root, FOLDER)
+
+    /** A legacy journal holding one count for the [measurement] with systolic 120. */
+    private fun writeLegacyJournal() {
+        legacyFile().writeText("""{"counts":{"${measurement(120).valueFingerprint()}":1}}""")
+    }
+
+    @Test
+    fun `a_legacy_journal_is_moved_into_the_excluded_folder`() {
+        writeLegacyJournal()
+
+        val journal = journal()
+
+        assertFalse("the legacy file is gone", legacyFile().exists())
+        assertTrue("the journal lives in the excluded folder", folderFile().isFile)
+        assertEquals("its counts came along", 1, journal.fingerprintCount())
+        assertEquals(emptyList<Ble1810Measurement>(), journal.filterUnseen(listOf(measurement(120))))
+
+        journal.markSeen(journal.filterUnseen(listOf(measurement(125))))
+
+        assertFalse("nothing is written back to the legacy location", legacyFile().exists())
+        assertEquals("and the folder file holds both counts", 2, journal().fingerprintCount())
+    }
+
+    @Test
+    fun `a_journal_without_a_legacy_file_starts_in_the_folder`() {
+        val journal = journal()
+        journal.markSeen(journal.filterUnseen(listOf(measurement(120), measurement(125))))
+
+        assertTrue("the journal lives in the excluded folder", folderFile().isFile)
+        assertEquals("the folder holds the journal and no temporary file", listOf(folderFile().name), folder().listFiles()?.map { it.name })
+        assertEquals("and nothing is written directly under filesDir", listOf(FOLDER), tmp.root.listFiles()?.map { it.name })
+
+        assertEquals(emptyList<Ble1810Measurement>(), journal().filterUnseen(listOf(measurement(120), measurement(125))))
+    }
+
+    @Test
+    fun `a_failed_move_keeps_using_the_legacy_file`() {
+        writeLegacyJournal()
+        // A directory in the way of the new file: the move cannot succeed.
+        folderFile().apply { parentFile.mkdirs(); mkdirs(); resolve("in-the-way").writeText("") }
+        assertTrue(folderFile().isDirectory)
+
+        val journal = journal()
+
+        assertEquals("the legacy counts are loaded", 1, journal.fingerprintCount())
+        journal.markSeen(journal.filterUnseen(listOf(measurement(125))))
+
+        assertTrue("the legacy file stays - the journal keeps using it in place", legacyFile().isFile)
+        assertTrue("the obstruction is left alone", folderFile().isDirectory)
+        assertEquals("the new count is persisted into the legacy file", 2, JSONObject(legacyFile().readText()).getJSONObject("counts").length())
+
+        val reloaded = journal()
+        assertEquals(
+            "a new instance reads the same legacy file: nothing is imported twice",
+            emptyList<Ble1810Measurement>(),
+            reloaded.filterUnseen(listOf(measurement(120), measurement(125)))
+        )
     }
 
     @Test
@@ -165,7 +252,7 @@ class Ble1810FingerprintJournalTest {
     fun `journal file name dashes the MAC colons`() {
         assertEquals(
             "ble1810-AA-BB-CC-DD-EE-FF-fingerprints.json",
-            Ble1810FingerprintJournal.fileNameFor("AA:BB:CC:DD:EE:FF")
+            Ble1810FingerprintJournal.fileNameFor(ADDRESS)
         )
     }
 }

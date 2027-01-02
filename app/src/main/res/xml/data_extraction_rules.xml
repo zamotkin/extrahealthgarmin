@@ -1,20 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Security decision (task tefal2garmin-lnm, security-scan remediation 2026-10-15):
-  blood-pressure medical data is EXCLUDED from cloud backup and device transfer.
-  Uploaded history lives in Garmin Connect; plaintext medical rows must not leave
-  the device — parity with the Keystore-encrypted Garmin tokens. The upload
-  journal (timestamps + user slot) is excluded with it.
+  every file that holds a measurement value is EXCLUDED from cloud backup and
+  device transfer. blood-pressure medical data: uploaded history lives in
+  Garmin Connect; plaintext medical rows must not leave the device — parity
+  with the Keystore-encrypted Garmin tokens. The upload journal (timestamps +
+  user slot) is excluded with it.
   blood-pressure-sync.json and hydration-sync.json are excluded for the same
   reason: these two state files carry readings (full waiting blood-pressure
   readings, hydration entries); losing them in a restore costs only a fresh
   changes token.
+  upload_journal.json (the weight of every uploaded weigh-in) and
+  hc-sync-state.json (the cached body height) hold measurement values too;
+  losing them in a restore is safe - the weigh-in pass starts with its normal
+  first-run backfill and dedups against Garmin's own list, as after a
+  reinstall - but a value restored onto another device cannot be taken back.
+  The ble1810-fingerprints folder (one dedup journal per standard-BLE monitor,
+  named with the monitor's address) is excluded as a whole because backup
+  rules take no wildcards; the app itself moves a journal written before the
+  folder existed into it and never drops one.
 -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="bp_upload_journal.json" />
         <exclude domain="file" path="blood-pressure-sync.json" />
         <exclude domain="file" path="hydration-sync.json" />
+        <exclude domain="file" path="upload_journal.json" />
+        <exclude domain="file" path="hc-sync-state.json" />
+        <exclude domain="file" path="ble1810-fingerprints" />
         <exclude domain="database" path="blood_pressure.db" />
         <exclude domain="database" path="blood_pressure.db-wal" />
         <exclude domain="database" path="blood_pressure.db-shm" />
@@ -23,6 +36,9 @@
         <exclude domain="file" path="bp_upload_journal.json" />
         <exclude domain="file" path="blood-pressure-sync.json" />
         <exclude domain="file" path="hydration-sync.json" />
+        <exclude domain="file" path="upload_journal.json" />
+        <exclude domain="file" path="hc-sync-state.json" />
+        <exclude domain="file" path="ble1810-fingerprints" />
         <exclude domain="database" path="blood_pressure.db" />
         <exclude domain="database" path="blood_pressure.db-wal" />
         <exclude domain="database" path="blood_pressure.db-shm" />
