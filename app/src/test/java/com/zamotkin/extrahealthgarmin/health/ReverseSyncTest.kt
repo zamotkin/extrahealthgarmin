@@ -605,21 +605,132 @@ class ReverseSyncTest {
         assertTrue(result.isActive)
     }
 
-    /** Catches a 429 being retried, or only the metric that met it being reported. */
+    /** Catches a 429 being retried, or another metric being asked against a rate-limited account. */
     @Test
-    fun `rate_limit_ends_the_pass_for_every_metric`() = runTest {
+    fun `a_rate_limit_ends_the_pass_with_no_further_request`() = runTest {
         val rig = Rig().apply { remote.script = { WellnessReply.RateLimited } }
-        val selected = setOf(ReverseMetric.HRV, ReverseMetric.VO2_MAX, ReverseMetric.SPO2)
+        val selected = setOf(ReverseMetric.HRV, ReverseMetric.VO2_MAX, ReverseMetric.SPO2, ReverseMetric.RESPIRATION, ReverseMetric.SKIN_TEMPERATURE)
+
+        engine(rig, selected).sync()
+
+        // HRV's first chunk and nothing else: no second request, so no pause either.
+        assertEquals(listOf(GarminWellnessPaths.hrvRange(today.minusDays(29), today.minusDays(2))), rig.remote.paths)
+        assertTrue(rig.sink.inserts.isEmpty())
+        assertEquals(0, rig.pauses)
+    }
+
+    /** Catches a metric the 429 never touched being reported rate limited, or stamped with its error. */
+    @Test
+    fun `only_the_refused_metric_is_reported_rate_limited`() = runTest {
+        val rig = Rig()
+        rig.remote.script = { path ->
+            when {
+                path.startsWith("/hrv-service") -> rangeOf(path).let { (from, to) ->
+                    WellnessReply.Ok(hrvBody(*dates(from, to).map { it to 40.0 }.toTypedArray()))
+                }
+                path.startsWith("/metrics-service") -> rangeOf(path).let { (from, to) ->
+                    WellnessReply.Ok(vo2Body(*dates(from, to).map { vo2Element(it, 40.0, 38.0) }.toTypedArray()))
+                }
+                else -> WellnessReply.Ok(nightBody(dateOf(path)))
+            }
+        }
+        val selected = setOf(ReverseMetric.HRV, ReverseMetric.VO2_MAX, ReverseMetric.SPO2, ReverseMetric.RESPIRATION, ReverseMetric.SKIN_TEMPERATURE)
+        val sync = engine(rig, selected)
+        sync.sync()
+        val statsBefore = rig.store.state.stats
+        val anchorsBefore = rig.store.state.anchors
+        assertTrue(
+            "a good pass leaves every metric its figures and no error",
+            selected.all { metric -> statsBefore.getValue(metric).let { it.writtenTotal > 0 && it.lastError == null } }
+        )
+        rig.remote.paths.clear()
+
+        // The next day, HRV's first request is refused with a 429.
+        today = today.plusDays(1)
+        rig.remote.script = { WellnessReply.RateLimited }
+        val result = sync.sync()
+
+        assertEquals(ReverseMetricOutcome(ReverseMetricStatus.RATE_LIMITED), result.outcomes.getValue(ReverseMetric.HRV))
+        assertEquals("RATE_LIMITED", rig.store.state.stats.getValue(ReverseMetric.HRV).lastError)
+        assertEquals(1, rig.remote.paths.size)
+        assertTrue(result.isActive)
+        // Every other metric was never asked: skipped, with its figures and anchor exactly as the good pass left them.
+        for (metric in selected - ReverseMetric.HRV) {
+            assertEquals("$metric", ReverseMetricOutcome(ReverseMetricStatus.SKIPPED), result.outcomes.getValue(metric))
+            assertEquals("$metric", statsBefore.getValue(metric), rig.store.state.stats.getValue(metric))
+            assertEquals("$metric", anchorsBefore.getValue(metric), rig.store.state.anchors[metric])
+        }
+    }
+
+    /** Catches a refused shared night being charged to a range metric that finished before it, or the nights before it being lost. */
+    @Test
+    fun `a_rate_limit_on_a_sleep_night_leaves_the_other_sleep_metrics_untouched`() = runTest {
+        val rig = Rig()
+        rig.remote.script = { path ->
+            when {
+                path.startsWith("/hrv-service") -> rangeOf(path).let { (from, to) ->
+                    WellnessReply.Ok(hrvBody(*dates(from, to).map { it to 40.0 }.toTypedArray()))
+                }
+                dateOf(path) == today.minusDays(27) -> WellnessReply.RateLimited
+                else -> WellnessReply.Ok(nightBody(dateOf(path)))
+            }
+        }
+        val selected = setOf(ReverseMetric.HRV, ReverseMetric.SPO2, ReverseMetric.RESPIRATION, ReverseMetric.SKIN_TEMPERATURE)
         val result = engine(rig, selected).sync()
 
+        // HRV's two chunks, then the walk's first three nights; the refusal ends the pass right there.
         assertEquals(
-            selected.associateWith { ReverseMetricOutcome(ReverseMetricStatus.RATE_LIMITED) },
-            result.outcomes
+            listOf(
+                GarminWellnessPaths.hrvRange(today.minusDays(29), today.minusDays(2)),
+                GarminWellnessPaths.hrvRange(today.minusDays(1), today),
+                GarminWellnessPaths.sleepNight(today.minusDays(29)),
+                GarminWellnessPaths.sleepNight(today.minusDays(28)),
+                GarminWellnessPaths.sleepNight(today.minusDays(27))
+            ),
+            rig.remote.paths
         )
-        assertEquals(1, rig.remote.paths.size)
-        assertTrue(rig.store.state.anchors.isEmpty())
-        selected.forEach { assertEquals("RATE_LIMITED", rig.store.state.stats.getValue(it).lastError) }
-        assertEquals(0, rig.pauses)
+        // The range metric runs before the sleep walk and finished whole: it is reported by what it wrote, not by the refusal.
+        assertEquals(ReverseMetricOutcome(ReverseMetricStatus.OK, written = 30), result.outcomes.getValue(ReverseMetric.HRV))
+        assertEquals(today, rig.store.state.anchors[ReverseMetric.HRV])
+        assertNull(rig.store.state.stats.getValue(ReverseMetric.HRV).lastError)
+        // The three sleep metrics share the refused request: each reports it, keeping the two nights before it.
+        for (metric in listOf(ReverseMetric.SPO2, ReverseMetric.RESPIRATION, ReverseMetric.SKIN_TEMPERATURE)) {
+            assertEquals("$metric", ReverseMetricOutcome(ReverseMetricStatus.RATE_LIMITED, written = 2), result.outcomes.getValue(metric))
+            assertEquals("$metric", 2, rig.ids(metric).size)
+            assertEquals("$metric", today.minusDays(28), rig.store.state.anchors[metric])
+            assertEquals("$metric", setOf(today.minusDays(29), today.minusDays(28)), rig.store.state.journal[metric])
+            assertEquals("$metric", "RATE_LIMITED", rig.store.state.stats.getValue(metric).lastError)
+        }
+    }
+
+    /** Catches a sleep metric whose window starts after the refused night being reported rate limited: no request went out for it. */
+    @Test
+    fun `a_sleep_metric_not_yet_due_is_skipped_when_a_night_is_rate_limited`() = runTest {
+        val rig = Rig()
+        rig.remote.script = { path ->
+            if (dateOf(path) == today.minusDays(27)) WellnessReply.RateLimited else WellnessReply.Ok(nightBody(dateOf(path)))
+        }
+        val upToDate = ReverseMetricStats(writtenTotal = 5, lastSuccessEpochMs = 1_000L)
+        rig.store.state = ReverseSyncState(
+            enabled = true,
+            metrics = setOf(ReverseMetric.SPO2, ReverseMetric.RESPIRATION, ReverseMetric.SKIN_TEMPERATURE),
+            // Skin temperature is nearly up to date: its window starts five days back, after the refused night.
+            anchors = mapOf(ReverseMetric.SKIN_TEMPERATURE to today.minusDays(3)),
+            journal = mapOf(ReverseMetric.SKIN_TEMPERATURE to dates(today.minusDays(29), today.minusDays(6)).toSet()),
+            stats = mapOf(ReverseMetric.SKIN_TEMPERATURE to upToDate)
+        )
+
+        val result = engine(rig).sync()
+
+        assertEquals(3, rig.remote.paths.size)
+        assertEquals(ReverseMetricOutcome(ReverseMetricStatus.RATE_LIMITED, written = 2), result.outcomes.getValue(ReverseMetric.SPO2))
+        assertEquals(ReverseMetricOutcome(ReverseMetricStatus.RATE_LIMITED, written = 2), result.outcomes.getValue(ReverseMetric.RESPIRATION))
+        assertEquals(ReverseMetricOutcome(ReverseMetricStatus.SKIPPED), result.outcomes.getValue(ReverseMetric.SKIN_TEMPERATURE))
+        // Never asked: its anchor, journal and figures are exactly as they were.
+        assertEquals(today.minusDays(3), rig.store.state.anchors[ReverseMetric.SKIN_TEMPERATURE])
+        assertEquals(dates(today.minusDays(29), today.minusDays(6)).toSet(), rig.store.state.journal[ReverseMetric.SKIN_TEMPERATURE])
+        assertEquals(upToDate, rig.store.state.stats.getValue(ReverseMetric.SKIN_TEMPERATURE))
+        assertEquals("RATE_LIMITED", rig.store.state.stats.getValue(ReverseMetric.SPO2).lastError)
     }
 
     /** Catches a rejected session being tried again for the remaining metrics, or the nights before it being forgotten. */
@@ -915,8 +1026,9 @@ class ReverseSyncTest {
 
         assertEquals(selected, result.outcomes.keys)
         assertEquals(ReverseMetricStatus.PERMISSION_MISSING, result.outcomes.getValue(ReverseMetric.SPO2).status)
-        assertEquals(ReverseMetricStatus.RATE_LIMITED, result.outcomes.getValue(ReverseMetric.SKIN_TEMPERATURE).status)
         assertEquals(ReverseMetricStatus.RATE_LIMITED, result.outcomes.getValue(ReverseMetric.HRV).status)
+        // Skin temperature was never asked: the pass ended at HRV's refusal.
+        assertEquals(ReverseMetricStatus.SKIPPED, result.outcomes.getValue(ReverseMetric.SKIN_TEMPERATURE).status)
         assertTrue(result.isActive)
     }
 
@@ -935,6 +1047,17 @@ class ReverseSyncTest {
         // ReverseMetric order (HRV, SPO2, ..., VO2_MAX, ...), a count only where something was written, never a detail.
         assertEquals("HRV=OK(3), SPO2=SCHEMA_MISMATCH, VO2_MAX=RETRYABLE(2)", result.summary())
         assertEquals("NO_DATA has no count", "HRV=NO_DATA", ReverseSyncResult(mapOf(ReverseMetric.HRV to ReverseMetricOutcome(ReverseMetricStatus.NO_DATA)), 1L).summary())
+        assertEquals(
+            "a skipped metric prints like any other status",
+            "HRV=SKIPPED, VO2_MAX=RATE_LIMITED",
+            ReverseSyncResult(
+                linkedMapOf(
+                    ReverseMetric.HRV to ReverseMetricOutcome(ReverseMetricStatus.SKIPPED),
+                    ReverseMetric.VO2_MAX to ReverseMetricOutcome(ReverseMetricStatus.RATE_LIMITED)
+                ),
+                1L
+            ).summary()
+        )
         assertEquals("inactive", ReverseSyncResult.INACTIVE.summary())
     }
 
@@ -945,6 +1068,10 @@ class ReverseSyncTest {
         assertNull(ReverseSyncResult.INACTIVE.passEpochMs)
         assertFalse(ReverseSyncResult.INACTIVE.isActive)
         assertFalse("a switched-off pass is inactive too", ReverseSyncResult(mapOf(ReverseMetric.HRV to ReverseMetricOutcome(ReverseMetricStatus.NOT_ENABLED)), null).isActive)
+        assertTrue(
+            "a metric skipped by a rate limit ran in an active pass",
+            ReverseSyncResult(mapOf(ReverseMetric.HRV to ReverseMetricOutcome(ReverseMetricStatus.SKIPPED)), 1L).isActive
+        )
     }
 
     /** Catches two passes interleaving their requests, or the second one overwriting the first one's journal. */

@@ -22,6 +22,13 @@ enum class ReverseMetricStatus {
     UNAVAILABLE,
     LOGIN_REQUIRED,
     RATE_LIMITED,
+    /**
+     * The pass ended before this metric was requested, because another
+     * metric's request was rate limited; nothing was requested for it and
+     * its anchor, journal and statistics are untouched — the next pass runs
+     * it as if nothing had happened.
+     */
+    SKIPPED,
     RETRYABLE,
     SCHEMA_MISMATCH,
     WRITE_FAILED

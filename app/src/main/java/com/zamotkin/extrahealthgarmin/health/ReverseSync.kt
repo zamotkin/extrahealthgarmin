@@ -77,7 +77,10 @@ data class ReverseSyncResult(val outcomes: Map<ReverseMetric, ReverseMetricOutco
  * failed date or chunk leaves both exactly where the last completed one put
  * them, so the next pass resumes right there. A failure of one metric never
  * holds back another; only a rejected session or a rate limit ends the whole
- * pass. Never throws; [CancellationException] is rethrown.
+ * pass. A rate limit reports the metrics of the refused request alone: every
+ * metric no request went out for is [ReverseMetricStatus.SKIPPED] and keeps
+ * its anchor, journal and statistics. Never throws;
+ * [CancellationException] is rethrown.
  *
  * [sync] and [backfill] of one instance are serialized by a mutex held for
  * the whole pass, so the foreground pass and the background worker share one
@@ -182,8 +185,10 @@ class ReverseSync(
     /**
      * What one reply means, shared by both groups of metrics: the table of
      * the pass algorithm with its two pass-ending rows ([Login], [Limited]).
-     * [Items] holds what the parser produced, typed by the metric's own
-     * record function.
+     * Both end the pass where they happen; [Limited] reports only the metrics
+     * of the refused request, and every metric not requested yet ends as
+     * [ReverseMetricStatus.SKIPPED]. [Items] holds what the parser produced,
+     * typed by the metric's own record function.
      */
     private sealed class Reading {
         /** The body parsed; [items] may be empty (nothing usable in it). */
@@ -215,7 +220,13 @@ class ReverseSync(
         private val handedIds = HashSet<String>()
         private var requests = 0
         private var dayRequests = 0
-        /** Set when a reply ends the whole pass: every metric not finished yet reports it. */
+        /** The metrics a request went out for in this pass; a rate limit ends it before the others. */
+        private val requested = HashSet<ReverseMetric>()
+        /**
+         * Set when a reply ends the whole pass: every metric not finished yet
+         * reports it — under a rate limit only the metrics of the refused
+         * request do; the ones no request went out for are skipped.
+         */
         private var passEnd: ReverseMetricStatus? = null
 
         suspend fun run(): ReverseSyncResult {
@@ -267,6 +278,7 @@ class ReverseSync(
             record: (Any?) -> Record?
         ) {
             for ((from, to) in GarminWellnessPaths.chunks(windowStart(metric), today)) {
+                requested += metric
                 val reply = get(rangePath(metric, from, to))
                 when (val reading = read(reply, parse)) {
                     is Reading.Items -> {
@@ -299,6 +311,7 @@ class ReverseSync(
                         return
                     }
                     Reading.Limited -> {
+                        outcomes[metric] = ReverseMetricOutcome(ReverseMetricStatus.RATE_LIMITED, writtenOf(metric))
                         passEnd = ReverseMetricStatus.RATE_LIMITED
                         return
                     }
@@ -328,6 +341,7 @@ class ReverseSync(
 
         private suspend fun night(date: LocalDate, due: List<ReverseMetric>) {
             dayRequests++
+            requested += due
             val reply = get(GarminWellnessPaths.sleepNight(date))
             when (val reading = read(reply, GarminSleepNight::parse)) {
                 is Reading.Items -> {
@@ -344,7 +358,11 @@ class ReverseSync(
                 }
                 is Reading.Retry -> due.forEach { outcomes[it] = retryableOutcome(reading.reason, writtenOf(it)) }
                 Reading.Login -> passEnd = ReverseMetricStatus.LOGIN_REQUIRED
-                Reading.Limited -> passEnd = ReverseMetricStatus.RATE_LIMITED
+                Reading.Limited -> {
+                    // The metrics of the refused request share its end; the walk stops there.
+                    due.forEach { outcomes[it] = ReverseMetricOutcome(ReverseMetricStatus.RATE_LIMITED, writtenOf(it)) }
+                    passEnd = ReverseMetricStatus.RATE_LIMITED
+                }
             }
         }
 
@@ -380,14 +398,24 @@ class ReverseSync(
             return ReverseSyncResult(outcomes, null)
         }
 
-        /** The outcomes of the metrics the pass did not reach, then the stats of every selected metric, then the final save. */
+        /**
+         * The outcomes of the metrics the pass did not reach, then the stats
+         * of every selected metric, then the final save. A rate limit is the
+         * one end that reports only the metrics of the refused request: a
+         * metric no request went out for is [ReverseMetricStatus.SKIPPED];
+         * one whose walk completed before the refusal is reported by what it
+         * wrote. A rejected session reports every remaining metric, as none
+         * of them can run without it.
+         */
         private fun finish(): ReverseSyncResult {
             val end = passEnd
             for (metric in active) {
                 if (metric in outcomes) continue
                 val count = writtenOf(metric)
                 outcomes[metric] = when {
-                    end != null -> ReverseMetricOutcome(end, count)
+                    end == ReverseMetricStatus.RATE_LIMITED && metric !in requested -> ReverseMetricOutcome(ReverseMetricStatus.SKIPPED)
+                    // The metrics of a refused request already carry its status.
+                    end != null && end != ReverseMetricStatus.RATE_LIMITED -> ReverseMetricOutcome(end, count)
                     count > 0 -> ReverseMetricOutcome(ReverseMetricStatus.OK, count)
                     else -> ReverseMetricOutcome(ReverseMetricStatus.NO_DATA)
                 }
@@ -397,7 +425,11 @@ class ReverseSync(
             return ReverseSyncResult(outcomes, nowEpochMs)
         }
 
-        /** Every selected metric's stats after this pass: a success is stamped and clears the error, a failure is labelled. */
+        /**
+         * Every selected metric's stats after this pass: a success is stamped
+         * and clears the error, a failure is labelled, a skipped metric keeps
+         * its own — nothing was requested for it.
+         */
         private fun endStats(): Map<ReverseMetric, ReverseMetricStats> {
             val stats = state.stats.toMutableMap()
             for (metric in selected) {
@@ -406,6 +438,7 @@ class ReverseSync(
                 stats[metric] = when (outcome.status) {
                     ReverseMetricStatus.OK, ReverseMetricStatus.NO_DATA ->
                         before.copy(lastSuccessEpochMs = nowEpochMs, lastError = null, lastDigest = null)
+                    ReverseMetricStatus.SKIPPED -> before
                     ReverseMetricStatus.SCHEMA_MISMATCH -> before.copy(lastError = label(outcome), lastDigest = outcome.detail)
                     else -> before.copy(lastError = label(outcome), lastDigest = null)
                 }
