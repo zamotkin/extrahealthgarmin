@@ -243,7 +243,7 @@ Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
   (garth/python-garminconnect wire contract); tokens live in `GarminTokenStore`, AES-encrypted by
   `TokenCrypto` (Android Keystore, alias `extrahealthgarmin_di_tokens`). `FitWeightFileBuilder`
   encodes weigh-ins into a FIT weight_scale file (official Garmin FIT SDK); `GarminUploadClient`
-  uploads it; `UploadJournal` is the timestamp dedup journal; `FitBloodPressureFileBuilder`
+  uploads it; `UploadJournal` is the dedup journal of uploaded weigh-ins (time and weight; excluded from backup); `FitBloodPressureFileBuilder`
   encodes blood-pressure readings into a FIT blood_pressure file; `BpUploadJournal` is the
   composite-key (timestamp, userSlot) dedup journal with merge-on-save; `RedactingHttpLogger`
   keeps secrets out of debug logs (inactive in release). `garmin/wellness/` (ADR-12) holds the
