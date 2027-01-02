@@ -37,6 +37,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.zamotkin.extrahealthgarmin.BuildConfig
 import com.zamotkin.extrahealthgarmin.R
 import com.zamotkin.extrahealthgarmin.update.UpdateWiring
 import com.zamotkin.extrahealthgarmin.ui.MainUiState
@@ -234,17 +235,30 @@ private fun NavHostController.navigateTab(route: String) {
 }
 
 /**
+ * The paragraphs of the Health Connect rationale, as string resources in
+ * reading order: the body always, and the update check's paragraph only in
+ * a build that carries the self-updater ([selfUpdate] =
+ * `BuildConfig.GITHUB_SELF_UPDATE`) - a Play build never runs that check,
+ * so its rationale must not claim it. Pure; the dialog resolves the text.
+ */
+internal fun privacyPolicyBodyResources(selfUpdate: Boolean): List<Int> =
+    listOf(R.string.hc_privacy_policy_body) +
+        if (selfUpdate) listOf(R.string.hc_privacy_policy_body_updates) else emptyList()
+
+/**
  * Privacy-policy dialog for the VIEW_PERMISSION_USAGE rationale launch: a
- * plain scrollable text, EN/RU via R.string.
+ * plain scrollable text, EN/RU via R.string - [privacyPolicyBodyResources]
+ * composed as paragraphs.
  */
 @Composable
 private fun PrivacyPolicyDialog(onDismiss: () -> Unit) {
+    val paragraphs = privacyPolicyBodyResources(BuildConfig.GITHUB_SELF_UPDATE).map { stringResource(it) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.hc_privacy_policy_title)) },
         text = {
             Text(
-                text = stringResource(R.string.hc_privacy_policy_body),
+                text = paragraphs.joinToString("\n\n"),
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier
                     .heightIn(max = 360.dp)
