@@ -39,6 +39,7 @@ import com.zamotkin.extrahealthgarmin.ui.LatestBpUi
 import com.zamotkin.extrahealthgarmin.ui.MainUiState
 import com.zamotkin.extrahealthgarmin.ui.MainViewModel
 import com.zamotkin.extrahealthgarmin.ui.WeighInHeroUi
+import com.zamotkin.extrahealthgarmin.ui.canSyncNow
 import com.zamotkin.extrahealthgarmin.ui.common.BloodPressureCategory
 import com.zamotkin.extrahealthgarmin.ui.common.ReverseHomeProblem
 import com.zamotkin.extrahealthgarmin.ui.common.ReverseHomeUi
@@ -132,8 +133,7 @@ fun HomeScreen(
         TransientOutcome(s)
 
         Spacer(modifier = Modifier.height(20.dp))
-        val canSync =
-            s.hcAvailable == true && s.hcPermissionsGranted && !s.hcSyncRunning
+        val canSync = s.canSyncNow()
         // Haptic confirm on the primary action (task xlg.8): the tap that
         // starts the sync pass acknowledges itself.
         val haptics = LocalHapticFeedback.current

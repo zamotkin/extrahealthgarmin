@@ -332,7 +332,11 @@ Packages under `app/src/main/java/com/zamotkin/extrahealthgarmin/`:
   weigh-in backfill; not the export's own backfill) and still runs the blood-pressure, hydration
   and reverse phases under their own gates, leaving Home in no uploading state — the status
   line's "Health Connect needs permissions" explains the skipped pass; Health Connect unavailable
-  still gates everything. `MainUiState.reverseHome`
+  still gates everything. Home's "Sync now" button is enabled by the pure `MainUiState.canSyncNow()`
+  (next to `uploadSummary` in `ui/`): without the weigh-in permissions it is pressable exactly while
+  the export's Home line shows (`reverseHome != null` — the export is on); the resume pass keeps its
+  own weigh-in-permissions gate on purpose (the app-open worker pass already covers app opens
+  without them). `MainUiState.reverseHome`
   (`ReverseHomeUi?`) is recomputed from `HealthSyncFacade.reverseOverview()` after every status
   refresh and every pass; `onScreenResume` throttles the resume-triggered pass to one per 5 min.
 

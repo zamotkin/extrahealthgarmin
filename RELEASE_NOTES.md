@@ -12,21 +12,24 @@ export alone and granted only the export's write permissions never got an
 export: not by "Sync now", not by the export's own backfill, and not in the
 background, where a pass refused by Health Connect for the missing read was
 dropped whole — before its update check too. 3.5.1 lifts that: the export
-and the other phases now run without the weigh-in read permissions, and a
-background pass refused for the missing read keeps going instead of
-stopping. The unit suite grew to 1361 tests and stays green.
+and the other phases now run without the weigh-in read permissions, the
+"Sync now" button is enabled while the export is on, and a background pass
+refused for the missing read keeps going instead of stopping. The unit
+suite grew to 1362 tests and stays green.
 
 ### What changed
 
 - **The export and the other sync phases no longer need the weigh-in read
-  permissions.** "Sync now", the resume pass and the export's own backfill
-  now skip only the weigh-in pass itself when the weigh-in read permissions
-  are not granted — the blood-pressure, hydration and export passes run
-  under their own gates, and the export's backfill works too. With the
-  weigh-in permissions granted nothing changes, and while Health Connect
-  itself is unavailable nothing runs, as before. Home's status line "Health
-  Connect needs permissions" stays as the explanation for the skipped
-  weigh-in pass
+  permissions.** "Sync now" is enabled while the export is switched on even
+  without them, the export's own backfill works, and the background passes
+  run their blood-pressure, hydration and export phases — each of these
+  passes skips only the weigh-in pass itself, so nothing is asked for that
+  the pass does not need. (The automatic pass on screen resume still waits
+  for the weigh-in permissions; the background pass on every app open
+  covers that case.) With the weigh-in permissions granted nothing changes,
+  and while Health Connect itself is unavailable nothing runs, as before.
+  Home's status line "Health Connect needs permissions" stays as the
+  explanation for the skipped weigh-in pass
 - **A refused background pass no longer stops before the update check.**
   When Health Connect refuses the weigh-in read of a background pass —
   permissions revoked mid-run or background reads unsupported — the pass is

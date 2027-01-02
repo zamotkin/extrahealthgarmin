@@ -615,4 +615,63 @@ class MainViewModelUploadTest {
             MainUiState(uploadStatus = GarminUploadStatus.LOGIN_REQUIRED).uploadSummary()
         )
     }
+
+    // ------------------------------------------------------------------ //
+    //  The "Sync now" button gate (bug tefal2garmin-9i9l)                //
+    // ------------------------------------------------------------------ //
+
+    /** One line for the export's Home line: the export is on. */
+    private fun exportOn() = com.zamotkin.extrahealthgarmin.ui.common.ReverseHomeUi(
+        metricLabels = emptyList(),
+        lastPassEpochMs = 1_000L,
+        problem = null
+    )
+
+    /**
+     * Pins [com.zamotkin.extrahealthgarmin.ui.canSyncNow]: without the
+     * weigh-in read permissions the button stays dead UNLESS the export is
+     * on — a user who installed the app for the export alone must be able
+     * to press it (bug tefal2garmin-9i9l). A blood-pressure-only user
+     * without the weigh-in permissions stays out of scope: the rule does
+     * not widen for them.
+     */
+    @Test
+    fun canSyncNow_allows_the_export_user_without_the_weigh_in_permissions() {
+        // The weigh-in permissions missing, the export on: pressable.
+        assertTrue(
+            MainUiState(hcAvailable = true, hcPermissionsGranted = false, reverseHome = exportOn())
+                .canSyncNow()
+        )
+
+        // The weigh-in permissions missing, the export off: not pressable.
+        assertFalse(
+            MainUiState(hcAvailable = true, hcPermissionsGranted = false, reverseHome = null)
+                .canSyncNow()
+        )
+
+        // Health Connect unavailable: never pressable, whatever else holds.
+        assertFalse(
+            MainUiState(hcAvailable = false, hcPermissionsGranted = false, reverseHome = exportOn())
+                .canSyncNow()
+        )
+        assertFalse(
+            MainUiState(hcAvailable = null, hcPermissionsGranted = true, reverseHome = exportOn())
+                .canSyncNow()
+        )
+
+        // A pass in flight: not pressable, whatever else holds.
+        assertFalse(
+            MainUiState(
+                hcAvailable = true, hcPermissionsGranted = true,
+                hcSyncRunning = true, reverseHome = exportOn()
+            ).canSyncNow()
+        )
+
+        // The weigh-in permissions granted: pressable, export or not.
+        assertTrue(MainUiState(hcAvailable = true, hcPermissionsGranted = true).canSyncNow())
+        assertTrue(
+            MainUiState(hcAvailable = true, hcPermissionsGranted = true, reverseHome = exportOn())
+                .canSyncNow()
+        )
+    }
 }

@@ -251,9 +251,10 @@ class SyncWorker(
         ): SyncResult? = try {
             sync()
         } catch (e: SecurityException) {
-            // Permissions revoked while the pass was running (or background
-            // reads unsupported): degrade quietly, never crash the process.
-            Log.w(TAG, "Health Connect permissions revoked mid-run; dropping this pass", e)
+            // The read permission was refused (never granted, revoked
+            // mid-run, or background reads unsupported): degrade quietly,
+            // never crash the process.
+            Log.w(TAG, "Health Connect refused the weigh-in read; running the rest of the pass", e)
             // Foreground reads still granted = background reads unsupported, not a revocation.
             val revoked = runCatching { !facade.status().permissionsGranted }.getOrDefault(false)
             if (revoked) alerts.onPass(PassOutcome.ACCESS_LOST)

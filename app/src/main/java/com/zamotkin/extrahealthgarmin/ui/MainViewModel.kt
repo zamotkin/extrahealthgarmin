@@ -193,6 +193,18 @@ fun MainUiState.uploadSummary(): UploadSummary? = when (uploadStatus) {
     GarminUploadStatus.LOGIN_REQUIRED -> UploadSummary(R.string.login_required)
 }
 
+/**
+ * Whether Home's "Sync now" button is pressable: Health Connect available,
+ * no pass in flight, and a phase the button can start — the weigh-in pass
+ * needs its read permissions, the reverse export only the export being on
+ * ([MainUiState.reverseHome], null while its master switch is off; bug
+ * tefal2garmin-9i9l: a user who installed the app for the export alone can
+ * press the button). Pure mapping — the button's gate, unit-testable like
+ * [uploadSummary] above.
+ */
+fun MainUiState.canSyncNow(): Boolean =
+    hcAvailable == true && !hcSyncRunning && (hcPermissionsGranted || reverseHome != null)
+
 class MainViewModel(
     private val garminUploader: GarminUploadOrchestrator,
     application: Application,
@@ -576,6 +588,10 @@ class MainViewModel(
         viewModelScope.launch {
             refreshHcStatusOnce()
             val state = _uiState.value ?: return@launch
+            // Deliberately still gated on the weigh-in permissions (bug
+            // tefal2garmin-9i9l fixed only the button's gate): the app-open
+            // worker pass already covers app opens without them, and the
+            // throttle leans on the weigh-in engine's last-sync stamp.
             if (state.hcAvailable != true || !state.hcPermissionsGranted) return@launch
             val last = state.hcLastSyncEpochMs
             if (last == null || clock() - last >= RESUME_SYNC_THROTTLE_MS) {
