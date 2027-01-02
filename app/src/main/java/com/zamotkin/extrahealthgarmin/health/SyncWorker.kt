@@ -46,8 +46,9 @@ import java.util.concurrent.TimeUnit
  *
  * Background reads: on providers where READ_HEALTH_DATA_IN_BACKGROUND cannot
  * be granted (Android 14 or an old Health Connect apk) the read calls throw
- * SecurityException mid-pass. That is a degradation, not a failure — the pass
- * is dropped with success and manual foreground sync keeps working.
+ * SecurityException mid-pass. That is a degradation, not a failure — the
+ * refused weigh-in read is dropped ([runWeighInPhase]), the pass's other
+ * phases still run and the pass ends with success (bug tefal2garmin-9i9l).
  *
  * Problems the user has to fix (sign-in gone, permissions revoked, records
  * rejected, a day of failures, app pausing) become notifications via
@@ -62,25 +63,22 @@ class SyncWorker(
         val facade = HealthSyncWiring.facade(applicationContext)
         val alerts = SyncAlertNotifier(applicationContext)
         return try {
-            val result = facade.sync()
-            alerts.onPass(
-                SyncAlerts.outcomeOf(result),
-                (result as? SyncResult.PartialUploaded)?.failureMessages?.size ?: 0
-            )
+            // Null = Health Connect refused the weigh-in read (see
+            // [runWeighInPhase]): the rest of the pass still runs and the
+            // worker still succeeds (bug tefal2garmin-9i9l).
+            val result = runWeighInPhase(facade, alerts) { facade.sync() }
+            if (result != null) {
+                alerts.onPass(
+                    SyncAlerts.outcomeOf(result),
+                    (result as? SyncResult.PartialUploaded)?.failureMessages?.size ?: 0
+                )
+            }
             syncBloodPressure(facade, alerts)
             syncHydration(facade)
             syncBleBloodPressure()
             syncReverseExport(facade)
             checkForUpdate()
-            mapSyncResult(result)
-        } catch (e: SecurityException) {
-            // Permissions revoked while the pass was running (or background
-            // reads unsupported): degrade quietly, never crash the process.
-            Log.w(TAG, "Health Connect permissions revoked mid-run; dropping this pass", e)
-            // Foreground reads still granted = background reads unsupported, not a revocation.
-            val revoked = runCatching { !facade.status().permissionsGranted }.getOrDefault(false)
-            if (revoked) alerts.onPass(PassOutcome.ACCESS_LOST)
-            ListenableWorker.Result.success()
+            result?.let { mapSyncResult(it) } ?: ListenableWorker.Result.success()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -231,6 +229,35 @@ class SyncWorker(
             is SyncResult.Uploaded -> ListenableWorker.Result.success()
             is SyncResult.PartialUploaded -> ListenableWorker.Result.success()
             SyncResult.LoginRequired -> ListenableWorker.Result.success()
+        }
+
+        /**
+         * One best-effort guard around the weigh-in pass, like
+         * [runUpdatePhase] around the update check: a SecurityException (the
+         * weigh-in read permissions refused — never granted, revoked
+         * mid-run, or background reads unsupported on this provider) is a
+         * degradation, not a failure — the same log line and ACCESS_LOST
+         * rule as always, `null` answered so the pass's later phases still
+         * run and the worker still ends with success (bug tefal2garmin-9i9l:
+         * the export and the update check no longer wait behind the weigh-in
+         * permissions). Any other exception propagates to [doWork]'s retry
+         * ladder. In the companion, like [mapSyncResult], so the guard is
+         * JVM-unit-testable without the work-testing artifact.
+         */
+        internal suspend fun runWeighInPhase(
+            facade: HealthSyncFacade,
+            alerts: SyncAlertNotifier,
+            sync: suspend () -> SyncResult
+        ): SyncResult? = try {
+            sync()
+        } catch (e: SecurityException) {
+            // Permissions revoked while the pass was running (or background
+            // reads unsupported): degrade quietly, never crash the process.
+            Log.w(TAG, "Health Connect permissions revoked mid-run; dropping this pass", e)
+            // Foreground reads still granted = background reads unsupported, not a revocation.
+            val revoked = runCatching { !facade.status().permissionsGranted }.getOrDefault(false)
+            if (revoked) alerts.onPass(PassOutcome.ACCESS_LOST)
+            null
         }
 
         /**

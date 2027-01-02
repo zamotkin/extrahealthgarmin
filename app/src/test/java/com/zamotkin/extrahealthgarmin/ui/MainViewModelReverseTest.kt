@@ -63,13 +63,16 @@ class MainViewModelReverseTest {
     /** Facade members in call order — `sync`, `bp`, `hydration`, `reverse`, `overview`. */
     private val calls = mutableListOf<String>()
 
+    /** Whether the provider reports the weigh-in read permissions as granted. */
+    private var hcGranted: Boolean = true
+
     private var reverseResult: ReverseSyncResult = ReverseSyncResult.INACTIVE
     private var reverseException: Exception? = null
     private var overview: ReverseOverview? = null
     private var overviewException: Exception? = null
 
     private val fakeFacade = object : HealthSyncFacade {
-        override suspend fun status() = HcStatusSnapshot(HcSdkStatus.Available, true)
+        override suspend fun status() = HcStatusSnapshot(HcSdkStatus.Available, hcGranted)
 
         override suspend fun sync(): SyncResult {
             calls += "sync"
@@ -163,6 +166,17 @@ class MainViewModelReverseTest {
     private fun refreshReady() {
         viewModel.refreshHcStatus()
         pumpUntil { it.hcAvailable == true && it.hcPermissionsGranted && calls.contains("overview") }
+    }
+
+    /**
+     * The scale-less user's world (bug tefal2garmin-9i9l): Health Connect
+     * available, the weigh-in read permissions never granted — only the
+     * metrics' write permissions are.
+     */
+    private fun refreshWithoutWeighInPermissions() {
+        hcGranted = false
+        viewModel.refreshHcStatus()
+        pumpUntil { it.hcAvailable == true && !it.hcPermissionsGranted && calls.contains("overview") }
     }
 
     /** A pass whose every metric ended with [status]. */
@@ -259,6 +273,47 @@ class MainViewModelReverseTest {
         val state = viewModel.uiState.value!!
         assertNull("an export backfill is not a weigh-in upload: Home shows no outcome line for it", state.uploadStatus)
         assertFalse(state.showLoginDialog)
+    }
+
+    /**
+     * Catches bug tefal2garmin-9i9l: without the weigh-in read permissions
+     * the whole pass used to return before any phase, so a user with no
+     * scale never got the export by any button.
+     */
+    @Test
+    fun `sync_without_the_weigh_in_permissions_runs_the_optional_phases_only`() {
+        refreshWithoutWeighInPermissions()
+        calls.clear()
+
+        viewModel.syncNow()
+        pumpUntil { !it.hcSyncRunning && calls.contains("reverse") }
+
+        assertEquals(
+            "no weigh-in pass, but every phase that needs no weigh-in read",
+            listOf("bp", "hydration", "reverse", "overview"),
+            calls
+        )
+        val state = viewModel.uiState.value!!
+        assertNull("the skipped weigh-in pass leaves no uploading state and no outcome", state.uploadStatus)
+        assertNull("nothing failed either", state.hcSyncError)
+        assertFalse(state.hcSyncRunning)
+    }
+
+    /** Catches the export's own backfill sharing the same gate (bug tefal2garmin-9i9l). */
+    @Test
+    fun `reverse_backfill_without_the_weigh_in_permissions_still_runs`() {
+        refreshWithoutWeighInPermissions()
+        calls.clear()
+
+        viewModel.reverseBackfill(Duration.ofDays(30))
+        pumpUntil { !it.hcSyncRunning && calls.contains("overview") }
+
+        assertEquals(
+            listOf("reverse-backfill:30", "bp", "hydration", "reverse", "overview"),
+            calls
+        )
+        assertNull(viewModel.uiState.value!!.uploadStatus)
+        assertFalse(viewModel.uiState.value!!.showLoginDialog)
     }
 
     // ------------------------------------------------------------------ //

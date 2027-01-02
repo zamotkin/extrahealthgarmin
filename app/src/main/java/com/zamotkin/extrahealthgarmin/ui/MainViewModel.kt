@@ -549,15 +549,16 @@ class MainViewModel(
     /**
      * Manual backfill of the reverse export over the last [window] (its own
      * picker in Settings, task tefal2garmin-reverse-export-l9k.5). The same
-     * state machine as [backfill]: the handed pass takes the weigh-in
-     * engine's slot and reports [SyncResult.Idle] (no weigh-in ran), so the
-     * blood-pressure, hydration and reverse phases after it run as usual -
-     * the second reverse pass is a cheap no-op over the anchors the
-     * backfill just advanced. It is not a weigh-in upload, so Home shows no
-     * upload outcome for it.
+     * state machine as [backfill], but the handed pass is NOT a weigh-in
+     * pass: it takes the weigh-in engine's slot and reports [SyncResult.Idle]
+     * (no weigh-in ran), so the blood-pressure, hydration and reverse phases
+     * after it run as usual — the second reverse pass is a cheap no-op over
+     * the anchors the backfill just advanced — and it runs without the
+     * weigh-in read permissions too (bug tefal2garmin-9i9l). It is not a
+     * weigh-in upload, so Home shows no upload outcome for it.
      */
     fun reverseBackfill(window: Duration) {
-        startSync(userInitiated = true, transientOutcome = false) {
+        startSync(userInitiated = true, transientOutcome = false, weighInPass = false) {
             hcFacade.reverseBackfill(window)
             SyncResult.Idle
         }
@@ -586,30 +587,39 @@ class MainViewModel(
     private fun startSync(
         userInitiated: Boolean,
         transientOutcome: Boolean = true,
+        weighInPass: Boolean = true,
         pass: suspend () -> SyncResult = { hcFacade.sync() }
     ) {
         val current = _uiState.value ?: return
         if (current.hcSyncRunning) return
-        if (current.hcAvailable != true || !current.hcPermissionsGranted) return
+        if (current.hcAvailable != true) return
+        // The weigh-in read permissions gate ONLY the weigh-in pass (bug
+        // tefal2garmin-9i9l): without them the blood-pressure, hydration and
+        // reverse-export phases still run under their own gates, and the
+        // status line's "Health Connect needs permissions" explains the
+        // skipped weigh-in pass. Health Connect unavailable gates everything.
+        val skipWeighIn = weighInPass && !current.hcPermissionsGranted
         updateState {
             it.copy(
                 hcSyncRunning = true,
                 hcSyncError = null,
-                uploadStatus = GarminUploadStatus.UPLOADING,
+                uploadStatus = if (skipWeighIn) null else GarminUploadStatus.UPLOADING,
                 uploadMessages = emptyList()
             )
         }
         viewModelScope.launch {
             try {
-                val weighIn = pass()
-                if (transientOutcome) {
-                    handleSyncResult(weighIn, userInitiated)
-                } else {
-                    // Not a weigh-in upload (an export backfill): Home shows
-                    // no "nothing to upload" line for it; a missing Garmin
-                    // session still surfaces as for any manual pass.
-                    updateState { it.copy(uploadStatus = null) }
-                    if (weighIn == SyncResult.LoginRequired) handleSyncResult(weighIn, userInitiated)
+                val weighIn = if (skipWeighIn) null else pass()
+                if (weighIn != null) {
+                    if (transientOutcome) {
+                        handleSyncResult(weighIn, userInitiated)
+                    } else {
+                        // Not a weigh-in upload (an export backfill): Home shows
+                        // no "nothing to upload" line for it; a missing Garmin
+                        // session still surfaces as for any manual pass.
+                        updateState { it.copy(uploadStatus = null) }
+                        if (weighIn == SyncResult.LoginRequired) handleSyncResult(weighIn, userInitiated)
+                    }
                 }
                 syncBloodPressure()
                 syncHydration()

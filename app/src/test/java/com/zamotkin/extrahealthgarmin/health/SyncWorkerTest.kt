@@ -4,19 +4,23 @@ import androidx.work.ListenableWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.mockito.Mockito
 import java.io.File
 import java.io.IOException
 import java.time.Duration
 
 /**
  * Pins the pure SyncResult -> WorkManager-outcome mapping of [SyncWorker]
- * (task 2b) on the plain JVM. The full worker loop (WorkManager scheduling,
- * SecurityException degradation) is not unit-testable without work-testing +
- * Robolectric (broken on the current JDK, see build.gradle) — the mapping
- * below is the decision table, the catch ladder around it stays trivial.
+ * (task 2b) on the plain JVM. The full worker loop (WorkManager scheduling)
+ * is not unit-testable without work-testing + Robolectric (broken on the
+ * current JDK, see build.gradle) — the decision tables below
+ * ([SyncWorker.mapSyncResult], [SyncWorker.runWeighInPhase],
+ * [SyncWorker.runUpdatePhase]) and the source pins of [SyncWorker.doWork]'s
+ * structure take their place.
  *
  * The reverse export phase (task tefal2garmin-reverse-export-l9k.4) is
  * pinned the same two ways: its guard is a companion function like
@@ -152,6 +156,102 @@ class SyncWorkerTest {
         assertTrue("the BLE phase must run after hydration: $doWork", ble > hydration)
         assertTrue("the reverse export must run after the BLE phase: $doWork", reverse > ble)
         assertTrue("the reverse export must run before the update check: $doWork", update > reverse)
+    }
+
+    /**
+     * Catches bug tefal2garmin-9i9l: a SecurityException from the weigh-in
+     * pass dropping the WHOLE worker pass, so the blood-pressure, hydration,
+     * BLE, reverse-export and update-check phases after it never ran. The
+     * weigh-in read must sit inside its own guard
+     * ([SyncWorker.runWeighInPhase]) that ends before the later phases and
+     * maps the refusal onto a success, the way `runUpdatePhase` guards the
+     * update check. Pinned by scanning the source, like the order pin above;
+     * the guard itself is pinned by its own tests.
+     */
+    @Test
+    fun `a_refused_weigh_in_read_keeps_the_later_phases_in_the_pass`() {
+        val source = File(requireNotNull(System.getProperty("user.dir")))
+            .resolve("src/main/java/com/zamotkin/extrahealthgarmin/health/SyncWorker.kt")
+        assertTrue("SyncWorker.kt must be found under the module dir", source.isFile)
+        val doWork = source.readText()
+            .substringAfter("override suspend fun doWork()")
+            .substringBefore("private suspend fun syncBloodPressure")
+
+        fun callLine(call: String): Int {
+            val matches = Regex(Regex.escape(call)).findAll(doWork).toList()
+            assertTrue("doWork must call $call exactly once, found ${matches.size}: $doWork", matches.size == 1)
+            return matches.single().range.first
+        }
+        val weighIn = callLine("runWeighInPhase(facade, alerts)")
+        val bp = callLine("syncBloodPressure(facade, alerts)")
+        val hydration = callLine("syncHydration(facade)")
+        val ble = callLine("syncBleBloodPressure()")
+        val reverse = callLine("syncReverseExport(facade)")
+        val update = callLine("checkForUpdate()")
+
+        assertTrue("the weigh-in read sits in its own guard before every later phase: $doWork", bp > weighIn)
+        assertTrue(hydration > bp)
+        assertTrue(ble > hydration)
+        assertTrue(reverse > ble)
+        assertTrue(update > reverse)
+        assertTrue(
+            "a refused weigh-in read must still end the pass with success: $doWork",
+            Regex("""\?\:\s*ListenableWorker\.Result\.success\(\)""").containsMatchIn(doWork)
+        )
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Weigh-in phase guard (bug tefal2garmin-9i9l)                       //
+    // ------------------------------------------------------------------ //
+
+    /** A facade whose status() answers the granted flag; the pass is handed in per test. */
+    private fun facade(permissionsGranted: Boolean): HealthSyncFacade = object : HealthSyncFacade {
+        override suspend fun status() = HcStatusSnapshot(HcSdkStatus.Available, permissionsGranted)
+        override suspend fun sync(): SyncResult = SyncResult.Idle
+        override suspend fun backfill(window: Duration): SyncResult = SyncResult.Idle
+        override fun lastSyncEpochMs(): Long? = null
+        override fun permissionsToRequest(): Set<String> = emptySet()
+    }
+
+    /**
+     * Pins the ACCESS_LOST rule of [SyncWorker.runWeighInPhase]: a refused
+     * weigh-in read answers `null` (the pass continues, the worker still
+     * succeeds), and the alert fires only when the foreground permissions
+     * are gone too — foreground still granted means background reads are
+     * simply unsupported, not a revocation.
+     */
+    @Test
+    fun `weigh_in_phase_maps_a_refused_read_to_null_and_raises_access_lost_only_when_revoked`() = runTest {
+        val revokedAlerts = Mockito.mock(SyncAlertNotifier::class.java)
+        assertNull(
+            SyncWorker.runWeighInPhase(facade(permissionsGranted = false), revokedAlerts) {
+                throw SecurityException("READ_WEIGHT")
+            }
+        )
+        Mockito.verify(revokedAlerts).onPass(PassOutcome.ACCESS_LOST)
+
+        val stillGrantedAlerts = Mockito.mock(SyncAlertNotifier::class.java)
+        assertNull(
+            SyncWorker.runWeighInPhase(facade(permissionsGranted = true), stillGrantedAlerts) {
+                throw SecurityException("READ_HEALTH_DATA_IN_BACKGROUND")
+            }
+        )
+        Mockito.verifyNoInteractions(stillGrantedAlerts)
+    }
+
+    /** Catches any failure of the weigh-in pass turning into a silent degradation instead of the retry ladder. */
+    @Test
+    fun `weigh_in_phase_rethrows_any_other_exception`() = runTest {
+        val alerts = Mockito.mock(SyncAlertNotifier::class.java)
+        try {
+            SyncWorker.runWeighInPhase(facade(permissionsGranted = true), alerts) {
+                throw IOException("network gone")
+            }
+            fail("a non-security failure must propagate to doWork's retry ladder")
+        } catch (e: IOException) {
+            // expected — retry() and the FAILED alert, later phases not run
+        }
+        Mockito.verifyNoInteractions(alerts)
     }
 
     // ------------------------------------------------------------------ //

@@ -65,6 +65,11 @@ class MainViewModelSyncTest {
     private var hcLastSyncAfterSync: Long? = null
     private var syncCalls = 0
 
+    /** The optional phases after the weigh-in pass (bug tefal2garmin-9i9l). */
+    private var bpSyncCalls = 0
+    private var hydrationSyncCalls = 0
+    private var reverseSyncCalls = 0
+
     /** Newest weigh-in the fake provider holds (task ui-home-dashboard). */
     private var hcLastWeighIn: WeighInMeasurement? = null
 
@@ -120,6 +125,21 @@ class MainViewModelSyncTest {
         override suspend fun sync(): SyncResult {
             syncCalls++
             return hcSyncResult
+        }
+
+        override suspend fun syncBloodPressure(): com.zamotkin.extrahealthgarmin.health.BloodPressureResult {
+            bpSyncCalls++
+            return com.zamotkin.extrahealthgarmin.health.BloodPressureResult.NOT_ENABLED
+        }
+
+        override suspend fun syncHydration(): com.zamotkin.extrahealthgarmin.health.HydrationResult {
+            hydrationSyncCalls++
+            return com.zamotkin.extrahealthgarmin.health.HydrationResult.NOT_ENABLED
+        }
+
+        override suspend fun syncReverse(): com.zamotkin.extrahealthgarmin.health.ReverseSyncResult {
+            reverseSyncCalls++
+            return com.zamotkin.extrahealthgarmin.health.ReverseSyncResult.INACTIVE
         }
 
         override suspend fun backfill(window: Duration): SyncResult {
@@ -425,6 +445,9 @@ class MainViewModelSyncTest {
         drain()
 
         assertEquals("no sync may start while HC is unavailable", 0, syncCalls)
+        assertEquals("no phase at all runs without the provider", 0, bpSyncCalls)
+        assertEquals(0, hydrationSyncCalls)
+        assertEquals(0, reverseSyncCalls)
     }
 
     // ------------------------------------------------------------------ //
