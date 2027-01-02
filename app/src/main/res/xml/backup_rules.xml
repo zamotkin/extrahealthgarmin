@@ -3,9 +3,15 @@
   API < 31 counterpart of res/xml/data_extraction_rules.xml (task
   tefal2garmin-lnm): keep blood-pressure medical data and the upload journal
   out of Android's auto-backup. See the extraction-rules file for rationale.
+  blood-pressure-sync.json and hydration-sync.json are excluded for the same
+  reason: these two state files carry readings (full waiting blood-pressure
+  readings, hydration entries); losing them in a restore costs only a fresh
+  changes token.
 -->
 <full-backup-content>
     <exclude domain="file" path="bp_upload_journal.json" />
+    <exclude domain="file" path="blood-pressure-sync.json" />
+    <exclude domain="file" path="hydration-sync.json" />
     <exclude domain="database" path="blood_pressure.db" />
     <exclude domain="database" path="blood_pressure.db-wal" />
     <exclude domain="database" path="blood_pressure.db-shm" />

@@ -5,16 +5,24 @@
   Uploaded history lives in Garmin Connect; plaintext medical rows must not leave
   the device — parity with the Keystore-encrypted Garmin tokens. The upload
   journal (timestamps + user slot) is excluded with it.
+  blood-pressure-sync.json and hydration-sync.json are excluded for the same
+  reason: these two state files carry readings (full waiting blood-pressure
+  readings, hydration entries); losing them in a restore costs only a fresh
+  changes token.
 -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="bp_upload_journal.json" />
+        <exclude domain="file" path="blood-pressure-sync.json" />
+        <exclude domain="file" path="hydration-sync.json" />
         <exclude domain="database" path="blood_pressure.db" />
         <exclude domain="database" path="blood_pressure.db-wal" />
         <exclude domain="database" path="blood_pressure.db-shm" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="bp_upload_journal.json" />
+        <exclude domain="file" path="blood-pressure-sync.json" />
+        <exclude domain="file" path="hydration-sync.json" />
         <exclude domain="database" path="blood_pressure.db" />
         <exclude domain="database" path="blood_pressure.db-wal" />
         <exclude domain="database" path="blood_pressure.db-shm" />
