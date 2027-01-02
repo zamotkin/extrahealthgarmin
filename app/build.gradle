@@ -239,7 +239,7 @@ dependencies {
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
 
     // Garmin DI OAuth2 auth client (garmin/ package) — HTTP + tests
-    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'com.squareup.okhttp3:okhttp:5.5.1'
 
     // Official Garmin FIT SDK — encodes weight_scale files for the
     // upload-service import (plain Java 8 bytecode, minSdk 21 compatible).
