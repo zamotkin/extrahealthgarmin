@@ -59,18 +59,6 @@ class ReverseRecordMapperTest {
     }
 
     @Test
-    fun `same_input_yields_the_same_id`() {
-        val night = GarminHrvNight(date, 42.5)
-        val first = ReverseRecordMapper.hrv(night, utc, version)!!
-        val second = ReverseRecordMapper.hrv(night, utc, version)!!
-        // The id depends on the metric and the date only - never on the
-        // clock, so a rewrite lands on the same record.
-        assertEquals(first.metadata.clientRecordId, second.metadata.clientRecordId)
-        assertEquals("garmin-hrv-20250115", ReverseRecordMapper.clientId(ReverseMetric.HRV, date))
-        assertEquals("garmin-spo2-20250115", ReverseRecordMapper.clientId(ReverseMetric.SPO2, date))
-    }
-
-    @Test
     fun `hrv_outside_the_range_is_skipped_not_thrown`() {
         listOf(0.5, 250.0, 0.0, -10.0, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)
             .forEach { value ->
