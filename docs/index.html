@@ -142,7 +142,7 @@
         </article>
         <article class="card card--wide card--new reveal">
           <div class="card-head"><h3>From Garmin to Health Connect</h3><span class="chip chip--new mono">New in 3.5.0</span></div>
-          <p>Opt in per metric: nightly HRV, SpO2, respiration, VO2 max and skin temperature move from Garmin Connect into Health Connect. <strong>Off by default.</strong> A 30-day backfill when a metric is switched on; no duplicates.</p>
+          <p>Opt in per metric: nightly HRV, SpO2, respiration, VO2 max and skin temperature move from Garmin Connect into Health Connect. <strong>Off by default.</strong> A 30-day backfill when a metric is switched on; no duplicates. Needs the app's Health Connect read permissions for weigh-ins to be granted first (Settings → Health Connect).</p>
         </article>
         <div class="card strip reveal">
           <div>
@@ -268,7 +268,7 @@
         <div><dt>Standard BLE monitors</dt><dd>Read through the Blood Pressure Service profile only; vendor extensions are not decoded.</dd></div>
         <div><dt>Garmin account</dt><dd>Garmin Connect (garmin.com). Garmin Connect China (garmin.cn) accounts are not supported.</dd></div>
         <div><dt>The upload</dt><dd>Uses Garmin's unofficial DI endpoint, which Garmin can change or block.</dd></div>
-        <div><dt>From Garmin to Health Connect</dt><dd>Opt-in and off by default; needs the Health Connect write permission for each metric.</dd></div>
+        <div><dt>From Garmin to Health Connect</dt><dd>Opt-in and off by default; needs the Health Connect write permission for each metric and the app's weigh-in read permissions.</dd></div>
       </dl>
     </div>
   </section>
@@ -284,7 +284,7 @@
         <details><summary>Where does my health data go?</summary><p>Only to your own Garmin Connect account. Readings stay on the phone; login tokens are encrypted in the Android Keystore. See the <a href="https://zamotkin.github.io/extrahealthgarmin/privacy-policy">full privacy policy</a>.</p></details>
         <details><summary>Does it write anything into Health Connect?</summary><p>Only what you switch on: the 3.5.0 export of nightly HRV, SpO2, respiration, VO2 max and skin temperature from Garmin Connect. Weigh-in, hydration and blood-pressure sync only read.</p></details>
         <details><summary>How do I install an APK?</summary><p>Download from GitHub Releases, allow "Install unknown apps", open the file. Same three steps as <a href="#install">Install</a>.</p></details>
-        <details><summary>How do updates work?</summary><p>From 3.5.0 the app checks GitHub Releases (at most every 12 hours, plus a manual "Check for updates") and installs the update itself after a one-time Android permission; on Android 8–11, or before the permission, the system asks you to confirm.</p></details>
+        <details><summary>How do updates work?</summary><p>From 3.5.0 the app checks GitHub Releases (at most every 12 hours, plus a manual "Check for updates") and installs the update itself after a one-time Android permission; on Android 8–11, or before the permission, the system asks you to confirm. On phones with Google Play services, Play Protect may offer to scan the app before an update installs — "Scan app", then "Install".</p></details>
         <details><summary>Which monitors work?</summary><p>An Omron M7 Intelli IT, any monitor with the standard BLE Blood Pressure Service, or any app that writes blood pressure into Health Connect.</p></details>
         <details><summary>Is the Garmin sign-in safe?</summary><p>Email and password exist only in memory during login and are never written to disk; only encrypted tokens are stored; MFA is supported.</p></details>
         <details><summary>Is there a Russian version?</summary><p>Yes: English and Russian.</p></details>

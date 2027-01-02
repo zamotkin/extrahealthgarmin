@@ -29,7 +29,10 @@ stays green.
   absolute value is invented). Nothing is read or written until you turn a
   metric on: the master switch only reveals the metric switches and asks for
   no permission, and turning a metric on asks for exactly its own Health
-  Connect write permission. The first pass backfills the last 30 days; every
+  Connect write permission. In this version the export runs inside the
+  app's sync passes, and those start only when the app's weigh-in read
+  permissions are granted (a known limitation, recorded below). The first
+  pass backfills the last 30 days; every
   record carries an id built from the metric and the date (for VO2 max the
   sport too — running or cycling), so a repeated pass, an
   overlap re-read or a backfill never creates a second record. A value
@@ -60,7 +63,9 @@ stays green.
   allowed the app to install apps, an update is only announced (one line on
   Home, one notification when notifications are allowed) and your tap opens
   Android's "allow from this source" screen after a one-sentence
-  explanation, continuing straight into the install on return. Once that
+  explanation, continuing straight into the install on return — although
+  Google Play Protect, where it is active, can add a gate of its own before
+  an update installs (recorded below). Once that
   permission exists, a found update is downloaded and installed without
   further input — from the background only, never while the app is in the
   foreground; on Android 8–11 the system always asks you to confirm there —
@@ -72,7 +77,9 @@ stays green.
   pass. The check uses GitHub's API without an account — at most 60
 requests per hour per network address, a limit shared by everyone behind
 it: when it is used up, the app reports a failed check and tries again
-once the limit resets. A Google Play build carries none of it (see the
+once the limit resets. While Health Connect access is missing or revoked,
+the background sync pass is dropped before its update check; "Check for
+updates" still works. A Google Play build carries none of it (see the
 upgrade notes)
 - **Loop prevention**: every existing Health Connect reader — weigh-ins,
   blood pressure, hydration — now excludes records whose origin is this
@@ -161,6 +168,30 @@ and the app in the background, the background pass downloaded and installed
 it with no dialog, no tap and no notification. In both runs the device
 reported version 3.4.0 afterwards and no crash was logged. Before the
 permission, the app showed the notice and downloaded nothing.
+**The same check against this release, after publication (emulator, Android
+15, with Google Play services).** The probe installed the published v3.5.0
+on both paths and the device reported 3.5.0 afterwards, with no crash: by
+the tap path the update was announced and nothing was downloaded before the
+permission; by the automatic path it was downloaded, verified (4,343,465
+bytes) and installed in 13 seconds from the background, with no tap and no
+notification. This run differed from the one against v3.4.0 in one point:
+on the tap path Google Play Protect showed a dialog of its own first —
+"App scan recommended … Play Protect hasn't seen this app before" — and
+the install completed after "Scan app" and "Install". That is Google's
+check, not Android's confirmation, and the app cannot switch it off; the
+dialog did not appear on the automatic path, which ran after the same APK
+had been scanned on the same device. Whether Play Protect stays silent on
+the automatic path for an update it has not seen was not determined.
+**Known limitations found after publication.** The reverse export runs
+inside the app's sync passes, and in this version those need the app's
+weigh-in read permissions: until they are granted, "Sync now", the export's
+own backfill and every background pass leave the export untouched. Grant
+the app's Health Connect read permissions first (Settings → Health
+Connect), then turn the metrics on; users of an earlier version have them
+already, and the live check above ran with them granted. Separately, a
+background sync pass that Health Connect refuses for missing read access is
+dropped before its update check, so only "Check for updates" reaches GitHub
+then.
 
 ### Upgrade notes
 
