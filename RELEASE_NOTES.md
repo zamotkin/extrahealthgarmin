@@ -14,7 +14,7 @@ checks for a new release, verifies the APK against the digest GitHub
 publishes and installs it by itself once you have allowed it to install
 apps. The toolchain moved with seven dependency updates (Gradle 9.9.4,
 AGP 9.5.3, KSP 2.3.16, Compose plugin 2.5.0, coroutines 1.11.0,
-mockito-core 5.25.0); the unit suite grew from 886 to 1350 tests and
+mockito-core 5.25.0); the unit suite grew from 886 to 1356 tests and
 stays green.
 
 ### What changed
@@ -111,7 +111,7 @@ upgrade notes)
   updates merged); the three updates that need compileSdk 37 are not part of
   this release
 
-**Verification status.** Verified: the whole unit suite (1350 tests) is
+**Verification status.** Verified: the whole unit suite (1356 tests) is
 green and `./gradlew lintDebug` reports 0 errors; a build with
 `-Pehg.selfUpdate=false` was verified on the debug and the release
 variant — it compiles, its APK declares neither install permission nor the
@@ -121,11 +121,29 @@ its Health Connect permissions, a sync pass without a Garmin account (it
 ends in the sign-in prompt, no crash), a real check against GitHub ("You're
 up to date") — and its updater was proven end to end against the published
 v3.4.0 (recorded below). Not exercised locally: the confirmation dialog of
-Android 8–11, because no system image of those versions was available. Not
-yet run: the live check of the reverse export against a real Garmin
-account; its result is recorded below before publication.
+Android 8–11, because no system image of those versions was available. The
+live check of the reverse export against a real Garmin account ran on the
+author's phone after the emulator work and found one defect in the first
+candidate, which was fixed and re-verified there (recorded below).
 
-RELEASE-GATE: LIVE-CHECK — Owner's phone (Android 17, Garmin signed in, Health Connect installed), all five metrics turned on: this line is replaced with the observed outcome before publication — whether records of each metric the watch provides appear under this app in Health Connect, whether Diagnostics shows their status, whether a second pass adds nothing, and whether the app stays crash-free.
+**Live check (the author's phone: Pixel 11 Pro XL, Android 17, Garmin
+signed in, Omron monitor paired; the final build installed over 3.4.0 with
+its data kept).** The update kept the Garmin session, the Health Connect
+grants and the paired monitor. Health Connect granted the five write
+permissions one per metric, skin temperature included. With all five
+metrics on, a 30-day backfill and the passes after it wrote nightly
+heart-rate variability, blood oxygen, respiration and VO2 max into Health
+Connect from the real Garmin account — no schema mismatch, no retry, no
+crash — and repeated passes ("Sync now", app open, a second 30-day run)
+added nothing new; the watch provides no skin temperature, and that metric
+reports no data. The first live check, on the build before the fix, had
+failed: Health Connect refuses a record dated in the future, and that
+build stamped the current day's values at noon. After the fix the same
+phone exported normally, and Settings shows the count and the last result
+per metric, refreshing by itself when a pass ends. The updater checked
+GitHub once on the phone: "You have the latest version". The written
+counters count every record handed to Health Connect, so a night read
+again by the overlap window counts again.
 **Self-update, end to end (emulator, Android 15, final build).** A
 release-signed build of the release code carrying version 3.3.9 found the
 published v3.4.0 through GitHub's API, downloaded the published APK

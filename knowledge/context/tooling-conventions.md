@@ -25,7 +25,7 @@ commits/identifiers in English; `Co-Authored-By: Claude Code <noreply@anthropic.
 coroutines-test + Health Connect fakes + MockWebServer; gateways tested
 through fake seams, not mocks of the system under test. Changes to sync
 logic, aggregation, FIT encoding or auth require a unit test (epic R10;
-1350 tests at the release of 3.5.0, all green — the
+1356 tests at the release of 3.5.0, all green — the
 release-candidate step re-measures the count). The updater's Android glue has
 no unit tests beyond its pure mappings. Two source-scanning guards read the
 tree as text: `NoSensitiveDataInLogsTest` (no address or measurement value in
